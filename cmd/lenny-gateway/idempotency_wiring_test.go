@@ -49,7 +49,11 @@ func TestIdempotencyPrincipalReadsTheAuthenticatedPrincipal(t *testing.T) {
 			authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceLenny, Chain: "child-1", Act: &jwt.ActorClaim{Subject: "agent-7", TenantID: "acme"}},
 			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "lenny", Chain: "child-1"},
 		},
-		{authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceDev}, idempotency.Key{TenantID: "acme", Subject: "alice", Source: "dev"}},
+		{authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceDev, Chain: "dev"}, idempotency.Key{TenantID: "acme", Subject: "alice", Source: "dev", Chain: "dev"}},
+		{
+			authmw.Principal{TenantID: "platform", Subject: "system:serviceaccount:lenny-system:lenny-ops-sa", Source: auth.SourceService, Chain: "svc:system:serviceaccount:lenny-system:lenny-ops-sa"},
+			idempotency.Key{TenantID: "platform", Subject: "system:serviceaccount:lenny-system:lenny-ops-sa", Source: "service", Chain: "svc:system:serviceaccount:lenny-system:lenny-ops-sa"},
+		},
 	} {
 		r := req.WithContext(authmw.WithPrincipal(req.Context(), tc.p))
 		got := idempotencyPrincipal(r)

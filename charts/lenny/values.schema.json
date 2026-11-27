@@ -36,6 +36,15 @@
           "minimum": 120,
           "type": "integer"
         },
+        "oidc": {
+          "properties": {
+            "clientIdClaim": {
+              "description": "§10.2 client claim of an identity-provider token: the claim that names the client application. The §11.5 idempotency rotation chain reads it ahead of azp and client_id and falls back to them when a token lacks it. Empty leaves it unset. Renders lenny-gateway --oidc-client-id-claim.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "revocationReconnectSpacing": {
           "description": "§13.3 reconnect spacing: the minimum interval between the starts of two revocation-cache rehydrations that the gateway's EventBus subscription confirmations trigger, as a duration such as 5s. Renders lenny-gateway --revocation-reconnect-spacing. 0s starts each such rehydration at once.",
           "pattern": "^(0|(([0-9]+([.][0-9]*)?|[.][0-9]+)(ns|us|ms|s|m|h))+)$",

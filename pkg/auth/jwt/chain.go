@@ -15,15 +15,19 @@ import (
 //
 //   - A Lenny-verified token: the `rch` claim, falling back to the jti.
 //   - An identity-provider token's chain names its issuer and its client:
-//     the `iss` with the `azp` claim; without one, the `iss` with the
-//     `client_id` claim (RFC 9068); without either, the `iss` with the sorted
-//     `aud` values. Every token of one subject from one client therefore
+//     the `iss` with the claim that Claims.ClientIDClaim names, when the
+//     operator configured one and the token carries it as a non-empty
+//     string; otherwise the `iss` with the `azp` claim; without one, the
+//     `iss` with the `client_id` claim (RFC 9068); without either, the `iss`
+//     with the sorted `aud` values. Every token of one subject from one client therefore
 //     shares a chain, so a client that refreshes its IdP token keeps replay.
-//     The value is a JSON array of the issuer, the kind of the second
-//     element, and the values, so no two kinds or issuers collide.
+//     The value is a JSON array of the issuer, the name of the claim the
+//     client came from (`aud` for the audiences), and the values, so no two
+//     claims or issuers collide. A configured claim named `azp` or
+//     `client_id` yields the chain of the fallback of the same name.
 //   - Any other source has no chain from a token.
 //
-// spec: §11.5 (Idempotency); §13.3 (Credential Flow) "Rotation chain."
+// spec: §11.5 (Idempotency); §13.3 (Credential Flow) "Rotation chain."; §10.2 (Authentication) "Client claim of an identity-provider token."
 func ChainOf(c Claims, src auth.PrincipalSource) string {
 	switch src {
 	case auth.SourceLenny:
@@ -42,6 +46,8 @@ func ChainOf(c Claims, src auth.PrincipalSource) string {
 func idpChain(c Claims) string {
 	var parts []string
 	switch {
+	case c.ClientIDClaim != "" && c.ClaimString(c.ClientIDClaim) != "":
+		parts = []string{c.Issuer, c.ClientIDClaim, c.ClaimString(c.ClientIDClaim)}
 	case c.ClaimString("azp") != "":
 		parts = []string{c.Issuer, "azp", c.ClaimString("azp")}
 	case c.ClaimString("client_id") != "":

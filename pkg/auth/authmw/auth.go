@@ -106,9 +106,10 @@ type Principal struct {
 
 	// Chain is the principal's rotation chain under its Source: the
 	// bearer's rch claim or jti for a Lenny token, the issuer and client of
-	// an identity-provider token, and the calling session's id for an agent
-	// call. It is empty when the source yields none, and a keyed §11.5
-	// request is then refused.
+	// an identity-provider token, the calling session's id for an agent
+	// call, "svc:" and the service-account username on the service-identity
+	// path, and "dev" on the dev-headers path. It is empty when the source
+	// yields none, and a keyed §11.5 request is then refused.
 	Chain string
 }
 
@@ -711,10 +712,8 @@ func (m *middleware) serveServiceIdentity(w http.ResponseWriter, r *http.Request
 		// trail by caller_type "service".
 		CallerType: serviceCallerType,
 		Roles:      append([]auth.Role(nil), id.Roles...),
-		// The service identity's chain waits on open
-		// decision O9 of change 0178, so the principal carries none and a
-		// keyed request is refused.
-		Source: auth.SourceService,
+		Source:     auth.SourceService,
+		Chain:      serviceChain(id.Subject),
 	}
 	ctx := WithCredential(WithPrincipal(r.Context(), p), bearerCredential(r))
 	r = r.WithContext(ctx)
@@ -725,6 +724,33 @@ func (m *middleware) serveServiceIdentity(w http.ResponseWriter, r *http.Request
 	m.inner.ServeHTTP(w, r)
 	return true
 }
+
+// serviceChainPrefix prefixes the service-account username in the rotation
+// chain of a principal the service-identity resolver admitted.
+const serviceChainPrefix = "svc:"
+
+// serviceChain returns the rotation chain of a platform service account's
+// principal: "svc:" followed by the service-account username the cluster
+// authenticated. Every token of one account shares it, so a request retried
+// across the kubelet's refresh of the projected token replays its stored
+// response. An empty username yields no chain, so a keyed request is refused
+// rather than filed under the bare prefix.
+//
+// spec: §11.5 (Idempotency) "Record scope."; §25.4 (The lenny-ops Service) "Calling the Gateway"
+func serviceChain(username string) string {
+	if username == "" {
+		return ""
+	}
+	return serviceChainPrefix + username
+}
+
+// devChain is the rotation chain of every principal on the dev-headers path.
+// The path authenticates nothing, so a chain per request or per credential
+// would separate nothing a caller could not bypass by naming another
+// subject; one fixed value keeps idempotent replay on the development path.
+//
+// spec: §11.5 (Idempotency) "Record scope."; §17.4 (Local Development Mode) "Development header path."
+const devChain = "dev"
 
 // serviceCallerType is the §25.4 `caller_type` a platform service account's
 // principal carries, so an audit reader can tell a service call from a human
@@ -746,10 +772,8 @@ func (m *middleware) serveDevHeaders(w http.ResponseWriter, r *http.Request) {
 	p := Principal{
 		Subject:  r.Header.Get("X-Lenny-User-ID"),
 		TenantID: tenant.TenantID,
-		// The dev-header path's chain waits on open
-		// decision O9 of change 0178, so the principal carries none and a
-		// keyed request is refused.
-		Source: auth.SourceDev,
+		Source:   auth.SourceDev,
+		Chain:    devChain,
 	}
 	if m.opts.AllowDevRoles {
 		p.Roles = parseRolesHeader(r.Header.Get("X-Lenny-Roles"))

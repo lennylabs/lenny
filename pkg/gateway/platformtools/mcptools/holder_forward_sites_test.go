@@ -434,7 +434,7 @@ func TestWiredCancelSessionForwardRefusalsStayOutOfTheIdempotencyCache_spec_11_5
 			srv, store, _, _, _ := newMCPRoutingDeliveryWith(t, nil, func(d *mcptools.Deps) { d.HolderForward = fwd.ToolsSeam() })
 			mkSession(t, store, "sess_t", session.StateRunning, "")
 			cache := idempotencymw.NewMemoryStore()
-			h := authmw.Wrap(idempotencymw.Wrap(srv.Handler(), cache, idempotencymw.Options{PrincipalFromRequest: ownerprincipal.DevScope}), devAuth)
+			h := authmw.Wrap(idempotencymw.Wrap(srv.Handler(), cache, idempotencymw.Options{PrincipalFromRequest: ownerprincipal.Scope}), devAuth)
 			for i := 0; i < 2; i++ {
 				rec := keyedCancel(h, "cancel-key")
 				var resp map[string]any

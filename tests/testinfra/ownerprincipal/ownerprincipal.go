@@ -90,19 +90,6 @@ func RecordKey(tenant, subject, path, value string) idempotency.Key {
 	}
 }
 
-// DevScope is Scope for a suite that authenticates through the auth
-// middleware's dev-header path, whose principal carries no rotation chain
-// (open decision O9 of change 0178): it gives such a principal the chain
-// Chain(subject), so the suite's keyed requests are filed rather than
-// refused.
-func DevScope(r *http.Request) idempotency.Key {
-	k := Scope(r)
-	if k.Chain == "" && k.Subject != "" {
-		k.Chain = Chain(k.Subject)
-	}
-	return k
-}
-
 // UserHeader is the request header WrapFromHeader reads the caller's subject
 // from, the dev-header name the gateway's auth middleware reads.
 const UserHeader = "X-Lenny-User-ID"

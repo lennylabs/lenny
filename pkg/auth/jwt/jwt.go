@@ -120,6 +120,15 @@ type Claims struct {
 	// fields above and Extras.
 	// spec: §10.2. F-10.2.9.
 	Extras map[string]json.RawMessage `json:"-"`
+
+	// ClientIDClaim is the name of the claim that identifies the client
+	// application of an identity-provider token, as the operator configured
+	// it in auth.oidc.clientIdClaim. ClientClaimVerifier sets it on the
+	// tokens an identity-provider member verified; it is empty on every
+	// other token and when the setting is unset. It is never read from or
+	// written to a token's payload. ChainOf reads the named claim ahead of
+	// `azp` and `client_id`.
+	ClientIDClaim string `json:"-"`
 }
 
 // ActorClaim is the payload of the RFC 8693 `act` claim:

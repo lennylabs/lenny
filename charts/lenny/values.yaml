@@ -2033,6 +2033,16 @@ auth:
     # clientId is the OIDC client registration whose audience the gateway
     # checks. Flows to the gateway as --oidc-client-id.
     clientId: ""
+    # clientIdClaim names the claim of an identity-provider token that
+    # identifies the client application the token was issued to (§10.2
+    # "Client claim of an identity-provider token."). The rotation chain of
+    # the §11.5 idempotency record scope reads it ahead of azp and
+    # client_id, and falls back to them for a token that lacks it. Set it
+    # when the identity provider names the client in another claim, so each
+    # client application of a user keeps its own idempotency records. Empty
+    # (the default) leaves it unset. Flows to the gateway as
+    # --oidc-client-id-claim.
+    clientIdClaim: ""
 
 # global holds chart-wide settings shared across components.
 global:

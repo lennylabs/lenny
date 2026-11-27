@@ -236,7 +236,7 @@ func TestBearerTenantClaimFollowsVerifyingKey_spec_10_2(t *testing.T) {
 	embeddedSecret := []byte("embedded-signing-secret-0123456789")
 	keySet, signer := gatewaySigning(t, localSigningProvider(t, 0x44, "local-key-1"))
 	embedded := jwt.NewHMACSigner("embedded-kid", embeddedSecret)
-	verifier := embeddedBearerVerifier(keySet, embedded, claim)
+	verifier := embeddedBearerVerifier(keySet, embedded, idpClaimNames{tenant: claim})
 	exp := time.Now().Add(time.Hour).Unix()
 
 	cases := []struct {
@@ -315,7 +315,7 @@ func TestBearerOfDeletingTenantRefusedOnEveryVerifierMember_spec_12_8(t *testing
 	ctx := context.Background()
 	embeddedSecret := []byte("embedded-signing-secret-0123456789")
 	keySet, signer := gatewaySigning(t, localSigningProvider(t, 0x55, "local-key-1"))
-	verifier := embeddedBearerVerifier(keySet, jwt.NewHMACSigner("embedded-kid", embeddedSecret), "tenant_id")
+	verifier := embeddedBearerVerifier(keySet, jwt.NewHMACSigner("embedded-kid", embeddedSecret), idpClaimNames{tenant: "tenant_id"})
 	store := tenantstore.NewMemory()
 	opts := authmw.Options{Verifier: verifier}
 	applyTenantAuthOptions(&opts, true, false, store)

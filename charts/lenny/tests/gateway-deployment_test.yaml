@@ -138,6 +138,33 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "§10.2: auth.multiTenant=true must be a boolean."
+  # spec: §10.2 (Authentication) "Client claim of an identity-provider
+  # token." — auth.oidc.clientIdClaim renders --oidc-client-id-claim, and
+  # the unset default renders no flag, so the gateway keeps azp, client_id,
+  # and aud.
+  - it: renders no --oidc-client-id-claim when auth.oidc.clientIdClaim is unset
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].args[?(@ =~ /^--oidc-client-id-claim/)]
+  - it: renders --oidc-client-id-claim from auth.oidc.clientIdClaim
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      auth.oidc.clientIdClaim: cid
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --oidc-client-id-claim=cid
+  - it: refuses a non-string auth.oidc.clientIdClaim at schema validation
+    set:
+      auth.oidc.clientIdClaim: 7
+    asserts:
+      - failedTemplate:
+          errorPattern: "clientIdClaim"
   # spec: §13.3 (Credential Flow) — the reconnect spacing of the
   # revocation-cache rehydration is a gateway flag that the chart value
   # auth.revocationReconnectSpacing renders, with the 5s default, and the

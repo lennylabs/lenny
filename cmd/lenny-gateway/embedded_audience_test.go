@@ -38,7 +38,7 @@ func signFor(t *testing.T, s *jwt.HMACSigner, aud string) string {
 
 func TestEmbeddedHMACVerifierRejectsForeignAudience_spec_17_4_182(t *testing.T) {
 	embedded := jwt.NewHMACSigner("embedded-kid", []byte("embedded-signing-secret-0123456789"))
-	v := embeddedHMACVerifier(embedded, "tenant_id")
+	v := embeddedHMACVerifier(embedded, idpClaimNames{tenant: "tenant_id"})
 
 	if _, err := v.Verify(signFor(t, embedded, embeddedOIDCAudience)); err != nil {
 		t.Fatalf("dev.local token rejected: %v", err)
@@ -56,7 +56,7 @@ func TestEmbeddedHMACVerifierRejectsForeignAudience_spec_17_4_182(t *testing.T) 
 func TestEmbeddedAudienceCompositionMatchesGateway_spec_17_4_182(t *testing.T) {
 	keySet, signer := gatewaySigning(t, localSigningProvider(t, 0x66, "local-key-1"))
 	embedded := jwt.NewHMACSigner("embedded-kid", []byte("embedded-signing-secret-0123456789"))
-	bearer := embeddedBearerVerifier(keySet, embedded, "tenant_id")
+	bearer := embeddedBearerVerifier(keySet, embedded, idpClaimNames{tenant: "tenant_id"})
 	now := time.Now()
 	lennyIssued, err := signer.Sign(context.Background(), jwt.Claims{
 		Subject:  "alice@dev.local",
@@ -100,7 +100,7 @@ func TestEmbeddedAudienceCompositionMatchesGateway_spec_17_4_182(t *testing.T) {
 func TestBearerVerifierMembersReportTheirPrincipalSource(t *testing.T) {
 	keySet, signer := gatewaySigning(t, localSigningProvider(t, 0x67, "local-key-2"))
 	embedded := jwt.NewHMACSigner("embedded-kid", []byte("embedded-signing-secret-0123456789"))
-	bearer := embeddedBearerVerifier(keySet, embedded, "tenant_id")
+	bearer := embeddedBearerVerifier(keySet, embedded, idpClaimNames{tenant: "tenant_id"})
 	now := time.Now()
 	lennyIssued, err := signer.Sign(context.Background(), jwt.Claims{
 		Subject: "alice@dev.local", Audience: []string{"lenny-gateway"},

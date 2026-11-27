@@ -42,7 +42,7 @@ packages:
     - package: cmd/lenny-egress-capture
       count: 1
     - package: cmd/lenny-gateway
-      count: 1538
+      count: 1539
     - package: cmd/lenny-migrate
       count: 4
     - package: cmd/lenny-ocsf-mapping-gen
@@ -174,13 +174,13 @@ packages:
     - package: pkg/auth
       count: 1
     - package: pkg/auth/authmw
-      count: 85
+      count: 90
     - package: pkg/auth/callercheck
       count: 18
     - package: pkg/auth/introspection
       count: 7
     - package: pkg/auth/jwt
-      count: 102
+      count: 103
     - package: pkg/auth/satoken
       count: 2
     - package: pkg/billing/billingcheckpoint
@@ -1216,7 +1216,7 @@ packages:
     - package: tests/e2e_kind
       count: 236
     - package: tests/integration
-      count: 744
+      count: 746
     - package: tests/load_cloud
       count: 13
     - package: tests/load_kind

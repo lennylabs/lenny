@@ -82,6 +82,7 @@ type gatewayFlags struct {
 	tenantIDClaim                                 *string
 	oidcIssuerURL                                 *string
 	oidcClientID                                  *string
+	oidcClientIDClaim                             *string
 	oidcJWKSRefreshInterval                       *time.Duration
 	oidcJWKSMinRefetchInterval                    *time.Duration
 	oidcFetchTimeout                              *time.Duration
@@ -459,6 +460,8 @@ func (f *gatewayFlags) registerCoreFlags() {
 		"§10.3 auth.oidc.issuerUrl: the OIDC issuer the gateway's token validation trusts. A §10.3 required platform key — outside --dev-mode an empty or non-absolute-URL value is a fatal startup misconfiguration (LENNY_CONFIG_MISSING config_key=auth.oidc.issuerUrl). Override via LENNY_OIDC_ISSUER_URL. F-10.3.14.")
 	f.oidcClientID = flag.String("oidc-client-id", os.Getenv("LENNY_OIDC_CLIENT_ID"),
 		"§10.3 auth.oidc.clientId: the OIDC client registration whose audience the gateway checks. A §10.3 required platform key — outside --dev-mode an empty value is a fatal startup misconfiguration (LENNY_CONFIG_MISSING config_key=auth.oidc.clientId). Override via LENNY_OIDC_CLIENT_ID. F-10.3.14.")
+	f.oidcClientIDClaim = flag.String("oidc-client-id-claim", os.Getenv("LENNY_OIDC_CLIENT_ID_CLAIM"),
+		"§10.2 auth.oidc.clientIdClaim: the claim of an identity-provider token that names its client application. The rotation chain of the §11.5 idempotency record scope reads it ahead of azp and client_id, and falls back to them when a token lacks it. Unset by default. Override via LENNY_OIDC_CLIENT_ID_CLAIM.")
 	f.devMode = flag.Bool("dev-mode", envFlag("LENNY_DEV_MODE"),
 		"enable dev-mode auth shortcuts (X-Lenny-Roles dev-header). Override via LENNY_DEV_MODE.")
 	f.tlsTerminatedUpstream = flag.Bool("tls-terminated-upstream", envFlag("LENNY_TLS_TERMINATED_UPSTREAM"),

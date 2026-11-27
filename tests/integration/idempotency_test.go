@@ -100,9 +100,37 @@ func TestIdempotencyTenantScopedThroughBinary(t *testing.T) {
 	}
 }
 
+// spec: §11.5 (Idempotency); §17.4 (Local Development Mode) "Development header path."
+// diagnosis: Two keyed requests of one subject on the gateway's development
+// header path did not replay as one rotation chain, or another subject's
+// request with the same key and body received the first subject's session.
+// The dev-header principal must carry the fixed chain "dev" (devChain in
+// pkg/auth/authmw); a refusal with principal_chain_required means the chain
+// is empty again.
+func TestDevHeaderRequestsOfOneSubjectReplayAsOneChainThroughBinary(t *testing.T) {
+	t.Parallel()
+	gw := gateway.StartWith(t, "--no-environment-policy", "allow-all")
+	body := map[string]any{"runtimeRef": "claude-code"}
+
+	first := postWithKeyAs(t, gw.BaseURL(), "key-D", body, "acme", "alice@acme.com")
+	second := postWithKeyAs(t, gw.BaseURL(), "key-D", body, "acme", "alice@acme.com")
+	if first["id"] == nil || first["id"] != second["id"] {
+		t.Errorf("the retry of one subject did not replay: first=%v second=%v", first["id"], second["id"])
+	}
+	other := postWithKeyAs(t, gw.BaseURL(), "key-D", body, "acme", "bob@acme.com")
+	if other["id"] == first["id"] {
+		t.Errorf("another subject received the stored session %v", other["id"])
+	}
+}
+
 func postWithKey(t *testing.T, base, key string, body any, tenant string) map[string]any {
 	t.Helper()
-	resp := postRaw(t, base, key, body, tenant)
+	return postWithKeyAs(t, base, key, body, tenant, "alice@acme.com")
+}
+
+func postWithKeyAs(t *testing.T, base, key string, body any, tenant, user string) map[string]any {
+	t.Helper()
+	resp := postRawAs(t, base, key, body, tenant, user)
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusCreated {
@@ -117,11 +145,16 @@ func postWithKey(t *testing.T, base, key string, body any, tenant string) map[st
 
 func postRaw(t *testing.T, base, key string, body any, tenant string) *http.Response {
 	t.Helper()
+	return postRawAs(t, base, key, body, tenant, "alice@acme.com")
+}
+
+func postRawAs(t *testing.T, base, key string, body any, tenant, user string) *http.Response {
+	t.Helper()
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequest(http.MethodPost, base+"/v1/sessions", bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Lenny-Tenant-ID", tenant)
-	req.Header.Set("X-Lenny-User-ID", "alice@acme.com")
+	req.Header.Set("X-Lenny-User-ID", user)
 	if key != "" {
 		req.Header.Set("Idempotency-Key", key)
 	}

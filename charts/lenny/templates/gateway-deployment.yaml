@@ -542,6 +542,12 @@ spec:
             {{- with .Values.auth.oidc.clientId }}
             - --oidc-client-id={{ . }}
             {{- end }}
+            # §10.2 / §11.5 — the client claim of an identity-provider
+            # token, read ahead of azp and client_id for the idempotency
+            # rotation chain. Unset renders no flag.
+            {{- with .Values.auth.oidc.clientIdClaim }}
+            - --oidc-client-id-claim={{ . }}
+            {{- end }}
             {{- if .Values.security.oidc.bearerTrustKeySecret }}
             # spec: §10.2 / §17.4 dev-bearer-trust — the §17.4 development
             # profile mints its CLI bearer from a persisted dev HMAC key and
