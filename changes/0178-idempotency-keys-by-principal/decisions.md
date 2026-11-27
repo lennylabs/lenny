@@ -28,6 +28,11 @@
   - (c) Option (a), and refuse a child mint whose `actor_token` is an `a2a_delegation` token of the same subject, which closes the relabeling.
 
   Recommendation: (a) now, with (b) weighed in 0138.S1 together with R5's audience and client dimensions, because the siblings belong to one actor that chose to share its authority, and a per-token dimension has to survive token rotation.
+- **O7. Coverage waiver for 0178.S3 (raised by the coverage check of the step, 2026-11-26).** `lenny-test coverage --diff main --threshold 0.80 --require-gate` on the profile of gate run `b59eaa7a06e63a3e5151a7c8` and its rerun `5189579ab066f28aec781481` measured 51.0% (26 of 51 changed lines). The uncovered lines are the actor columns of the Postgres store, `pkg/idempotency/idempotencymw/pgstore/pgstore.go` (0 of 16), which only the component tests `TestThePostgresIdempotencyStoreKeysRecordsByActingParty` and `TestIdempotencyStoreContract` reach (GATE-I14), and the test fixture `tests/testinfra/ownerprincipal/ownerprincipal.go` (0 of 9), which the contract and security tests use. Without the two files, the changed lines are covered at 100% (26 of 26). Options:
+  - (a) Waive the floor for the two files, as decision 4 did for steps 0178.S1 and 0178.S2.
+  - (b) Require unit tests of the Postgres store over a fake pool.
+
+  Recommendation: (a), because the store's queries are verified against a real Postgres by the component tier, and a fake pool would test the fake.
 
 ## Decisions
 
