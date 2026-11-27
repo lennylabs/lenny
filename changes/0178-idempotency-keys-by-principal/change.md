@@ -120,7 +120,7 @@ Before a replay, the gateway runs a closed list of checks:
 - The §11.4 gate and the Article 18 restriction run where the handler runs them: on the session-creating REST routes and `lenny/create_session`, and on `POST /v1/sessions/{id}/tool-use/{toolCallId}/approve` and `.../deny`.
 - The operation check of 0138's narrowing runs for a narrowed request. It does not exist in the tree, and no request is narrowed, so this change adds no hook for it; step 0138.S2 adds it as a hook that runs on every route.
 
-Resource-state, quota, and body-dependent capability checks are not rerun. A refused replay returns the check's refusal, is not stored, and leaves the record in place. A creating-caller refusal at replay writes its `token.exchanged` rejection row with the `exchange_type` `session_mint_replay`. The checks run as a per-route admit hook of the REST middleware keyed by the mux pattern, which the composition root fills from the session core and the platform tools seam, and as an admit hook of the MCP hook keyed by the tool. A REST `Idempotency-Key` on a `POST /mcp` JSON-RPC call runs the admit hook of the tool the call names.
+Resource-state, quota, and body-dependent capability checks are not rerun. A refused replay returns the check's refusal, is not stored, and leaves the record in place. A creating-caller refusal at replay writes its `token.exchanged` rejection row with the `exchange_type` `session_mint_replay`. The checks run as a per-route admit hook of the REST middleware keyed by the mux pattern, which the composition root fills from the session core and the platform tools seam, and in the MCP hook through GWSEAM-AdmitToolReplay, which the session core serves to the platform tools seam. A REST `Idempotency-Key` on a `POST /mcp` JSON-RPC call runs the admit hook of the tool the call names.
 
 ### IP-10 Refusals that are not stored (step 0178.S4)
 
@@ -151,7 +151,7 @@ The middleware does not store a `403` response whose code is `FORBIDDEN`, `USER_
 - `spec/27_web-playground.md`: §27.3.1, the playground chain.
 - `spec/12_storage-architecture.md`: §12.8, the erasure-scope row and `DeleteByUser` step 17.
 - `spec/16_observability.md`: §16.7, the `session_mint_replay` value of `exchange_type` (step 0178.S4).
-- `spec/interfaces/gateway-seams.md`: the summary of GWSEAM-RequestCaller.
+- `spec/interfaces/gateway-seams.md`: the summary of GWSEAM-RequestCaller, and GWSEAM-AdmitToolReplay, through which the platform tools seam's idempotency hook runs the replay admission the session core owns (step 0178.S4).
 - `migrations/`: 0206 (steps 0178.S1 and 0178.S2), and 0207 rewritten for the scope digest.
 - `pkg/auth/jwt`: the `rch` claim, the source each verifier reports, and the normalization.
 - `pkg/auth`: the principal source values.
@@ -169,6 +169,7 @@ The middleware does not store a `403` response whose code is `FORBIDDEN`, `USER_
 - `docs/api/mcp.md` (client developer): the same for `idempotencyKey`.
 - `docs/client-guide/authentication.md` (client developer): the retry cost of a refresh, and the rotation example passes the full `audience`.
 - `docs/operator-guide/security.md` (operator): the `idempotency_keys` key, migration 0207 and its upgrade window, and the erasure of a user's records.
+- No reader-facing behavior changes: GWSEAM.
 
 ## Tests
 
