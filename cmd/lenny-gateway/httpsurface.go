@@ -720,14 +720,17 @@ func (w *gatewayWiring) buildHTTPSurface(
 			"lenny/create_session": true,
 			"lenny/delegate_task":  true,
 		},
-		Now: clockinject.Now,
+		Admit: mcpReplayAdmission(sessionSrv),
+		Now:   clockinject.Now,
 	})
 	handler = idempotencymw.Wrap(handler, idemStore, idempotencymw.Options{
 		PrincipalFromRequest: idempotencyPrincipal,
 		// The route of the record scope is the pattern of
 		// the mux that serves the request, through the request pipeline's
 		// own mux for a session route.
-		Route:   idempotencymw.RouteOf(mux),
+		Route: idempotencymw.RouteOf(mux),
+		// The replay admission hooks run the checks a replay runs again.
+		Admit:   idempotencyReplayAdmission(sessionSrv, mcpSrv),
 		Metrics: gwMetrics,
 		// spec: §11.5 — the middleware buffers the request body
 		// to hash and replay it. The default 8 MiB cap covers the

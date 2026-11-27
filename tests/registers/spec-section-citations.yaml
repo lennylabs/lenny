@@ -42,7 +42,7 @@ packages:
     - package: cmd/lenny-egress-capture
       count: 1
     - package: cmd/lenny-gateway
-      count: 1536
+      count: 1539
     - package: cmd/lenny-migrate
       count: 4
     - package: cmd/lenny-ocsf-mapping-gen
@@ -176,7 +176,7 @@ packages:
     - package: pkg/auth/authmw
       count: 85
     - package: pkg/auth/callercheck
-      count: 14
+      count: 18
     - package: pkg/auth/introspection
       count: 7
     - package: pkg/auth/jwt
@@ -546,7 +546,7 @@ packages:
     - package: pkg/gateway/platformtools/leasecontrol/leaseelicit
       count: 13
     - package: pkg/gateway/platformtools/mcp
-      count: 132
+      count: 134
     - package: pkg/gateway/platformtools/mcptools
       count: 679
     - package: pkg/gateway/platformtools/mcptools/internal/genmcpschemas
@@ -612,7 +612,7 @@ packages:
     - package: pkg/idempotency
       count: 14
     - package: pkg/idempotency/idempotencymw
-      count: 72
+      count: 73
     - package: pkg/idempotency/idempotencymw/pgstore
       count: 2
     - package: pkg/kms

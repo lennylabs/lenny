@@ -13,6 +13,8 @@ import (
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
 	"github.com/lennylabs/lenny/pkg/auth/jwt"
 	"github.com/lennylabs/lenny/pkg/credential/credentialpoolstore"
+	"github.com/lennylabs/lenny/pkg/gateway/platformtools/mcp"
+	"github.com/lennylabs/lenny/pkg/gateway/seam"
 	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	"github.com/lennylabs/lenny/pkg/storage/erasure"
@@ -169,5 +171,40 @@ func TestTheHTTPSurfaceAndTheErasersShareOneIdempotencyStore(t *testing.T) {
 	}
 	if _, ok := first.(*idempotencymw.MemoryStore); !ok {
 		t.Errorf("without Postgres the store is %T, want *idempotencymw.MemoryStore", first)
+	}
+}
+
+// TestEveryReplayAdmissionRouteIsARouteTheGatewayResolves checks that each
+// session-creating route, each interaction resolution route, and the
+// JSON-RPC POST to /mcp of the assembled client surface resolves, through
+// the idempotency middleware's route resolver, to a route that has a replay
+// admission hook, so no admission check is keyed by a pattern the gateway
+// never produces.
+//
+// spec: §11.5 (Idempotency)
+func TestEveryReplayAdmissionRouteIsARouteTheGatewayResolves(t *testing.T) {
+	w, sessionSrv := routeTableWiring(t)
+	hooks := idempotencyReplayAdmission(sessionSrv, mcp.NewServer())
+	resolve := idempotencymw.RouteOf(w.apiRoutes.Handler(seam.ListenerClient))
+	for _, path := range []string{
+		"/v1/sessions",
+		// The environment-scoped create is keyed in the hooks but no
+		// session path reaches it (GWSEAM-I1), so it is not listed here.
+		"/v1/sessions/start",
+		"/v1/sessions/s1/derive",
+		"/v1/sessions/s1/tool-use/c1/approve",
+		"/v1/sessions/s1/tool-use/c1/deny",
+		"/mcp",
+	} {
+		route, _ := resolve(httptest.NewRequest(http.MethodPost, path, nil))
+		if hooks[route] == nil {
+			t.Errorf("POST %s resolves to route %q, which has no replay admission hook", path, route)
+		}
+	}
+	for _, path := range []string{"/v1/sessions/s1/finalize", "/v1/sessions/s1/start", "/v1/sessions/s1/resume"} {
+		route, _ := resolve(httptest.NewRequest(http.MethodPost, path, nil))
+		if hooks[route] != nil {
+			t.Errorf("POST %s resolves to route %q, which has a replay admission hook; its operation runs no check the list names", path, route)
+		}
 	}
 }

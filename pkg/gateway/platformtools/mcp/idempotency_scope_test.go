@@ -270,3 +270,57 @@ func TestMCPIdempotencyKeyOnDifferentChainsOfOneSubjectDoesNotShareAResult(t *te
 		t.Errorf("retries ran the tool again: %d calls", calls.Load())
 	}
 }
+
+// TestMCPReplayRunsTheAdmitHookAndARefusalKeepsTheResult checks that a
+// replay of a stored tool result runs the replay admission hook with the
+// tool's name, that a refusal answers the call with the hook's error and
+// keeps the stored result, and that once admitted the same key replays it;
+// and that the REST hook of a JSON-RPC POST runs the same admission for the
+// tool the body names.
+//
+// spec: §11.5 (Idempotency)
+func TestMCPReplayRunsTheAdmitHookAndARefusalKeepsTheResult(t *testing.T) {
+	s := mcp.NewServer()
+	calls := countingTool(s, "lenny/create_session")
+	var refuse atomic.Bool
+	var tools []string
+	s.SetIdempotency(mcp.IdempotencyConfig{
+		Store:   idempotencymw.NewMemoryStore(),
+		Callers: headerPrincipal,
+		Tools:   map[string]bool{"lenny/create_session": true},
+		Admit: func(_ context.Context, tool string) *mcp.ToolError {
+			tools = append(tools, tool)
+			if refuse.Load() {
+				return mcp.NewToolError("USER_INVALIDATED", "invalidated", nil)
+			}
+			return nil
+		},
+	})
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lenny/create_session","arguments":{"idempotencyKey":"k1"}}}`
+	first := rpcAs(t, s.Handler(), "alice", "", body)
+	if len(tools) != 0 {
+		t.Fatalf("the first call ran the admit hook for %v", tools)
+	}
+	refuse.Store(true)
+	if r := rpcAs(t, s.Handler(), "alice", "", body); !bytes.Contains(r.Body.Bytes(), []byte("USER_INVALIDATED")) {
+		t.Fatalf("refused replay = %s, want USER_INVALIDATED", r.Body.String())
+	}
+	refuse.Store(false)
+	if r := rpcAs(t, s.Handler(), "alice", "", body); r.Body.String() != first.Body.String() {
+		t.Errorf("admitted replay = %s, want %s", r.Body.String(), first.Body.String())
+	}
+	if calls.Load() != 1 || len(tools) != 2 || tools[0] != "lenny/create_session" {
+		t.Errorf("tool ran %d times; hook saw %v", calls.Load(), tools)
+	}
+
+	refuse.Store(true)
+	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader([]byte(body)))
+	w := httptest.NewRecorder()
+	if s.AdmitJSONRPCReplay(w, req) || !bytes.Contains(w.Body.Bytes(), []byte("USER_INVALIDATED")) {
+		t.Errorf("REST hook of a JSON-RPC POST: body %s, want a refusal naming USER_INVALIDATED", w.Body.String())
+	}
+	list := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader([]byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)))
+	if !s.AdmitJSONRPCReplay(httptest.NewRecorder(), list) {
+		t.Error("REST hook refused a call that is not tools/call")
+	}
+}

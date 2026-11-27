@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+
+package idempotencymw
+
+import (
+	"encoding/json"
+	"net/http"
+	"sync/atomic"
+	"testing"
+)
+
+// TestAReplayRunsTheAdmitHookOfItsRouteAndARefusalKeepsTheRecord checks
+// that the admit hook of a route runs before a replay and not before the
+// first execution, that a refused replay returns the hook's refusal and is
+// not stored, and that once the hook admits again the same key replays the
+// stored response without running the operation.
+//
+// spec: §11.5 (Idempotency)
+func TestAReplayRunsTheAdmitHookOfItsRouteAndARefusalKeepsTheRecord(t *testing.T) {
+	inner, calls := countingCreate()
+	var refuse atomic.Bool
+	var hookCalls atomic.Int64
+	hook := func(w http.ResponseWriter, r *http.Request) bool {
+		hookCalls.Add(1)
+		if refuse.Load() {
+			writeError(w, http.StatusForbidden, "USER_INVALIDATED", "invalidated", nil)
+			return false
+		}
+		return true
+	}
+	h := Wrap(inner, NewMemoryStore(), testOptions(Options{Admit: map[string]AdmitFunc{"/v1/sessions": hook}}))
+	first := scopedRequest(t, h, "alice", "", "k1", `{}`)
+	if first.Code != http.StatusCreated || hookCalls.Load() != 0 {
+		t.Fatalf("first request: status %d hook calls %d, want 201 and no hook", first.Code, hookCalls.Load())
+	}
+	refuse.Store(true)
+	for i := 0; i < 2; i++ {
+		rec := scopedRequest(t, h, "alice", "", "k1", `{}`)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("refused replay %d: status %d, want 403", i, rec.Code)
+		}
+	}
+	refuse.Store(false)
+	again := scopedRequest(t, h, "alice", "", "k1", `{}`)
+	if again.Code != http.StatusCreated || again.Body.String() != first.Body.String() {
+		t.Errorf("admitted replay = %d %s, want the stored %s", again.Code, again.Body.String(), first.Body.String())
+	}
+	if calls.Load() != 1 || hookCalls.Load() != 3 {
+		t.Errorf("operation ran %d times and the hook %d times, want 1 and 3", calls.Load(), hookCalls.Load())
+	}
+	// Another route has no hook and replays without one.
+	other := Wrap(inner, NewMemoryStore(), testOptions(Options{Admit: map[string]AdmitFunc{"/v1/other": hook}}))
+	refuse.Store(true)
+	_ = scopedRequest(t, other, "alice", "", "k2", `{}`)
+	if rec := scopedRequest(t, other, "alice", "", "k2", `{}`); rec.Code != http.StatusCreated {
+		t.Errorf("replay on a route with no hook: status %d, want 201", rec.Code)
+	}
+}
+
+// TestRefusalsThatCanClearAreNotStored checks that a 403 refusal of the
+// creating-caller check, the user-invalidation gate, or the Article 18
+// restriction, a refusal of the operation check, and a 429 QUOTA_EXCEEDED
+// are not stored, so a retry with the same key runs the operation and,
+// after the condition clears, succeeds; and that another 4xx is stored.
+//
+// spec: §11.5 (Idempotency)
+func TestRefusalsThatCanClearAreNotStored(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   string
+		stored bool
+	}{
+		{http.StatusForbidden, "FORBIDDEN", false},
+		{http.StatusForbidden, "USER_INVALIDATED", false},
+		{http.StatusForbidden, "ERASURE_IN_PROGRESS", false},
+		{http.StatusForbidden, "OPERATION_NOT_PERMITTED_FOR_RESOURCE", false},
+		{http.StatusTooManyRequests, "QUOTA_EXCEEDED", false},
+		{http.StatusForbidden, "TENANT_SUSPENDED", true},
+		{http.StatusTooManyRequests, "RATE_LIMITED", true},
+		{http.StatusNotFound, "NOT_FOUND", true},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			var calls atomic.Int64
+			inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 1 {
+					writeError(w, tc.status, tc.code, "refused", nil)
+					return
+				}
+				w.WriteHeader(http.StatusCreated)
+			})
+			h := Wrap(inner, NewMemoryStore(), testOptions(Options{}))
+			first := scopedRequest(t, h, "alice", "", "k1", `{}`)
+			second := scopedRequest(t, h, "alice", "", "k1", `{}`)
+			if first.Code != tc.status {
+				t.Fatalf("first status %d, want %d", first.Code, tc.status)
+			}
+			if tc.stored {
+				if second.Code != tc.status || calls.Load() != 1 {
+					t.Errorf("stored refusal: retry %d after %d calls, want the replayed %d after 1", second.Code, calls.Load(), tc.status)
+				}
+				return
+			}
+			if second.Code != http.StatusCreated || calls.Load() != 2 {
+				t.Errorf("refusal that can clear: retry %d after %d calls, want 201 after 2", second.Code, calls.Load())
+			}
+		})
+	}
+}
+
+// TestRefusalCanClearReadsTheEnvelopeCode checks the classifier on bodies
+// that are not an error envelope and on statuses below 400.
+//
+// spec: §11.5 (Idempotency)
+func TestRefusalCanClearReadsTheEnvelopeCode(t *testing.T) {
+	env, _ := json.Marshal(map[string]any{"error": map[string]any{"code": "QUOTA_EXCEEDED"}})
+	if refusalCanClear(http.StatusOK, env) {
+		t.Error("a 200 response was classed as a refusal")
+	}
+	if refusalCanClear(http.StatusTooManyRequests, []byte("not json")) {
+		t.Error("a body that is not an envelope was classed as a refusal")
+	}
+	if !refusalCanClear(http.StatusTooManyRequests, env) {
+		t.Error("429 QUOTA_EXCEEDED was not classed as a refusal that can clear")
+	}
+}

@@ -17,6 +17,11 @@ const SkipReasonForwardRefused = "forward_refused"
 // stored because the response carries a credential the store cannot hold.
 const SkipReasonCredential = "credential"
 
+// SkipReasonRefusal is the lenny_idempotency_cache_skipped_total reason the
+// middleware records when it declines to store a refusal whose condition can
+// clear, such as a quota refusal.
+const SkipReasonRefusal = "refusal"
+
 // gate is the per-request no-store mark. A handler sets refused through
 // DoNotStore and credential through DoNotStoreCredential; the middleware
 // reads both after the inner handler returns. The inter-replica forward

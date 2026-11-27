@@ -7,6 +7,8 @@ import (
 	"net/http"
 
 	"github.com/lennylabs/lenny/pkg/gateway/api/pipeline"
+	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
+	"github.com/lennylabs/lenny/pkg/gateway/platformtools/mcp"
 	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	idempgstore "github.com/lennylabs/lenny/pkg/idempotency/idempotencymw/pgstore"
@@ -78,4 +80,50 @@ func idempotencyPrincipal(r *http.Request) idempotency.Key {
 		return idempotency.Key{}
 	}
 	return idempotency.Key{TenantID: c.TenantID, Subject: c.Subject, Source: c.Source, Chain: c.Chain}
+}
+
+// idempotencyReplayAdmission returns the replay admission hooks of the REST
+// idempotency middleware, keyed by the route pattern its Route resolver
+// returns: the session-creating routes run the session core's creating
+// replay checks, the interaction resolution routes its user checks, and a
+// JSON-RPC POST to /mcp the replay admission of the tool it calls. Every
+// other route replays without a check.
+//
+// spec: §11.5 (Idempotency)
+func idempotencyReplayAdmission(sessions *sessionserver.Server, mcpSrv *mcp.Server) map[string]idempotencymw.AdmitFunc {
+	hooks := map[string]idempotencymw.AdmitFunc{}
+	for _, route := range []string{
+		"POST /v1/sessions",
+		"POST /v1/environments/{name}/sessions",
+		"POST /v1/sessions/start",
+		"POST /v1/sessions/{id}/derive",
+	} {
+		hooks[route] = sessions.AdmitCreateReplay
+	}
+	for _, route := range []string{
+		"POST /v1/sessions/{id}/tool-use/{toolCallId}/approve",
+		"POST /v1/sessions/{id}/tool-use/{toolCallId}/deny",
+	} {
+		hooks[route] = sessions.AdmitInteractionReplay
+	}
+	// The MCP adapter is mounted at the exact path, and its server routes
+	// POST /mcp itself; both patterns name the JSON-RPC endpoint.
+	for _, route := range []string{"/mcp", "POST /mcp"} {
+		hooks[route] = mcpSrv.AdmitJSONRPCReplay
+	}
+	return hooks
+}
+
+// mcpReplayAdmission adapts the session core's tool replay admission to
+// the MCP idempotency hook.
+//
+// spec: §11.5 (Idempotency)
+func mcpReplayAdmission(sessions *sessionserver.Server) func(context.Context, string) *mcp.ToolError {
+	return func(ctx context.Context, tool string) *mcp.ToolError {
+		ref := sessions.AdmitToolReplay(ctx, tool)
+		if ref == nil {
+			return nil
+		}
+		return mcp.NewToolError(ref.Code, ref.Message, ref.Details)
+	}
 }

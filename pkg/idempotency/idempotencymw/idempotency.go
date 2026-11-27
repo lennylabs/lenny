@@ -211,8 +211,10 @@ type Metrics interface {
 	// lenny_idempotency_cache_skipped_total when the middleware
 	// declines to persist the response by policy (5xx status from the
 	// inner handler) — the 24-hour-error-replay case F-11.5.3.
-	// reason is one of: "server_error", "streamed", or
-	// "forward_refused" (a §29.3 Forwarding rule 6 or rule 7 refusal).
+	// reason is one of: "server_error", "streamed", "forward_refused" (a
+	// §29.3 Forwarding rule 6 or rule 7 refusal), "credential" (a response
+	// carrying a credential a replay cannot mint again), or "refusal" (a
+	// refusal whose condition can clear).
 	IncIdempotencyCacheSkipped(tenantID, reason string)
 }
 
@@ -259,6 +261,14 @@ type Options struct {
 	// drag a non-critical endpoint into the cache. spec: §11.5; F-11.5.7.
 	AllowedPaths []string
 
+	// Admit holds the replay admission hook of each route, keyed by the
+	// route pattern Route resolves. Before the middleware replays a stored
+	// response, it runs the hook of the request's route; a hook that writes
+	// a refusal and returns false ends the request with that refusal, and
+	// the record stays in place. A route with no hook replays without a
+	// check.
+	Admit map[string]AdmitFunc
+
 	// Metrics receives §11.5 cache-write failure and skip counters.
 	// Nil leaves observability disabled — the middleware still enforces
 	// and still skips identically. spec: §11.5; F-11.5.4.
@@ -269,6 +279,12 @@ type Options struct {
 	// 5xx response. Nil uses log.Default(). spec: F-11.5.3, F-11.5.4.
 	Logger *log.Logger
 }
+
+// AdmitFunc is a replay admission hook: it runs the checks a route's
+// operation runs before it executes that can refuse the caller after the
+// first request, writes the refusal and returns false when one refuses, and
+// returns true otherwise.
+type AdmitFunc func(w http.ResponseWriter, r *http.Request) bool
 
 // Wrap returns an http.Handler that applies §11.5 idempotency before
 // invoking inner. Requests without an Idempotency-Key header pass
@@ -434,6 +450,9 @@ func (m *middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		switch action {
 		case idempotency.ActionReplay:
+			if !m.admitReplay(w, r, idemKey) {
+				return
+			}
 			replayResponse(w, existing.Response)
 			return
 		case idempotency.ActionStoreNew:
@@ -473,6 +492,19 @@ func (m *middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	m.maybePersist(r.Context(), idemKey, hash, captured)
 }
 
+// admitReplay runs the replay admission hook of the request's route and
+// reports whether the replay may proceed. A refused replay leaves the record
+// in place and is itself never stored.
+//
+// spec: §11.5 (Idempotency)
+func (m *middleware) admitReplay(w http.ResponseWriter, r *http.Request, key idempotency.Key) bool {
+	hook := m.opts.Admit[key.Route]
+	if hook == nil {
+		return true
+	}
+	return hook(w, r)
+}
+
 // maybePersist decides whether to write the captured response to the
 // durable cache, applying the §11.5 success-only-replay policy
 // and surfacing Put errors via the configured logger + metrics. When
@@ -502,6 +534,12 @@ func (m *middleware) maybePersist(ctx context.Context, idemKey idempotency.Key, 
 		// rewritten to 200 on replay only by accident of replayResponse's
 		// fallback. Closes F-11.5.12.
 		status = http.StatusOK
+	}
+	if refusalCanClear(status, captured.body.Bytes()) {
+		// A refusal whose condition can clear is not
+		// stored, so a retry after it clears runs the operation.
+		m.skipAndRelease(ctx, idemKey, SkipReasonRefusal)
+		return
 	}
 	if captured.streamed {
 		// spec: §11.5 — a streamed response (SSE, chunked) is

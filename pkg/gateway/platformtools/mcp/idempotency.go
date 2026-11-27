@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -43,6 +44,11 @@ type IdempotencyConfig struct {
 	// field — the contract is opt-in per tool so a stray field on a
 	// non-idempotent tool does not silently change behaviour.
 	Tools map[string]bool
+	// Admit is the replay admission hook of the tool calls: before the
+	// hook returns a stored result, it calls Admit with the tool's name,
+	// and a non-nil ToolError ends the call with that error and leaves the
+	// record in place. A nil Admit replays without a check.
+	Admit func(ctx context.Context, tool string) *ToolError
 	// Now overrides time.Now in tests.
 	Now func() time.Time
 }
@@ -162,6 +168,13 @@ func (s *Server) dispatchIdempotent(ctx context.Context, scope idempotency.Key, 
 				map[string]any{"key": callerKey, "tool": tool})
 		}
 		if action == idempotency.ActionReplay {
+			// The replay admission checks run before a
+			// stored result is returned; a refusal is not stored.
+			if s.idem.Admit != nil {
+				if te := s.idem.Admit(ctx, tool); te != nil {
+					return ToolResult{}, true, te
+				}
+			}
 			var cached ToolResult
 			if uerr := json.Unmarshal(existing.Response.Body, &cached); uerr != nil {
 				return ToolResult{}, true, NewToolError("INTERNAL_ERROR",
@@ -217,4 +230,40 @@ func (s *Server) dispatchIdempotent(ctx context.Context, scope idempotency.Key, 
 		_ = perr
 	}
 	return res, true, nil
+}
+
+// AdmitJSONRPCReplay is the replay admission hook of a JSON-RPC POST that
+// carries the REST Idempotency-Key header, for the REST idempotency
+// middleware's Admit map: it reads the tool the stored call named and runs
+// the tool's replay admission (IdempotencyConfig.Admit). A refusal is
+// written as the tool error the call itself would have answered, as an MCP
+// result with isError and the error envelope. A body that is not a
+// tools/call request, which the middleware hashed and matched to the stored
+// record, needs no admission.
+//
+// spec: §11.5 (Idempotency)
+func (s *Server) AdmitJSONRPCReplay(w http.ResponseWriter, r *http.Request) bool {
+	if s.idem.Admit == nil || r.Body == nil {
+		return true
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return true
+	}
+	var call struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+		Params struct {
+			Name string `json:"name"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(body, &call) != nil || call.Method != "tools/call" {
+		return true
+	}
+	te := s.idem.Admit(r.Context(), call.Params.Name)
+	if te == nil {
+		return true
+	}
+	s.writeResult(w, call.ID, toolErrorResult("INTERNAL_ERROR", te))
+	return false
 }
