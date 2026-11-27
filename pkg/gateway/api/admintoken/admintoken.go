@@ -20,9 +20,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lennylabs/lenny/pkg/auth"
@@ -331,8 +334,9 @@ func (p *Provisioner) rotateLocked(ctx context.Context) (Result, error) {
 		}
 	}
 
-	// Step 3: mint + record + token.exchanged audit (no revoke yet).
-	m, err := p.mintForRotation(ctx)
+	// Step 3: mint + record + token.exchanged audit (no revoke yet). The
+	// new token continues the rotation chain of the token the Secret holds.
+	m, err := p.mintForRotation(ctx, secretChain(existing, exists))
 	if err != nil {
 		return Result{}, err
 	}
@@ -429,11 +433,20 @@ type mintedToken struct {
 // random jti so a later rotation can revoke it precisely. The caller then
 // records the token through Record (Provision) or RecordWithExchangeAudit
 // (Rotate).
-func (p *Provisioner) sign(ctx context.Context) (mintedToken, error) {
+//
+// chain is the rotation chain the token continues: the chain of the token a
+// rotation replaces, or the empty string for a first mint, which starts a
+// new chain whose value is the token's own jti.
+//
+// spec: §13.3 (Credential Flow) "Rotation chain."
+func (p *Provisioner) sign(ctx context.Context, chain string) (mintedToken, error) {
 	now := p.now().UTC()
 	jti, err := randomJTI()
 	if err != nil {
 		return mintedToken{}, err
+	}
+	if chain == "" {
+		chain = jti
 	}
 	claims := jwt.Claims{
 		Issuer:    p.cfg.Issuer,
@@ -446,6 +459,9 @@ func (p *Provisioner) sign(ctx context.Context) (mintedToken, error) {
 		TenantID:  p.cfg.AdminTenant,
 		Roles:     []auth.Role{auth.RolePlatformAdmin},
 		Typ:       auth.TokenUserBearer,
+		// spec: §13.3 "Rotation chain." — the bootstrap rotation is a
+		// self-rotation of the admin credential.
+		RotationChain: chain,
 	}
 	token, err := p.signer.Sign(ctx, claims)
 	if err != nil {
@@ -477,7 +493,7 @@ func (p *Provisioner) sign(ctx context.Context) (mintedToken, error) {
 //
 // spec: §13.3, §17.6.
 func (p *Provisioner) mintForProvision(ctx context.Context) (mintedToken, error) {
-	m, err := p.sign(ctx)
+	m, err := p.sign(ctx, "")
 	if err != nil {
 		return mintedToken{}, err
 	}
@@ -496,8 +512,8 @@ func (p *Provisioner) mintForProvision(ctx context.Context) (mintedToken, error)
 // ordering is preserved: Rotate patches the Secret, then durably revokes.
 //
 // spec: §13.3, §16.7.
-func (p *Provisioner) mintForRotation(ctx context.Context) (mintedToken, error) {
-	m, err := p.sign(ctx)
+func (p *Provisioner) mintForRotation(ctx context.Context, chain string) (mintedToken, error) {
+	m, err := p.sign(ctx, chain)
 	if err != nil {
 		return mintedToken{}, err
 	}
@@ -507,6 +523,31 @@ func (p *Provisioner) mintForRotation(ctx context.Context) (mintedToken, error) 
 		}
 	}
 	return m, nil
+}
+
+// secretChain returns the rotation chain of the admin token the Secret
+// holds: the token's rch claim, or the Secret's recorded jti when the token
+// carries none. The gateway wrote the Secret, so the payload is read without
+// a signature check; a token that does not decode falls back to the jti. A
+// missing Secret, or one with neither value, yields the empty string, and
+// the rotation starts a new chain.
+//
+// spec: §13.3 (Credential Flow) "Rotation chain."
+func secretChain(data map[string][]byte, exists bool) string {
+	if !exists {
+		return ""
+	}
+	if parts := strings.Split(string(data[TokenKey]), "."); len(parts) == 3 {
+		if raw, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
+			var payload struct {
+				RotationChain string `json:"rch"`
+			}
+			if json.Unmarshal(raw, &payload) == nil && payload.RotationChain != "" {
+				return payload.RotationChain
+			}
+		}
+	}
+	return string(data[jtiKey])
 }
 
 // PredecessorJTI reports the single predecessor jti a rotation named in the

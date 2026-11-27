@@ -597,3 +597,64 @@ func TestNewValidatesDeps(t *testing.T) {
 		})
 	}
 }
+
+// TestBootstrapRotationContinuesTheAdminTokensRotationChain checks that the
+// first bootstrap mint starts a rotation chain equal to its own jti, that
+// each rotation copies the chain of the token the Secret holds, and that a
+// Secret whose token carries no rch claim continues the chain of its
+// recorded jti.
+//
+// spec: §13.3 (Credential Flow)
+func TestBootstrapRotationContinuesTheAdminTokensRotationChain(t *testing.T) {
+	secrets := newFakeSecrets()
+	p, signer, _ := newProvisioner(t, secrets, newFakeIssued())
+	ctx := context.Background()
+	if _, err := p.Provision(ctx); err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+	read := func() jwt.Claims {
+		t.Helper()
+		c, err := signer.Verify(string(secrets.store[key("lenny-system", "lenny-admin-token")][admintoken.TokenKey]))
+		if err != nil {
+			t.Fatalf("verify Secret token: %v", err)
+		}
+		return c
+	}
+	first := read()
+	if first.RotationChain == "" || first.RotationChain != first.JWTID {
+		t.Fatalf("first mint rch = %q, want its jti %q", first.RotationChain, first.JWTID)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := p.Rotate(ctx); err != nil {
+			t.Fatalf("Rotate %d: %v", i, err)
+		}
+		got := read()
+		if got.JWTID == first.JWTID {
+			t.Fatalf("rotation %d reused the jti", i)
+		}
+		if got.RotationChain != first.RotationChain {
+			t.Errorf("rotation %d rch = %q, want the chain %q", i, got.RotationChain, first.RotationChain)
+		}
+	}
+
+	// A Secret written without an rch claim continues its recorded jti.
+	legacy := newFakeSecrets()
+	unchained, err := signer.Sign(jwt.Claims{Subject: "lenny-admin", JWTID: "old-jti"})
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	legacy.store[key("lenny-system", "lenny-admin-token")] = map[string][]byte{
+		admintoken.TokenKey: []byte(unchained), "jti": []byte("old-jti"),
+	}
+	p2, _, _ := newProvisioner(t, legacy, newFakeIssued())
+	if _, err := p2.Rotate(ctx); err != nil {
+		t.Fatalf("Rotate: %v", err)
+	}
+	c, err := signer.Verify(string(legacy.store[key("lenny-system", "lenny-admin-token")][admintoken.TokenKey]))
+	if err != nil {
+		t.Fatalf("verify rotated token: %v", err)
+	}
+	if c.RotationChain != "old-jti" {
+		t.Errorf("rch = %q, want the recorded jti old-jti", c.RotationChain)
+	}
+}

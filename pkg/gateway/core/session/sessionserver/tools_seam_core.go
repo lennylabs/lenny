@@ -9,6 +9,7 @@ import (
 	"log/slog"
 
 	"github.com/lennylabs/lenny/pkg/api/v1/session"
+	"github.com/lennylabs/lenny/pkg/auth"
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
 	"github.com/lennylabs/lenny/pkg/gateway/seam"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
@@ -179,9 +180,12 @@ type SessionResolver interface {
 // through GWSEAM-AttachCallingSession for a call from a session's pod, and
 // the forward listener calls it for a forwarded call that carries the
 // calling session's identifier. An unknown session matches
-// seam.ErrSessionNotFound.
+// seam.ErrSessionNotFound. The principal's source is auth.SourceAgent and
+// its rotation chain is the calling session's id, which does not change for
+// the life of the session, so a keyed pod-path call keeps replay across a
+// retry.
 //
-// spec: GWSEAM-AttachCallingSession
+// spec: GWSEAM-AttachCallingSession, §11.5 (Idempotency)
 func WithSessionPrincipal(ctx context.Context, sessions SessionResolver, sessionID string) (context.Context, error) {
 	sess, err := sessions.GetByID(ctx, sessionID)
 	if err != nil {
@@ -195,6 +199,8 @@ func WithSessionPrincipal(ctx context.Context, sessions SessionResolver, session
 		TenantID:   sess.TenantID,
 		SessionID:  sessionID,
 		CallerType: AgentCallerType,
+		Source:     auth.SourceAgent,
+		Chain:      sessionID,
 	}), nil
 }
 

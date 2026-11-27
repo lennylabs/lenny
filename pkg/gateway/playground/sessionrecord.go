@@ -67,6 +67,12 @@ type SessionRecord struct {
 	// Invalidated is set when the underlying OIDC principal was
 	// invalidated (§11.4); subsequent mints are rejected.
 	Invalidated bool `json:"invalidated,omitempty"`
+
+	// RotationChain is the rotation chain every bearer minted against the
+	// record carries in its rch claim: a 256-bit random value drawn with
+	// the record, distinct from the cookie's session id, so a silent
+	// refresh keeps the bearer's §11.5 idempotency records.
+	RotationChain string `json:"rotation_chain,omitempty"`
 }
 
 // RevocationReason is one §27.8 reason a playground session-record

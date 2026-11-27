@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lennylabs/lenny/pkg/api/v1/session"
+	"github.com/lennylabs/lenny/pkg/auth"
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
 	"github.com/lennylabs/lenny/pkg/gateway/seam"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
@@ -121,9 +122,11 @@ func (failingResolver) GetByID(context.Context, string) (sessionstore.Session, e
 
 // TestAttachCallingSessionInstallsTheAgentPrincipal checks that the core
 // attaches the principal of a session's agent caller, reports an unknown
-// session as ErrSessionNotFound, and returns a transient read failure.
+// session as ErrSessionNotFound, and returns a transient read failure. The
+// principal's source is agent and its rotation chain the calling session's
+// id.
 //
-// spec: GWSEAM-AttachCallingSession
+// spec: GWSEAM-AttachCallingSession, §11.5 (Idempotency)
 func TestAttachCallingSessionInstallsTheAgentPrincipal(t *testing.T) {
 	store := memstore.New()
 	if err := store.Create(context.Background(), sessionstore.Session{ID: "s1", TenantID: "acme", UserID: testOwner, State: session.StateRunning}); err != nil {
@@ -137,6 +140,9 @@ func TestAttachCallingSessionInstallsTheAgentPrincipal(t *testing.T) {
 	p, ok := authmw.FromContext(ctx)
 	if !ok || p.Subject != testOwner || p.TenantID != "acme" || p.SessionID != "s1" || p.CallerType != AgentCallerType {
 		t.Errorf("principal = %+v", p)
+	}
+	if p.Source != auth.SourceAgent || p.Chain != "s1" {
+		t.Errorf("source %q chain %q, want agent and the session id", p.Source, p.Chain)
 	}
 	if _, err := cs.AttachCallingSession(context.Background(), "absent"); !errors.Is(err, seam.ErrSessionNotFound) {
 		t.Errorf("unknown session = %v, want ErrSessionNotFound", err)

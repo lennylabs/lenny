@@ -95,6 +95,21 @@ type Principal struct {
 	// spec: §13.3 "Lenny JWT claim structure" (the `act` row); §15
 	// "Shared Adapter Types" CallerIdentity.Act.
 	Act *jwt.ActorClaim
+
+	// Source is the verifier path that authenticated the principal: the
+	// member of the bearer verifier that accepted the token (auth.SourceLenny
+	// or auth.SourceIdP), auth.SourceService on the service-identity path,
+	// auth.SourceDev on the dev-headers path, and auth.SourceAgent on a
+	// platform tool call from a session's pod. It is never derived from the
+	// principal's claims.
+	Source auth.PrincipalSource
+
+	// Chain is the principal's rotation chain under its Source: the
+	// bearer's rch claim or jti for a Lenny token, the issuer and client of
+	// an identity-provider token, and the calling session's id for an agent
+	// call. It is empty when the source yields none, and a keyed §11.5
+	// request is then refused.
+	Chain string
 }
 
 // HasRole reports whether p holds r. Endpoints that gate behaviour on
@@ -495,7 +510,7 @@ func (m *middleware) serveBearer(w http.ResponseWriter, r *http.Request, token s
 			map[string]any{"reason": "auth_not_configured"})
 		return
 	}
-	claims, err := m.opts.Verifier.Verify(token)
+	claims, source, err := jwt.VerifyWithSource(m.opts.Verifier, token)
 	if err != nil {
 		// §25.4: `lenny-ops` presents a projected ServiceAccount token rather
 		// than a Lenny-minted JWT, so a token the JWT verifier rejects may
@@ -601,6 +616,10 @@ func (m *middleware) serveBearer(w http.ResponseWriter, r *http.Request, token s
 		// spec: §13.3 — carry the delegating actor of an
 		// a2a_delegation bearer onto the principal. F-13.3.23.
 		Act: copyActor(claims.Act),
+		// spec: §11.5 — the source is the verifier member that accepted
+		// the token, and the chain follows from it.
+		Source: source,
+		Chain:  jwt.ChainOf(claims, source),
 	}
 	// spec: §10.2 — the platform-managed user→role mapping
 	// takes precedence over OIDC-derived roles. When the resolver
@@ -692,6 +711,10 @@ func (m *middleware) serveServiceIdentity(w http.ResponseWriter, r *http.Request
 		// trail by caller_type "service".
 		CallerType: serviceCallerType,
 		Roles:      append([]auth.Role(nil), id.Roles...),
+		// spec: §11.5 — the service identity's chain waits on open
+		// decision O9 of change 0178, so the principal carries none and a
+		// keyed request is refused.
+		Source: auth.SourceService,
 	}
 	ctx := WithCredential(WithPrincipal(r.Context(), p), bearerCredential(r))
 	r = r.WithContext(ctx)
@@ -723,6 +746,10 @@ func (m *middleware) serveDevHeaders(w http.ResponseWriter, r *http.Request) {
 	p := Principal{
 		Subject:  r.Header.Get("X-Lenny-User-ID"),
 		TenantID: tenant.TenantID,
+		// spec: §11.5 — the dev-header path's chain waits on open
+		// decision O9 of change 0178, so the principal carries none and a
+		// keyed request is refused.
+		Source: auth.SourceDev,
 	}
 	if m.opts.AllowDevRoles {
 		p.Roles = parseRolesHeader(r.Header.Get("X-Lenny-Roles"))

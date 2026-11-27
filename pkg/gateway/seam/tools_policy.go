@@ -45,6 +45,12 @@ type Caller struct {
 	// claim. The idempotency record scope reads them.
 	ActSubject   string
 	ActSessionID string
+	// Source is the principal source of the caller, the verifier path that
+	// authenticated it (`lenny`, `idp`, `agent`, `service`, or `dev`), and
+	// Chain is its rotation chain under that source, empty when the source
+	// yields none. The idempotency record scope reads both.
+	Source string
+	Chain  string
 }
 
 // CallerChecks is served by the session core to the platform tools seam.

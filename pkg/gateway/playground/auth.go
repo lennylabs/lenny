@@ -191,6 +191,12 @@ func (h *Handler) establishSession(ctx context.Context, w http.ResponseWriter, s
 	if err != nil {
 		return err
 	}
+	// spec: §27.3.1 "Rotation chain of a playground bearer." — drawn
+	// apart from the session id, so the chain never carries the cookie.
+	chain, err := newOpaqueID()
+	if err != nil {
+		return err
+	}
 	rec := SessionRecord{
 		UserID:     subject.UserID,
 		TenantID:   subject.TenantID,
@@ -204,6 +210,7 @@ func (h *Handler) establishSession(ctx context.Context, w http.ResponseWriter, s
 		// elapses.
 		LastActivityAt: h.now(),
 		CSRFToken:      csrf,
+		RotationChain:  chain,
 	}
 	if err := h.sessions.PutSession(ctx, subject.TenantID, sessionID, rec, h.cfg.OIDCSessionTTL); err != nil {
 		return err

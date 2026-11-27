@@ -4,6 +4,7 @@ package playground
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -143,7 +144,7 @@ func (h *Handler) mintOIDC(w http.ResponseWriter, r *http.Request) {
 		Typ:        auth.TokenUserBearer,
 		Expiry:     h.sessionRecordExpiry(rec).Unix(),
 	}
-	h.completeMint(w, r, subject, &recordRef{tenant: tenant, id: id, rec: rec})
+	h.completeMint(w, r, subject, rec.RotationChain, &recordRef{tenant: tenant, id: id, rec: rec})
 }
 
 // mintAPIKey handles the §27.3.1 apiKey-mode admission: the caller
@@ -166,7 +167,7 @@ func (h *Handler) mintAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := strings.TrimPrefix(header, "Bearer ")
-	claims, err := h.verifier.Verify(token)
+	claims, source, err := jwt.VerifyWithSource(h.verifier, token)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED",
 			"the pasted bearer token did not validate: "+err.Error(), nil)
@@ -233,7 +234,25 @@ func (h *Handler) mintAPIKey(w http.ResponseWriter, r *http.Request) {
 		// minted bearer's exp never passes the pasted subject's exp.
 		Expiry: claims.Expiry,
 	}
-	h.completeMint(w, r, subject, nil)
+	h.completeMint(w, r, subject, apiKeyChain(claims, source), nil)
+}
+
+// apiKeyChain returns the rotation chain of an apiKey-mode bearer: `pg:`
+// and the hexadecimal SHA-256 digest of the pasted subject's chain under the
+// source of the verifier that accepted it. Every bearer minted from one
+// pasted token therefore shares a chain that differs from the pasted token's
+// own. A subject with no chain, which a verifier that reports no source
+// yields, gets the empty string, and the mint starts a new chain.
+//
+// spec: §27.3.1 (OIDC cookie-to-MCP-bearer exchange) "Rotation chain of a
+// playground bearer."
+func apiKeyChain(subject jwt.Claims, source auth.PrincipalSource) string {
+	chain := jwt.ChainOf(subject, source)
+	if chain == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(chain))
+	return "pg:" + hex.EncodeToString(sum[:])
 }
 
 // admitSubjectRow applies §13.3 "Write-before-issue ordering" step (1a)
@@ -367,7 +386,9 @@ func (h *Handler) mintDev(w http.ResponseWriter, r *http.Request) {
 		Scope:      strings.Join(playgroundAllowedScope, " "),
 		Typ:        auth.TokenUserBearer,
 	}
-	h.completeMint(w, r, subject, nil)
+	// spec: §27.3.1 "Rotation chain of a playground bearer." — each dev
+	// mint starts a new chain.
+	h.completeMint(w, r, subject, "", nil)
 }
 
 // recordRef bundles the oidc-mode session record so completeMint can
@@ -385,7 +406,13 @@ type recordRef struct {
 // event, and writes the response. The scope narrowing runs first, so
 // a refused subject is refused whatever the signer's state, and a
 // refusal signs nothing and leaves the session record unchanged.
-func (h *Handler) completeMint(w http.ResponseWriter, r *http.Request, subject jwt.Claims, ref *recordRef) {
+//
+// chain is the rotation chain of the mode, which the bearer carries in its
+// rch claim; the empty string starts a new chain, the bearer's jti.
+//
+// spec: §27.3.1 (OIDC cookie-to-MCP-bearer exchange) "Rotation chain of a
+// playground bearer."
+func (h *Handler) completeMint(w http.ResponseWriter, r *http.Request, subject jwt.Claims, chain string, ref *recordRef) {
 	narrowed, ok := h.narrowSubjectScope(w, r, subject)
 	if !ok {
 		return
@@ -397,26 +424,30 @@ func (h *Handler) completeMint(w http.ResponseWriter, r *http.Request, subject j
 	now := h.now().UTC()
 	exp := h.bearerExpiry(now, subject)
 	jti := newJTI()
+	if chain == "" {
+		chain = jti
+	}
 
 	// §27.3 / §27.3.1: the origin: "playground" claim is stamped on the
 	// minted session-capability JWT in all three auth modes. The
 	// attachment is driven by the /playground/* ingress route, not by
 	// the subject material.
 	out := jwt.Claims{
-		Issuer:     "https://lenny.dev.local/playground",
-		Subject:    subject.Subject,
-		Audience:   []string{"lenny-gateway"},
-		Expiry:     exp.Unix(),
-		NotBefore:  now.Unix(),
-		IssuedAt:   now.Unix(),
-		JWTID:      jti,
-		TenantID:   subject.TenantID,
-		CallerType: subject.CallerType,
-		Scope:      narrowed,
-		Roles:      subject.Roles,
-		Groups:     subject.Groups,
-		Typ:        auth.TokenSessionCapability,
-		Origin:     PlaygroundOrigin,
+		Issuer:        "https://lenny.dev.local/playground",
+		Subject:       subject.Subject,
+		Audience:      []string{"lenny-gateway"},
+		Expiry:        exp.Unix(),
+		NotBefore:     now.Unix(),
+		IssuedAt:      now.Unix(),
+		JWTID:         jti,
+		TenantID:      subject.TenantID,
+		CallerType:    subject.CallerType,
+		Scope:         narrowed,
+		Roles:         subject.Roles,
+		Groups:        subject.Groups,
+		Typ:           auth.TokenSessionCapability,
+		Origin:        PlaygroundOrigin,
+		RotationChain: chain,
 	}
 	signed, err := h.signer.Sign(r.Context(), out)
 	if err != nil {
