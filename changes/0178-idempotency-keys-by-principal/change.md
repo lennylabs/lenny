@@ -1,6 +1,6 @@
 # Idempotency keys scoped by principal
 
-Status: `In progress`, revision 4, 2026-11-26.
+Status: `In progress`, revision 5, 2026-11-26.
 
 ## Problem
 
@@ -37,7 +37,8 @@ It leaves out:
 | Idempotency record | A row of `idempotency_keys`, or an entry of the in-memory store: the scope, the key, the request hash, and the stored response ([§11.5](../../spec/11_policy-and-controls.md#115-idempotency)). |
 | Principal | The authenticated caller the auth middleware attaches to the request (`authmw.Principal`): its `TenantID`, its `Subject` (the bearer's `sub` claim, or `X-Lenny-User-ID` on the development header path), and, for a bearer bound to a session, its `SessionID`. |
 | Session owner | The user a new session belongs to: the principal's subject, under [§10.2](../../spec/10_gateway-internals.md#102-authentication) **Session ownership.** rule 1 (`ownerFromPrincipal` in `pkg/gateway/core/session/sessionserver/request_identity.go`). |
-| Record scope | The values that, with the key, identify an idempotency record. Today the tenant; after this change the tenant, the subject, and the principal's session id, which is empty for a bearer not bound to a session (decision 3). |
+| Acting party | The party a bearer's `act` claim names as acting for the subject ([§13.3](../../spec/13_security-model.md#133-credential-flow) **Lenny JWT claim structure**), such as the delegating caller of an `a2a_delegation` child token: the claim's `sub` and `session_id`, each empty when absent (`authmw.Principal.Act`). |
+| Record scope | The values that, with the key, identify an idempotency record. Today the tenant; after this change the tenant, the subject, the principal's session id, which is empty for a bearer not bound to a session (decision 3), and the acting party, which is empty for a bearer with no `act` claim (decision 5). |
 
 ## High-level design
 
@@ -69,6 +70,12 @@ A new migration deletes every row of `idempotency_keys`, adds `subject TEXT NOT 
 
 §11.5 **Mechanism.** states that the table is keyed by `(tenant_id, subject, session_id, idempotency_key)`, that the subject is the authenticated principal's subject, which is the session owner of [§10.2](../../spec/10_gateway-internals.md#102-authentication), that the session id is the session a bearer is bound to and empty for a bearer bound to none, and that the same key string from different principals, or from different sessions of one principal, is treated independently, within a tenant and across tenants. It states the refusal of a key with no subject.
 
+### IP-6 The acting party
+
+Decision 5 adds the acting party to the record scope. `idempotency.Key` gains `ActSubject` and `ActSessionID`, the `sub` and the `session_id` of the principal's `act` claim, each empty when the bearer carries no `act` claim. `idempotencymw.Options.PrincipalFromRequest` returns an `idempotency.Key` whose value the middleware ignores, and `seam.Caller` (GWSEAM-RequestCaller) gains the two fields, which the API front fills from `authmw.Principal.Act`, so the REST middleware and the MCP hook resolve one scope. Migration 0207 truncates `idempotency_keys`, adds `act_sub TEXT NOT NULL DEFAULT ''` and `act_session_id TEXT NOT NULL DEFAULT ''`, and makes the primary key `(tenant_id, subject, session_id, act_sub, act_session_id, idempotency_key)`. §11.5 **Mechanism.** names the two columns. User erasure deletes a user's records whatever acting party they name, because it finds them by subject.
+
+The impersonation bearer and the playground session-capability bearer carry no `act` claim, so they share the user's own scope. Open decision O4 asks how each is scoped apart, and open decision O5 asks whether erasure also deletes the records that name the erased user only as the acting party.
+
 ### IP-5 Erasure of a user's records
 
 §12.8 **Storage backends in erasure scope:** gains a row for idempotency records in Postgres, whose erased data is the user's records, found by `(tenant_id, subject)` with the subject equal to the erased user's id, whatever their session id. The **`DeleteByUser` dependency-ordered deletion sequence** gains a step that deletes them. The records hold no foreign key to any other store and no store refers to them, so the step's position is free; it runs before `SessionStore`, with the other stores that hold data about the user's sessions.
@@ -91,7 +98,8 @@ The §12.9 row for idempotency records is unchanged: the records stay T3, and th
 
 - `spec/11_policy-and-controls.md`: §11.5, **Mechanism.**
 - `spec/12_storage-architecture.md`: §12.8, **Storage backends in erasure scope:**, the **`DeleteByUser` dependency-ordered deletion sequence**, and tenant deletion Phase 4 (IP-5).
-- `migrations/`: a new migration for `idempotency_keys`.
+- `migrations/`: a new migration for `idempotency_keys` (0206), and a second one for the acting party (0207, IP-6).
+- `spec/interfaces/gateway-seams.md`: the summary of GWSEAM-RequestCaller names the act claim's `sub` and `session_id` (IP-6).
 - `pkg/idempotency`: `Key.Subject` and its validation.
 - `pkg/idempotency/idempotencymw` and `pkg/idempotency/idempotencymw/pgstore`: the store interface, the stores, the credential wrapper, and the resolver.
 - `pkg/gateway/platformtools/mcp`: `IdempotencyConfig` and `dispatchIdempotent`.
@@ -103,6 +111,7 @@ The §12.9 row for idempotency records is unchanged: the records stay T3, and th
 - `docs/api/rest.md` (client developer): the idempotency section states that a key is scoped to the calling user within the tenant, and that a key sent with no authenticated subject is refused.
 - `docs/api/mcp.md` (client developer): the same for `idempotencyKey`.
 - `docs/operator-guide/security.md` (operator): the GDPR erasure section states that user erasure deletes the user's idempotency records.
+- `docs/api/rest.md`, `docs/api/mcp.md`, and `docs/operator-guide/security.md` (client developer and operator): a key is also scoped to the acting party of the credential's `act` claim, a credential with no `act` claim shares the user's scope, which includes the impersonation and playground credentials, and the table's actor columns (IP-6).
 
 ## Tests
 
@@ -116,3 +125,6 @@ The §12.9 row for idempotency records is unchanged: the records stay T3, and th
 - Unit, `pkg/idempotency/idempotencymw` and its Postgres store: `DeleteByUser` removes every record of one subject in one tenant, under every session id, and leaves the records of other subjects and other tenants. Cites §12.8 (Compliance Interfaces).
 - Unit, `pkg/storage/erasure`: the user and tenant erasure orders both wire the idempotency store, and the order validators accept them. Cites §12.8 (Compliance Interfaces).
 - Integration, `tests/integration`: a real user erasure on the compose stack, after the erased user and another user of the tenant each stored a response, leaves no record of the erased user and keeps the other user's. The erasure completeness check, `TestErasureDeletesTheUsersRowsInEveryWiredStore_spec_12_8`, covers the new store. Cites §12.8 (Compliance Interfaces).
+- Unit, `pkg/idempotency/idempotencymw`, `pkg/gateway/platformtools/mcp`, `pkg/gateway/api/pipeline`, and `cmd/lenny-gateway`: a bearer of the user whose `act` claim names a delegating party, a second parent session of that party, another party, and a party with no session each run the operation once with the user's key and body, in either order, and each retry replays its own response; the stores and the credential wrapper key records by the acting party; `DeleteByUser` removes the user's records under every acting party; the caller identity and the gateway resolver copy the act claim's `sub` and `session_id`. Cites §11.5 (Idempotency) and GWSEAM-RequestCaller (IP-6).
+- Component, `tests/component/stores` and `tests/component/migrations`: the Postgres store keys rows by the acting party, and migration 0207 empties the table, adds the actor columns with empty-string defaults to the primary key, and rolls back to the key of migration 0206. Cites §11.5 (Idempotency) (IP-6).
+- Contract, `tests/contract/rest_idempotency`, and security, `tests/security`: through the auth middleware's bearer path, an `a2a_delegation` bearer of alice with alice's key and body creates its own session and receives neither alice's session id nor her upload token, and alice receives none of the delegate's. Cites §11.5 (Idempotency) (IP-6). The impersonation and playground bearers wait on open decision O4.

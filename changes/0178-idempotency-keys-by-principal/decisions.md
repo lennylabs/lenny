@@ -2,7 +2,26 @@
 
 ## Open decisions
 
-None.
+- **O4. How the impersonation bearer and the playground bearer are scoped apart (APICONV-I3, raised while building step 0178.S3, 2026-11-26).** Decision 5 left open whether the platform-admin impersonation bearer and the playground session-capability bearer carry an `act` claim or need their own marker, to be settled against the tree. Neither carries an `act` claim, so step 0178.S3 builds the `act` part alone, and both bearers share the user's own record scope ([APICONV-I3](../../issues/APICONV/APICONV-I3-impersonation-and-playground-bearers-share-the-users-idempotency-scope.md)). What the tree holds:
+  - The impersonation bearer: `sign` in `pkg/credential/impersonation/service.go` mints a `user_bearer` whose `sub` is the target user, whose `tenant_id` is the target tenant, and whose `jti` is the impersonation session id, with no `act`, `session_id`, or `origin` claim, as §13.3 **Platform-admin impersonation.** rule 1 (b) states. The impersonating admin is recorded only in the bearer's `issued_tokens` row (`act_sub` set and `parent_jti` null, rule 2), and the gateway recognizes the bearer only by reading that row, as `pkg/auth/callercheck` and step (1a) of the token exchange do. `authmw.Principal` carries nothing that tells it apart from the user's own bearer.
+  - The playground bearer: `completeMint` in `pkg/gateway/playground/token.go` mints a `session_capability` bearer whose `sub` is the user, with `origin: playground`, a narrowed `scope`, the playground issuer, and no `act` or `session_id` claim. `authmw.Principal` carries its `Typ` and `Origin`, and neither is in the record scope.
+  - The effect: the idempotency middleware and the MCP hook replay before the handler or the tool runs, and the creating-caller check (`callercheck.Check`, GWSEAM-CheckCreatingCaller), which refuses an impersonation bearer a session, runs in the handler or the tool. An impersonation bearer that sends the user's key and body to `POST /v1/sessions` or to `lenny/delegate_task` therefore receives the user's stored response, with the user's session id and the `uploadToken` the replay signs again, and the user receives a response stored for either bearer.
+
+  Options for the impersonation bearer:
+  - (a) The impersonation mint adds an `act` claim naming the impersonating admin: `sub` the admin's `sub`, `tenant_id` the caller's tenant, and no `session_id`. The scope then follows decision 5 with no further mechanism. It edits §13.3 rule 1 (b) and the `act` row of **Lenny JWT claim structure**, and the adapters' `CallerIdentity.Act` then names the admin for an impersonated call, which matches the row's `act_sub`.
+  - (b) The resolver reads the `issued_tokens` row of a bearer with a `jti`, as the creating-caller check does, and files a request from an impersonation row under the row's `act_sub`. It costs one Postgres read for each keyed request from a bearer with a `jti`, and the REST middleware and the MCP hook gain a store dependency.
+  - (c) Keep the shared scope, state in §11.5 that an impersonation bearer shares the user's records, and run the creating-caller check before a replay of a session-creating response.
+
+  Options for the playground bearer:
+  - (a) The scope gains the bearer's `origin` claim, empty when absent, as a further primary-key column, read from `authmw.Principal.Origin`. This is the marker that decision 5 did not choose in place of the `act` claim.
+  - (b) Keep the shared scope, and state in §11.5 that a playground bearer, which carries the user's own authority narrowed, shares the user's records.
+
+  Recommendation: (a) for the impersonation bearer, because the `act` claim already carries the acting party of a delegation token, the row already records the admin in `act_sub`, and the scope then needs no lookup; and (a) for the playground bearer, because `Origin` is already on the principal and the playground bearer is held in a browser with a narrowed scope. Either (a) adds a step to this change.
+- **O5. Records that name the erased user only as the acting party (raised while building step 0178.S3, 2026-11-26).** User erasure deletes the records whose `subject` is the erased user (§12.8, decision 2), under every bound session and acting party. A record of another user whose `act_sub` is the erased user, such as one stored through a delegation token whose `actor_token` was the erased user's, stays until the 24-hour garbage-collection sweep removes it, and the row holds the erased user's `sub` in `act_sub`. Options:
+  - (a) `DeleteByUser` also deletes the tenant's rows whose `act_sub` is the erased user, and the §12.8 row for idempotency records names them.
+  - (b) Keep the deletion by `subject`, and state in §12.8 that a record naming the user only as the acting party expires with the 24-hour sweep.
+
+  Recommendation: (a), because the erasure then covers every row that names the user, and the deletion is one more predicate in the same statement.
 
 ## Decisions
 
