@@ -16,7 +16,7 @@ requirements: []
 
 - `pkg/idempotency/idempotencymw/idempotency.go`: when the store's `Claim` or `Get` fails, the middleware answers `writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error(), nil)`, so the response message is the Postgres driver's error text, such as a failed `ON CONFLICT` target or a connection error.
 - `pkg/gateway/platformtools/mcp/idempotency.go`: the MCP hook answers `NewToolError("INTERNAL_ERROR", "idempotency claim: "+err.Error(), nil)`.
-- Both predate change 0178. The security review of step 0178.S3 found them while checking the upgrade window of migration 0207, during which a replica on the earlier version fails every keyed request this way.
+- Both predate change 0178. The security review of step 0178.S3 found them while checking the upgrade window of the scope-digest migration (0208, numbered 0207 when this issue was filed), during which a replica on the earlier version fails every keyed request this way.
 
 ## Gap
 
