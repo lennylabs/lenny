@@ -4,10 +4,13 @@
 // persisting the §11.5 idempotency-key cache to the idempotency_keys
 // table. It is a drop-in alternative to idempotency.MemoryStore.
 //
-// A row is keyed by (tenant_id, subject, session_id, idempotency_key):
-// the scope of the principal that sent the request and the caller's key
-// string. session_id holds the empty string for a bearer bound to no
-// session, because a primary-key column cannot be NULL.
+// A row's primary key holds the tenant, the subject, the bound session
+// (session_id), the acting party (act_sub and act_session_id), and the
+// caller's key string (idempotency_key), which together are the scope of
+// the principal that sent the request and its key. session_id holds the empty
+// string for a bearer bound to no session, and act_sub and act_session_id
+// hold it for a bearer with no act claim, because a primary-key column
+// cannot be NULL.
 //
 // idempotency_keys is tenant-scoped, so every operation runs inside a
 // transaction that sets app.current_tenant for the §12.3
@@ -45,7 +48,7 @@ func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 var _ idempotencymw.Store = (*Store)(nil)
 
-const selectList = `tenant_id, subject, session_id, idempotency_key, body_hash,
+const selectList = `tenant_id, subject, session_id, act_sub, act_session_id, idempotency_key, body_hash,
 	response_status, response_headers, response_body, stored_at`
 
 // Get returns the stored Record for key. A record past the §11.5 TTL is
@@ -57,8 +60,9 @@ func (s *Store) Get(ctx context.Context, key idempotency.Key) (idempotency.Recor
 	err := pgtenant.InTx(ctx, s.pool, key.TenantID, func(tx pgx.Tx) error {
 		row := tx.QueryRow(ctx,
 			`SELECT `+selectList+` FROM idempotency_keys
-			 WHERE tenant_id = $1 AND subject = $2 AND session_id = $3 AND idempotency_key = $4`,
-			key.TenantID, key.Subject, key.SessionID, key.Value)
+			 WHERE tenant_id = $1 AND subject = $2 AND session_id = $3
+			   AND act_sub = $4 AND act_session_id = $5 AND idempotency_key = $6`,
+			key.TenantID, key.Subject, key.SessionID, key.ActSubject, key.ActSessionID, key.Value)
 		r, err := scanRecord(row)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -99,16 +103,16 @@ func (s *Store) Put(ctx context.Context, rec idempotency.Record) error {
 	k := rec.Key
 	return pgtenant.InTx(ctx, s.pool, k.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO idempotency_keys (
-			tenant_id, subject, session_id, idempotency_key, body_hash,
+			tenant_id, subject, session_id, act_sub, act_session_id, idempotency_key, body_hash,
 			response_status, response_headers, response_body, stored_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
-		ON CONFLICT (tenant_id, subject, session_id, idempotency_key) DO UPDATE SET
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
+		ON CONFLICT (tenant_id, subject, session_id, act_sub, act_session_id, idempotency_key) DO UPDATE SET
 			body_hash = EXCLUDED.body_hash,
 			response_status = EXCLUDED.response_status,
 			response_headers = EXCLUDED.response_headers,
 			response_body = EXCLUDED.response_body,
 			stored_at = EXCLUDED.stored_at`,
-			k.TenantID, k.Subject, k.SessionID, k.Value, rec.BodyHash,
+			k.TenantID, k.Subject, k.SessionID, k.ActSubject, k.ActSessionID, k.Value, rec.BodyHash,
 			rec.Response.StatusCode, string(headers), body, rec.StoredAt)
 		return err
 	})
@@ -123,28 +127,29 @@ func (s *Store) Put(ctx context.Context, rec idempotency.Record) error {
 const claimSQL = `
 WITH claim AS (
 	INSERT INTO idempotency_keys (
-		tenant_id, subject, session_id, idempotency_key, body_hash,
+		tenant_id, subject, session_id, act_sub, act_session_id, idempotency_key, body_hash,
 		response_status, response_headers, response_body, stored_at
-	) VALUES ($1, $2, $3, $4, $5, 0, '{}'::jsonb, '\x'::bytea, $6)
-	ON CONFLICT (tenant_id, subject, session_id, idempotency_key) DO UPDATE
+	) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, '{}'::jsonb, '\x'::bytea, $8)
+	ON CONFLICT (tenant_id, subject, session_id, act_sub, act_session_id, idempotency_key) DO UPDATE
 		SET body_hash = EXCLUDED.body_hash,
 		    response_status = 0,
 		    response_headers = '{}'::jsonb,
 		    response_body = '\x'::bytea,
 		    stored_at = EXCLUDED.stored_at
-		WHERE idempotency_keys.stored_at < $7
-	RETURNING tenant_id, subject, session_id, idempotency_key, body_hash,
+		WHERE idempotency_keys.stored_at < $9
+	RETURNING tenant_id, subject, session_id, act_sub, act_session_id, idempotency_key, body_hash,
 		response_status, response_headers, response_body, stored_at,
 		TRUE AS claimed
 )
-SELECT tenant_id, subject, session_id, idempotency_key, body_hash,
+SELECT tenant_id, subject, session_id, act_sub, act_session_id, idempotency_key, body_hash,
 	response_status, response_headers, response_body, stored_at, claimed
 FROM claim
 UNION ALL
-SELECT tenant_id, subject, session_id, idempotency_key, body_hash,
+SELECT tenant_id, subject, session_id, act_sub, act_session_id, idempotency_key, body_hash,
 	response_status, response_headers, response_body, stored_at, FALSE AS claimed
 FROM idempotency_keys
-WHERE tenant_id = $1 AND subject = $2 AND session_id = $3 AND idempotency_key = $4
+WHERE tenant_id = $1 AND subject = $2 AND session_id = $3
+  AND act_sub = $4 AND act_session_id = $5 AND idempotency_key = $6
   AND NOT EXISTS (SELECT 1 FROM claim)
 `
 
@@ -172,7 +177,8 @@ func (s *Store) Claim(ctx context.Context, key idempotency.Key, bodyHash string,
 	)
 	err := pgtenant.InTx(ctx, s.pool, key.TenantID, func(tx pgx.Tx) error {
 		row := tx.QueryRow(ctx, claimSQL,
-			key.TenantID, key.Subject, key.SessionID, key.Value, bodyHash, now, cutoff)
+			key.TenantID, key.Subject, key.SessionID, key.ActSubject, key.ActSessionID, key.Value,
+			bodyHash, now, cutoff)
 		rec, gotClaimed, scanErr := scanClaimRow(row)
 		if scanErr != nil {
 			return scanErr
@@ -201,8 +207,9 @@ func (s *Store) Release(ctx context.Context, key idempotency.Key) error {
 	return pgtenant.InTx(ctx, s.pool, key.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
 			`DELETE FROM idempotency_keys
-			 WHERE tenant_id = $1 AND subject = $2 AND session_id = $3 AND idempotency_key = $4`,
-			key.TenantID, key.Subject, key.SessionID, key.Value)
+			 WHERE tenant_id = $1 AND subject = $2 AND session_id = $3
+			   AND act_sub = $4 AND act_session_id = $5 AND idempotency_key = $6`,
+			key.TenantID, key.Subject, key.SessionID, key.ActSubject, key.ActSessionID, key.Value)
 		return err
 	})
 }
@@ -216,7 +223,8 @@ func scanClaimRow(row pgx.Row) (idempotency.Record, bool, error) {
 		claimed    bool
 	)
 	if err := row.Scan(
-		&rec.Key.TenantID, &rec.Key.Subject, &rec.Key.SessionID, &rec.Key.Value, &rec.BodyHash,
+		&rec.Key.TenantID, &rec.Key.Subject, &rec.Key.SessionID,
+		&rec.Key.ActSubject, &rec.Key.ActSessionID, &rec.Key.Value, &rec.BodyHash,
 		&rec.Response.StatusCode, &headersRaw, &rec.Response.Body, &rec.StoredAt,
 		&claimed,
 	); err != nil {
@@ -260,7 +268,7 @@ func (s *Store) DeleteExpired(ctx context.Context, tenantID string, cutoff time.
 }
 
 // DeleteByUser deletes every record of one user in one tenant: the rows
-// whose subject is the user, under every bound session. User erasure runs
+// whose subject is the user, under every bound session and acting party. User erasure runs
 // it as its idempotency-records step. The DELETE names tenant_id so it
 // never spans tenants. It returns the number of rows deleted.
 //
@@ -310,7 +318,8 @@ func scanRecord(row pgx.Row) (idempotency.Record, error) {
 		headersRaw []byte
 	)
 	if err := row.Scan(
-		&rec.Key.TenantID, &rec.Key.Subject, &rec.Key.SessionID, &rec.Key.Value, &rec.BodyHash,
+		&rec.Key.TenantID, &rec.Key.Subject, &rec.Key.SessionID,
+		&rec.Key.ActSubject, &rec.Key.ActSessionID, &rec.Key.Value, &rec.BodyHash,
 		&rec.Response.StatusCode, &headersRaw, &rec.Response.Body, &rec.StoredAt,
 	); err != nil {
 		return idempotency.Record{}, err

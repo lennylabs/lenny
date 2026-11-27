@@ -278,7 +278,7 @@ func TestThePostgresIdempotencyStoreKeysRecordsByTenantSubjectSessionAndKey(t *t
 
 // spec: §12.8 (Compliance Interfaces)
 // diagnosis: the Postgres idempotency store's DeleteByUser left a record
-// of the erased subject under some session_id, deleted a record of another
+// of the erased subject under some session_id or acting party, deleted a record of another
 // subject or another tenant, or DeleteByTenant crossed tenants. User
 // erasure and tenant deletion Phase 4 call these through the gateway's
 // idempotency_records erasers; a surviving row is personal data the
@@ -296,6 +296,7 @@ func TestThePostgresIdempotencyStoreDeletesByUserAndByTenant(t *testing.T) {
 		aliceRecord(acme, "k1"),
 		{TenantID: acme, Subject: "alice", SessionID: "s1", Value: "k1"},
 		{TenantID: acme, Subject: "alice", SessionID: "s2", Value: "child-1"},
+		{TenantID: acme, Subject: "alice", SessionID: "s3", ActSubject: "agent-7", ActSessionID: "s2", Value: "k1"},
 	}
 	bob := idempotency.Key{TenantID: acme, Subject: "bob", Value: "k1"}
 	globexAlice := aliceRecord(globex, "k1")
@@ -334,5 +335,58 @@ func TestThePostgresIdempotencyStoreDeletesByUserAndByTenant(t *testing.T) {
 	}
 	if _, err := store.DeleteByTenant(ctx, ""); err == nil {
 		t.Error("DeleteByTenant with no tenant succeeded, want an error")
+	}
+}
+
+// spec: §11.5 (Idempotency)
+// diagnosis: the Postgres idempotency store matched a record across acting
+// parties: a bearer whose act claim names a delegating caller read, claimed,
+// or released the record of the subject's own bearer, or of another acting
+// party, under the same tenant, subject, session, and key. Every query of
+// pkg/idempotency/idempotencymw/pgstore must name act_sub and
+// act_session_id, and the ON CONFLICT target must be the six-column primary
+// key of migration 0207.
+func TestThePostgresIdempotencyStoreKeysRecordsByActingParty(t *testing.T) {
+	t.Parallel()
+	_, pg := startStore(t)
+	store := idempgstore.New(pg.Pool)
+	ctx := context.Background()
+	tenant := freshTenant(t, ctx, pg)
+	now := time.Now().UTC()
+
+	own := aliceRecord(tenant, "k1")
+	delegate := idempotency.Key{TenantID: tenant, Subject: "alice", ActSubject: "agent-7", ActSessionID: "s-parent", Value: "k1"}
+	otherParentSession := idempotency.Key{TenantID: tenant, Subject: "alice", ActSubject: "agent-7", ActSessionID: "s-other", Value: "k1"}
+	otherActor := idempotency.Key{TenantID: tenant, Subject: "alice", ActSubject: "agent-9", ActSessionID: "s-parent", Value: "k1"}
+	actorNoSession := idempotency.Key{TenantID: tenant, Subject: "alice", ActSubject: "agent-7", Value: "k1"}
+	keys := []idempotency.Key{own, delegate, otherParentSession, otherActor, actorNoSession}
+
+	for i, key := range keys {
+		if _, claimed, err := store.Claim(ctx, key, "h", now); err != nil || !claimed {
+			t.Fatalf("Claim(%+v): claimed=%v err=%v, want each acting party to claim its own slot", key, claimed, err)
+		}
+		rec := idempotency.Record{Key: key, BodyHash: "h", Response: idempotency.Response{StatusCode: 201 + i}, StoredAt: now}
+		if err := store.Put(ctx, rec); err != nil {
+			t.Fatalf("Put(%+v): %v", key, err)
+		}
+	}
+	for i, key := range keys {
+		got, found, err := store.Get(ctx, key)
+		if err != nil || !found {
+			t.Fatalf("Get(%+v): found=%v err=%v", key, found, err)
+		}
+		if got.Response.StatusCode != 201+i || got.Key != key {
+			t.Errorf("Get(%+v) = status %d key %+v, want status %d under the same key", key, got.Response.StatusCode, got.Key, 201+i)
+		}
+	}
+
+	if err := store.Release(ctx, delegate); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if _, found, _ := store.Get(ctx, delegate); found {
+		t.Error("Release left the delegate's record in place")
+	}
+	if got, found, _ := store.Get(ctx, own); !found || got.Response.StatusCode != 201 {
+		t.Errorf("Release of the delegate's record changed the subject's own record: found=%v status=%d", found, got.Response.StatusCode)
 	}
 }

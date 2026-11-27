@@ -216,12 +216,14 @@ type Metrics interface {
 // Options configures a Middleware.
 type Options struct {
 	// PrincipalFromRequest returns the scope of the request's
-	// authenticated principal: its tenant, its subject, and the session
-	// its bearer is bound to (empty for a bearer bound to none). The
-	// gateway wires it to the principal the auth middleware attaches to
-	// the request context. There is no default: a nil resolver resolves
-	// no tenant, and the middleware refuses every keyed request.
-	PrincipalFromRequest func(*http.Request) (tenantID, subject, sessionID string)
+	// authenticated principal as an idempotency.Key whose Value the
+	// middleware ignores: its tenant, its subject, the session its bearer
+	// is bound to (empty for a bearer bound to none), and the sub and the
+	// session_id of the bearer's act claim (empty for a bearer with no act
+	// claim). The gateway wires it to the principal the auth middleware
+	// attaches to the request context. There is no default: a nil resolver
+	// resolves no tenant, and the middleware refuses every keyed request.
+	PrincipalFromRequest func(*http.Request) idempotency.Key
 
 	// MaxBodyBytes caps the body the middleware buffers in memory
 	// before hashing. Required because the middleware must read the
@@ -766,7 +768,7 @@ func writeError(w http.ResponseWriter, status int, code, message string, details
 }
 
 // resolveKey files the request's key under the scope of its authenticated
-// principal. It writes the refusal and returns false when the scope is
+// principal, the acting party of its bearer's act claim included. It writes the refusal and returns false when the scope is
 // incomplete: a request with no tenant reached the middleware outside the
 // auth chain, which is a wiring defect (500, reason tenant_required), and a
 // request with no subject has no owner to file the record under
@@ -777,21 +779,22 @@ func writeError(w http.ResponseWriter, status int, code, message string, details
 //
 // spec: §11.5 (Idempotency)
 func (m *middleware) resolveKey(w http.ResponseWriter, r *http.Request, key string) (idempotency.Key, bool) {
-	var tenantID, subject, sessionID string
+	var scope idempotency.Key
 	if m.opts.PrincipalFromRequest != nil {
-		tenantID, subject, sessionID = m.opts.PrincipalFromRequest(r)
+		scope = m.opts.PrincipalFromRequest(r)
 	}
-	if tenantID == "" {
+	if scope.TenantID == "" {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR",
 			"idempotency middleware: tenant could not be resolved from request — auth chain must precede idempotency",
 			map[string]any{"reason": "tenant_required"})
 		return idempotency.Key{}, false
 	}
-	if subject == "" {
+	if scope.Subject == "" {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED",
 			"request requires an authenticated principal with a subject",
 			map[string]any{"reason": "principal_subject_required"})
 		return idempotency.Key{}, false
 	}
-	return idempotency.Key{TenantID: tenantID, Subject: subject, SessionID: sessionID, Value: key}, true
+	scope.Value = key
+	return scope, true
 }

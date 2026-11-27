@@ -38,6 +38,13 @@ type Caller struct {
 	// WebSocket transport's revocation watch keys on both.
 	JTI    string
 	Origin string
+	// ActSubject and ActSessionID copy the act claim's sub and session_id
+	// from the bearer the caller presented. The claim names the party
+	// acting for the subject, such as the delegating caller of an
+	// a2a_delegation child token. Both are empty for a bearer with no act
+	// claim. The idempotency record scope reads them.
+	ActSubject   string
+	ActSessionID string
 }
 
 // CallerChecks is served by the session core to the platform tools seam.

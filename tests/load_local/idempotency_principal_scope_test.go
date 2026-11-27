@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 )
 
@@ -50,8 +51,8 @@ func runPrincipalScopeRound(t *testing.T, round int) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"owner": subject})
 	})
 	h := idempotencymw.Wrap(inner, idempotencymw.NewMemoryStore(), idempotencymw.Options{
-		PrincipalFromRequest: func(r *http.Request) (string, string, string) {
-			return "acme", r.Header.Get("X-Test-Subject"), ""
+		PrincipalFromRequest: func(r *http.Request) idempotency.Key {
+			return idempotency.Key{TenantID: "acme", Subject: r.Header.Get("X-Test-Subject")}
 		},
 	})
 

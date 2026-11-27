@@ -56,29 +56,31 @@ func (c IdempotencyConfig) now() time.Time {
 }
 
 // scope resolves the record scope of a keyed tool call from the request's
-// principal. A call with no tenant reached the MCP server outside the auth
+// principal: its tenant, its subject, its bound session, and the acting
+// party of its bearer's act claim. A call with no tenant reached the MCP server outside the auth
 // chain and is refused; a call with no subject is refused with
 // UNAUTHORIZED, reason principal_subject_required, as the REST middleware
 // refuses it. Neither refusal claims the key.
 //
 // spec: §11.5 (Idempotency)
 func (c IdempotencyConfig) scope(r *http.Request) (idempotency.Key, *ToolError) {
-	var tenantID, subject, sessionID string
+	var caller seam.Caller
 	if c.Callers != nil {
-		if caller, ok := c.Callers.RequestCaller(r.Context()); ok {
-			tenantID, subject, sessionID = caller.TenantID, caller.Subject, caller.SessionID
-		}
+		caller, _ = c.Callers.RequestCaller(r.Context())
 	}
-	if tenantID == "" {
+	if caller.TenantID == "" {
 		return idempotency.Key{}, NewToolError("UNAUTHORIZED",
 			"idempotency: tenant could not be resolved for MCP tool call; auth chain must precede MCP dispatch", nil)
 	}
-	if subject == "" {
+	if caller.Subject == "" {
 		return idempotency.Key{}, NewToolError("UNAUTHORIZED",
 			"request requires an authenticated principal with a subject",
 			map[string]any{"reason": "principal_subject_required"})
 	}
-	return idempotency.Key{TenantID: tenantID, Subject: subject, SessionID: sessionID}, nil
+	return idempotency.Key{
+		TenantID: caller.TenantID, Subject: caller.Subject, SessionID: caller.SessionID,
+		ActSubject: caller.ActSubject, ActSessionID: caller.ActSessionID,
+	}, nil
 }
 
 // SetIdempotency installs the §11.5 idempotency hook for tool calls.

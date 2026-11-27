@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/lennylabs/lenny/pkg/gateway/api/pipeline"
+	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	idempgstore "github.com/lennylabs/lenny/pkg/idempotency/idempotencymw/pgstore"
 	"github.com/lennylabs/lenny/pkg/storage/erasure"
@@ -60,8 +61,9 @@ func (w *gatewayWiring) idempotencyTenantEraser() namedTenantEraser {
 }
 
 // idempotencyPrincipal returns the record scope of a request that carries
-// an idempotency key: the tenant, the subject, and the bound session of the
-// caller the API front resolves from the principal the auth middleware
+// an idempotency key: the tenant, the subject, the bound session, and the
+// acting party of the bearer's act claim of the caller the API front
+// resolves from the principal the auth middleware
 // attached (GWSEAM-RequestCaller). The REST idempotency middleware reads
 // the scope through it, and the MCP idempotency hook through the same
 // pipeline.Callers, so a key sent over either path is filed under one
@@ -70,10 +72,13 @@ func (w *gatewayWiring) idempotencyTenantEraser() namedTenantEraser {
 // principal resolves to an empty scope, which both paths refuse.
 //
 // spec: §11.5 (Idempotency)
-func idempotencyPrincipal(r *http.Request) (tenantID, subject, sessionID string) {
+func idempotencyPrincipal(r *http.Request) idempotency.Key {
 	c, ok := pipeline.Callers{}.RequestCaller(r.Context())
 	if !ok {
-		return "", "", ""
+		return idempotency.Key{}
 	}
-	return c.TenantID, c.Subject, c.SessionID
+	return idempotency.Key{
+		TenantID: c.TenantID, Subject: c.Subject, SessionID: c.SessionID,
+		ActSubject: c.ActSubject, ActSessionID: c.ActSessionID,
+	}
 }

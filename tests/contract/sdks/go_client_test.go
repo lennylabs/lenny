@@ -54,6 +54,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/platformtools/mcptools"
 	"github.com/lennylabs/lenny/pkg/gateway/streamproxy"
 	"github.com/lennylabs/lenny/pkg/gateway/streamproxy/sessionevents"
+	idemscope "github.com/lennylabs/lenny/pkg/idempotency"
 	idempotency "github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/uploadtoken"
@@ -142,12 +143,12 @@ func newMCPStartGateway(t *testing.T) *httptest.Server {
 // outer layer attaches before the middleware runs.
 func idempotencyWrapped(inner http.Handler) http.Handler {
 	return ownerprincipal.Wrap(idempotency.Wrap(inner, idempotency.NewMemoryStore(), idempotency.Options{
-		PrincipalFromRequest: func(r *http.Request) (string, string, string) {
-			tenantID, subject, sessionID := ownerprincipal.Scope(r)
-			if tenantID == "" {
-				tenantID = "default"
+		PrincipalFromRequest: func(r *http.Request) idemscope.Key {
+			scope := ownerprincipal.Scope(r)
+			if scope.TenantID == "" {
+				scope.TenantID = "default"
 			}
-			return tenantID, subject, sessionID
+			return scope
 		},
 	}), ownerprincipal.Alice)
 }

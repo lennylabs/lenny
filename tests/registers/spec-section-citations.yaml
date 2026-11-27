@@ -544,7 +544,7 @@ packages:
     - package: pkg/gateway/platformtools/leasecontrol/leaseelicit
       count: 13
     - package: pkg/gateway/platformtools/mcp
-      count: 129
+      count: 130
     - package: pkg/gateway/platformtools/mcptools
       count: 679
     - package: pkg/gateway/platformtools/mcptools/internal/genmcpschemas
@@ -610,7 +610,7 @@ packages:
     - package: pkg/idempotency
       count: 11
     - package: pkg/idempotency/idempotencymw
-      count: 65
+      count: 68
     - package: pkg/idempotency/idempotencymw/pgstore
       count: 2
     - package: pkg/kms
@@ -1034,7 +1034,7 @@ packages:
     - package: tests/component/lifecycle
       count: 9
     - package: tests/component/migrations
-      count: 87
+      count: 88
     - package: tests/component/observability
       count: 17
     - package: tests/component/opsaudit
@@ -1072,7 +1072,7 @@ packages:
     - package: tests/component/storagequota
       count: 1
     - package: tests/component/stores
-      count: 332
+      count: 333
     - package: tests/component/tenantsalt
       count: 4
     - package: tests/component/tokenproperties
@@ -1182,7 +1182,7 @@ packages:
     - package: tests/contract/rest_circuitbreaker
       count: 6
     - package: tests/contract/rest_idempotency
-      count: 11
+      count: 12
     - package: tests/contract/rest_mcp_consistency
       count: 76
     - package: tests/contract/rest_openai_chat
@@ -1238,7 +1238,7 @@ packages:
     - package: tests/load_local/usagemeter_contention
       count: 4
     - package: tests/security
-      count: 583
+      count: 584
     - package: tests/security/pentest
       count: 6
     - package: tests/static/build

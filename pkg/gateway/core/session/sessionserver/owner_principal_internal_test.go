@@ -51,13 +51,13 @@ func ownerCtx(ctx context.Context) context.Context {
 // its bound session. The tests mount the middleware inside authmw, as the
 // gateway does.
 func ownerIdempotencyOptions() idempotencymw.Options {
-	return idempotencymw.Options{PrincipalFromRequest: func(r *http.Request) (string, string, string) {
+	return idempotencymw.Options{PrincipalFromRequest: func(r *http.Request) idempotency.Key {
 		p, _ := authmw.FromContext(r.Context())
 		subject := p.Subject
 		if subject == "" {
 			subject = testOwner
 		}
-		return p.TenantID, subject, p.SessionID
+		return idempotency.Key{TenantID: p.TenantID, Subject: subject, SessionID: p.SessionID}
 	}}
 }
 

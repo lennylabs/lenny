@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
+	"github.com/lennylabs/lenny/pkg/auth/jwt"
 	"github.com/lennylabs/lenny/pkg/credential/credentialpoolstore"
 	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
@@ -17,8 +18,9 @@ import (
 )
 
 // TestIdempotencyPrincipalReadsTheAuthenticatedPrincipal checks that the
-// gateway's record-scope resolver returns the tenant, subject, and bound
-// session of the principal on the request context, and ignores the dev
+// gateway's record-scope resolver returns the tenant, subject, bound
+// session, and acting party of the principal on the request context, and
+// ignores the dev
 // identity headers, so a request without a principal resolves to an empty
 // scope that the middleware and the MCP hook refuse.
 //
@@ -27,19 +29,32 @@ func TestIdempotencyPrincipalReadsTheAuthenticatedPrincipal(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", nil)
 	req.Header.Set("X-Lenny-Tenant-ID", "globex")
 	req.Header.Set("X-Lenny-User-ID", "mallory")
-	if tenant, subject, session := idempotencyPrincipal(req); tenant != "" || subject != "" || session != "" {
-		t.Fatalf("no principal: scope = (%q, %q, %q), want empty", tenant, subject, session)
+	if got := idempotencyPrincipal(req); got != (idempotency.Key{}) {
+		t.Fatalf("no principal: scope = %+v, want empty", got)
 	}
 
-	for _, p := range []authmw.Principal{
-		{TenantID: "acme", Subject: "alice"},
-		{TenantID: "acme", Subject: "alice", SessionID: "s1"},
-		{TenantID: "acme", SessionID: "s1"},
+	for _, tc := range []struct {
+		p    authmw.Principal
+		want idempotency.Key
+	}{
+		{authmw.Principal{TenantID: "acme", Subject: "alice"}, idempotency.Key{TenantID: "acme", Subject: "alice"}},
+		{
+			authmw.Principal{TenantID: "acme", Subject: "alice", SessionID: "s1"},
+			idempotency.Key{TenantID: "acme", Subject: "alice", SessionID: "s1"},
+		},
+		{authmw.Principal{TenantID: "acme", SessionID: "s1"}, idempotency.Key{TenantID: "acme", SessionID: "s1"}},
+		{
+			authmw.Principal{TenantID: "acme", Subject: "alice", SessionID: "s2", Act: &jwt.ActorClaim{Subject: "agent-7", TenantID: "acme", SessionID: "s1", DelegationDepth: 1}},
+			idempotency.Key{TenantID: "acme", Subject: "alice", SessionID: "s2", ActSubject: "agent-7", ActSessionID: "s1"},
+		},
+		{
+			authmw.Principal{TenantID: "acme", Subject: "alice", Act: &jwt.ActorClaim{Subject: "agent-7", TenantID: "acme"}},
+			idempotency.Key{TenantID: "acme", Subject: "alice", ActSubject: "agent-7"},
+		},
 	} {
-		r := req.WithContext(authmw.WithPrincipal(req.Context(), p))
-		tenant, subject, session := idempotencyPrincipal(r)
-		if tenant != p.TenantID || subject != p.Subject || session != p.SessionID {
-			t.Errorf("principal %+v: scope = (%q, %q, %q)", p, tenant, subject, session)
+		r := req.WithContext(authmw.WithPrincipal(req.Context(), tc.p))
+		if got := idempotencyPrincipal(r); got != tc.want {
+			t.Errorf("principal %+v: scope = %+v, want %+v", tc.p, got, tc.want)
 		}
 	}
 }

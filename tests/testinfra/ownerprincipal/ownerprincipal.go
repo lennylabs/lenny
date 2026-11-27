@@ -16,6 +16,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/gateway/seam"
+	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 )
 
@@ -54,18 +55,22 @@ func Wrap(h http.Handler, subject string) http.Handler {
 
 // Scope is the idempotency record scope resolver for a suite that mounts the
 // idempotency middleware or the MCP idempotency hook without the gateway's
-// auth middleware. It returns the subject and the bound session of the
-// principal on the request context, as the gateway's resolver does, and the
-// principal's tenant, or the X-Lenny-Tenant-ID dev header when the
-// principal carries none, because Context leaves the tenant empty. Mount the
-// idempotency middleware inside Wrap so the principal is on the context.
-func Scope(r *http.Request) (tenantID, subject, sessionID string) {
+// auth middleware. It returns the subject, the bound session, and the acting
+// party of the act claim of the principal on the request context, as the
+// gateway's resolver does, and the principal's tenant, or the
+// X-Lenny-Tenant-ID dev header when the principal carries none, because
+// Context leaves the tenant empty. Mount the idempotency middleware inside
+// Wrap so the principal is on the context.
+func Scope(r *http.Request) idempotency.Key {
 	p, _ := authmw.FromContext(r.Context())
-	tenantID = p.TenantID
-	if tenantID == "" {
-		tenantID = r.Header.Get("X-Lenny-Tenant-ID")
+	k := idempotency.Key{TenantID: p.TenantID, Subject: p.Subject, SessionID: p.SessionID}
+	if k.TenantID == "" {
+		k.TenantID = r.Header.Get("X-Lenny-Tenant-ID")
 	}
-	return tenantID, p.Subject, p.SessionID
+	if p.Act != nil {
+		k.ActSubject, k.ActSessionID = p.Act.Subject, p.Act.SessionID
+	}
+	return k
 }
 
 // UserHeader is the request header WrapFromHeader reads the caller's subject

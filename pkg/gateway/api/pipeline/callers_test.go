@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
+	"github.com/lennylabs/lenny/pkg/auth/jwt"
 	"github.com/lennylabs/lenny/pkg/gateway/seam"
 )
 
@@ -33,5 +34,29 @@ func TestRequestCallerReadsThePrincipal(t *testing.T) {
 	got.Groups[0] = "changed"
 	if groups[0] != "eng" {
 		t.Error("the caller shares its group slice with the principal")
+	}
+}
+
+// TestRequestCallerCarriesTheActingPartyOfTheActClaim checks that the caller
+// identity carries the sub and the session_id of the principal's act claim,
+// and empty values for a principal whose bearer carries no act claim.
+// spec: GWSEAM-RequestCaller
+func TestRequestCallerCarriesTheActingPartyOfTheActClaim(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		act                  *jwt.ActorClaim
+		wantSub, wantSession string
+	}{
+		{"no act claim", nil, "", ""},
+		{"delegating session", &jwt.ActorClaim{Subject: "agent-7", TenantID: "acme", SessionID: "s-parent", DelegationDepth: 1}, "agent-7", "s-parent"},
+		{"actor with no session", &jwt.ActorClaim{Subject: "agent-7", TenantID: "acme"}, "agent-7", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := authmw.WithPrincipal(context.Background(), authmw.Principal{Subject: "alice", TenantID: "acme", Act: tc.act})
+			got, ok := (Callers{}).RequestCaller(ctx)
+			if !ok || got.ActSubject != tc.wantSub || got.ActSessionID != tc.wantSession {
+				t.Errorf("RequestCaller = %+v, %v; want act (%q, %q)", got, ok, tc.wantSub, tc.wantSession)
+			}
+		})
 	}
 }

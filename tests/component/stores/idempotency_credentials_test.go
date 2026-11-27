@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	idempgstore "github.com/lennylabs/lenny/pkg/idempotency/idempotencymw/pgstore"
 	"github.com/lennylabs/lenny/pkg/uploadtoken"
@@ -51,8 +52,8 @@ func TestPostgresIdempotencyRecordHoldsNoUploadToken(t *testing.T) {
 		_, _ = w.Write(body)
 	})
 	h := idempotencymw.Wrap(create, idempotencymw.WithCredentials(store, uploadtoken.NewRedactor(ring)), idempotencymw.Options{
-		PrincipalFromRequest: func(r *http.Request) (string, string, string) {
-			return r.Header.Get("X-Lenny-Tenant-ID"), "alice", ""
+		PrincipalFromRequest: func(r *http.Request) idempotency.Key {
+			return idempotency.Key{TenantID: r.Header.Get("X-Lenny-Tenant-ID"), Subject: "alice"}
 		},
 	})
 

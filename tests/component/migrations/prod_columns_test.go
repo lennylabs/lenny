@@ -688,6 +688,9 @@ var prodMigrationSchema = []struct {
 	// 0206 scopes the §11.5 idempotency records by principal: the subject
 	// and the bound session join the primary key.
 	{migration: "0206", table: "idempotency_keys", columns: []string{"subject", "session_id"}},
+	// 0207 adds the acting party of the bearer's act claim to the §11.5
+	// idempotency record scope and its primary key.
+	{migration: "0207", table: "idempotency_keys", columns: []string{"act_sub", "act_session_id"}},
 }
 
 // renamedTables maps a table an earlier migration created or altered to

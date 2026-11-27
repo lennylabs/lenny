@@ -26,7 +26,7 @@ func (Callers) RequestCaller(ctx context.Context) (seam.Caller, bool) {
 	if !ok {
 		return seam.Caller{}, false
 	}
-	return seam.Caller{
+	c := seam.Caller{
 		Subject:    p.Subject,
 		TenantID:   p.TenantID,
 		SessionID:  p.SessionID,
@@ -34,5 +34,9 @@ func (Callers) RequestCaller(ctx context.Context) (seam.Caller, bool) {
 		Groups:     slices.Clone(p.Groups),
 		JTI:        p.JTI,
 		Origin:     p.Origin,
-	}, true
+	}
+	if p.Act != nil {
+		c.ActSubject, c.ActSessionID = p.Act.Subject, p.Act.SessionID
+	}
+	return c, true
 }

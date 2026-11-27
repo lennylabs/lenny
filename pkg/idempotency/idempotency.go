@@ -36,7 +36,9 @@ const TTL = 24 * time.Hour
 // principal that sent the request, and the caller's key string. The same
 // Value under a different scope is a different record, so one user's stored
 // response never replays to another user of the tenant, and a bearer bound
-// to one session never replays a response stored for another session.
+// to one session never replays a response stored for another session, and
+// a bearer that names an acting party never replays a response stored for
+// the subject's own bearer or for another acting party.
 //
 // spec: §11.5 (Idempotency)
 type Key struct {
@@ -51,6 +53,16 @@ type Key struct {
 	// session_id column for that case, because the column is part of the
 	// primary key and cannot be NULL.
 	SessionID string
+	// ActSubject and ActSessionID identify the party acting for the
+	// subject. They copy the act claim's sub and session_id from the
+	// principal's bearer (authmw.Principal.Act), such as the delegating
+	// caller an a2a_delegation child token names. Both are empty for a bearer with
+	// no act claim, and ActSessionID is empty for an act claim with no
+	// session_id. The Postgres store holds the empty string in its
+	// act_sub and act_session_id columns for those cases, because both
+	// columns are part of the primary key and cannot be NULL.
+	ActSubject   string
+	ActSessionID string
 	// Value is the caller's key string.
 	Value string
 }
@@ -62,7 +74,8 @@ var ErrSubjectRequired = errors.New("idempotency: Subject is required")
 // Validate reports the §11.5 format errors. Returns nil when the key
 // is admissible at the request boundary. An empty tenant or subject is
 // refused, so a record is never filed under a shared empty scope. An empty
-// SessionID is the scope of a bearer bound to no session and is valid.
+// SessionID is the scope of a bearer bound to no session, and empty actor
+// fields are the scope of a bearer with no act claim; both are valid.
 //
 // spec: §11.5 (Idempotency)
 func (k Key) Validate() error {

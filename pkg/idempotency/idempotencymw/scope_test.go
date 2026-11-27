@@ -21,20 +21,28 @@ import (
 // principal; these tests stand in for it with headers so each request
 // names its own scope.
 const (
-	testSubjectHeader = "X-Test-Subject"
-	testSessionHeader = "X-Test-Session"
+	testSubjectHeader    = "X-Test-Subject"
+	testSessionHeader    = "X-Test-Session"
+	testActSubjectHeader = "X-Test-Act-Subject"
+	testActSessionHeader = "X-Test-Act-Session"
 )
 
 // testOptions returns opts with a principal resolver that reads the tenant
 // from X-Lenny-Tenant-ID, the subject from X-Test-Subject (alice when the
-// header is absent), and the bound session from X-Test-Session.
+// header is absent), the bound session from X-Test-Session, and the acting
+// party from X-Test-Act-Subject and X-Test-Act-Session.
 func testOptions(opts Options) Options {
-	opts.PrincipalFromRequest = func(r *http.Request) (string, string, string) {
+	opts.PrincipalFromRequest = func(r *http.Request) idempotency.Key {
 		subject := r.Header.Get(testSubjectHeader)
 		if subject == "" {
 			subject = "alice"
 		}
-		return r.Header.Get("X-Lenny-Tenant-ID"), subject, r.Header.Get(testSessionHeader)
+		return idempotency.Key{
+			TenantID: r.Header.Get("X-Lenny-Tenant-ID"), Subject: subject,
+			SessionID:    r.Header.Get(testSessionHeader),
+			ActSubject:   r.Header.Get(testActSubjectHeader),
+			ActSessionID: r.Header.Get(testActSessionHeader),
+		}
 	}
 	return opts
 }
@@ -155,7 +163,9 @@ func TestAKeyedRequestWithNoSubjectIsRefusedBeforeAnyClaim(t *testing.T) {
 	inner, calls := countingCreate()
 	store := &countingStore{inner: NewMemoryStore()}
 	h := Wrap(inner, store, Options{
-		PrincipalFromRequest: func(*http.Request) (string, string, string) { return "acme", "", "s1" },
+		PrincipalFromRequest: func(*http.Request) idempotency.Key {
+			return idempotency.Key{TenantID: "acme", SessionID: "s1", ActSubject: "agent-7"}
+		},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(`{}`))
 	req.Header.Set(HeaderName, "k1")
@@ -185,7 +195,7 @@ func TestAKeyedRequestWithNoSubjectIsRefusedBeforeAnyClaim(t *testing.T) {
 func TestARequestWithNoSubjectAndNoKeyPassesThrough(t *testing.T) {
 	inner, calls := countingCreate()
 	h := Wrap(inner, NewMemoryStore(), Options{
-		PrincipalFromRequest: func(*http.Request) (string, string, string) { return "acme", "", "" },
+		PrincipalFromRequest: func(*http.Request) idempotency.Key { return idempotency.Key{TenantID: "acme"} },
 	})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(`{}`)))
