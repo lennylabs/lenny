@@ -30,7 +30,7 @@ Step 0181.S4 builds CV-1 to CV-4 and measures the time they add to the check bef
 - **(b) Adopt behind a bound.** Merge 0181.S4 only if the measured addition is below a bound the owner sets, such as 10% of the check's wall time, and otherwise keep the waivers.
 - **(c) Do not adopt.** Close GATE-I14 as declined, and keep waiving the floor for code that only the component tier reaches.
 
-Recommendation: given after the measurement, in the step's digest and in this entry.
+Recommendation: (a). The measurement of 2026-11-27, which the digest of 0181.S4 records, found no added time: on one commit that touches `pkg/session/sessionstore/pgstore`, the component tier ran the same 716 tests of 3 packages in 195 s with the coverage of CV-1 (gate run `2c1092989808388e4cf2d8f2`) and in 209 s without it (gate run `0eb08a0cb233e277027d7aa2`), a difference inside the run-to-run noise, and the merged profile marked 313 of the 433 blocks of `pgstore.go` covered, which the unit tier alone cannot reach. The selection reached no contract test, so the contract tier's cost was not measured. With (a), the waivers that EW-W and IP-W granted become unnecessary for code the component tests reach.
 
 ## Decisions
 
