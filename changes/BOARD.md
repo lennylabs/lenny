@@ -8,7 +8,7 @@ A step is ready when every step it depends on has landed and its change is not `
 
 | State | Steps |
 | :-- | --: |
-| Building | 4 |
+| Building | 5 |
 | Ready | 4 |
 | Waiting on decisions | 31 |
 | Blocked | 163 |
@@ -56,6 +56,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | :-- | :-- | :-- | :-- |
 | [0177.S3](0177-shared-upload-token-keys/steps.md#0177s3-the-append-after-a-redacted-tail-row) | The append after a redacted tail row | Building |  |
 | [0177.S4](0177-shared-upload-token-keys/steps.md#0177s4-upload-token-key-incidents-and-the-digest-check) | Upload-token key incidents and the digest check | Building |  |
+| [0177.S5](0177-shared-upload-token-keys/steps.md#0177s5-a-horizon-on-the-forced-rotation-refusal) | A horizon on the forced-rotation refusal | Building |  |
 | [0178.S3](0178-idempotency-keys-by-principal/steps.md#0178s3-the-idempotency-scope-by-subject-source-session-and-route) | The idempotency scope by subject, source, session, and route | Building |  |
 | [0178.S4](0178-idempotency-keys-by-principal/steps.md#0178s4-replay-admission-by-the-routes-authorization-checks-the-stored-routes-and-the-refusals-not-stored) | Replay admission by the route's authorization checks, the stored routes, and the refusals not stored | Building |  |
 | [0125.S1](0125-decision-records/steps.md#0125s1-specification-changes) | Specification changes | Ready |  |
@@ -315,7 +316,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0170](0170-budgets/change.md) | Budgets | `Draft` | 0 of 6 | 0 |
 | [0175](0175-session-lifecycle-model/change.md) | A formal model of the session lifecycle | `In progress` | 1 of 1 | 19 |
 | [0176](0176-erasure-waits-for-terminal-pipeline/change.md) | Erasure waits for the terminal pipeline | `In progress` | 2 of 2 | 8 |
-| [0177](0177-shared-upload-token-keys/change.md) | Shared signing keys for upload tokens and redaction receipts | `In progress` | 2 of 4 | 1 |
+| [0177](0177-shared-upload-token-keys/change.md) | Shared signing keys for upload tokens and redaction receipts | `In progress` | 2 of 5 | 0 |
 | [0178](0178-idempotency-keys-by-principal/change.md) | Idempotency keys scoped by principal | `In progress` | 2 of 5 | 10 |
 | [0179](0179-upload-token-model/change.md) | A formal model of the upload-token keys and consumed state | `In progress` | 1 of 1 | 3 |
 | [0180](0180-audit-chain-model/change.md) | A formal model of the audit chain and redaction receipts | `In progress` | 1 of 1 | 14 |
