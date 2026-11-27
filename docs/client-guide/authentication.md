@@ -110,7 +110,7 @@ grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
 &audience=lenny-gateway
 ```
 
-For a token whose `aud` claim names several audiences, repeat the `audience` parameter once for each.
+For a token whose `aud` claim names several audiences, name them all in the one `audience` parameter, separated by spaces, such as `audience=lenny-gateway%20lenny-ops`.
 
 **Example: narrow scope for an automation agent:**
 
