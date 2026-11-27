@@ -1,6 +1,7 @@
 ---
 id: PLAY-I5
-status: open
+status: planned
+change: 0178.S3
 kind: spec-defect
 severity: low
 requirements: []

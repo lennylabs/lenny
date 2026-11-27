@@ -1,6 +1,6 @@
 # Idempotency keys scoped by principal
 
-Status: `In progress`, revision 8, 2026-11-26.
+Status: `In progress`, revision 9, 2026-11-26.
 
 ## Problem
 
@@ -25,7 +25,7 @@ The change covers the idempotency records of the §11.5 critical operations on t
 It leaves out:
 
 - The `lenny-ops` idempotency records of [§25.4](../../spec/25_agent-operability.md#254-the-lenny-ops-service) (`ops_idempotency_keys`, `pkg/ops/opsidem`).
-- The effective audience and the operation check of 0138's narrowing ("RO-4" of [0138](../0138-rest-only-client-api/change.md)), which do not exist in the tree. The scope carries an effective audience that is empty for a request that is not narrowed, and the replay admission has a hook for the operation check, so step 0138.S2 fills both without changing the record scope's layout.
+- The effective audience and the operation check of 0138's narrowing ("RO-4" of [0138](../0138-rest-only-client-api/change.md)), which do not exist in the tree. The scope carries an effective audience that is empty for a request that is not narrowed, so step 0138.S2 sets it without changing the record scope's layout, and 0138.S2 adds the operation check to the replay admission as a hook of the idempotency middleware that runs on every route, beside the per-route hooks this change adds.
 - The metrics of the middleware, which keep the tenant as their only identity label.
 
 ## Terms
@@ -118,7 +118,7 @@ Before a replay, the gateway runs a closed list of checks:
 
 - The creating-caller check of §10.2 **Signing topology** runs on the routes and MCP tools that create sessions: `POST /v1/sessions`, `POST /v1/environments/{name}/sessions`, `POST /v1/sessions/start`, `POST /v1/sessions/{id}/derive`, `lenny/create_session`, and `lenny/delegate_task`.
 - The §11.4 gate and the Article 18 restriction run where the handler runs them: on the session-creating REST routes and `lenny/create_session`, and on `POST /v1/sessions/{id}/tool-use/{toolCallId}/approve` and `.../deny`.
-- The operation check of 0138's narrowing runs for a narrowed request. It does not exist in the tree, so the hook admits every request until step 0138.S2 adds it.
+- The operation check of 0138's narrowing runs for a narrowed request. It does not exist in the tree, and no request is narrowed, so this change adds no hook for it; step 0138.S2 adds it as a hook that runs on every route.
 
 Resource-state, quota, and body-dependent capability checks are not rerun. A refused replay returns the check's refusal, is not stored, and leaves the record in place. A creating-caller refusal at replay writes its `token.exchanged` rejection row with the `exchange_type` `session_mint_replay`. The checks run as a per-route admit hook of the REST middleware keyed by the mux pattern, which the composition root fills from the session core and the platform tools seam, and as an admit hook of the MCP hook keyed by the tool. A REST `Idempotency-Key` on a `POST /mcp` JSON-RPC call runs the admit hook of the tool the call names.
 
@@ -128,9 +128,9 @@ The middleware does not store a `403` response whose code is `FORBIDDEN`, `USER_
 
 ## Overlaps with other changes
 
-- **0166 DP-1.** A `session.create` that a runtime calls with an idempotency key under DP-1 is deduplicated by the child row the gateway stores under the parent's session (DPR-9), and files no §11.5 record. A pod-path call to a §11.5 operation, such as `lenny/delegate_task` over `LNK-GWCONTROL` today, files a §11.5 record under the `agent` source and the calling session's chain. The two mechanisms do not read each other's records, so a parent that sends one key through both runs the operation once on each.
+- **0166 DP-1.** A `session.create` that a runtime calls with an idempotency key under DP-1 is deduplicated by the child row the gateway stores under the parent's session (DPR-9), and files no §11.5 record. A pod-path call to a §11.5 operation, such as `lenny/delegate_task` over `LNK-GWCONTROL` today, files a §11.5 record under the `agent` source and the calling session's chain. The two mechanisms do not read each other's records, so a parent that sends one key through both runs the operation once on each. DP-1 gives `session.send` an `idempotencyKey` as well, which 0166 dedupes by the first send's outcome as a client's send under 0138 R5 is deduped; a pod-path send that reaches the REST message route with the `Idempotency-Key` header files a §11.5 record under the `agent` source and the calling session's chain, and one that passes DP-1's key is deduped by 0166's own record, so the two do not read each other's records either.
 - **0138's removal of the MCP `idempotencyKey`.** When 0138 removes the MCP API, the `idempotencyKey` tool argument and the MCP hook leave with it, and the pod-path platform tools lose §11.5 deduplication. A runtime then deduplicates child creation through DP-1's `session.create` key, and a client through the REST `Idempotency-Key`. The `agent` source and its chain stay for any pod-path call that reaches a REST route with the header.
-- **0138 R5.** R5's scope lists give way to this record scope: the bound session and the acting party (decisions 3, 5, and 6) are replaced by the chain, the token's `azp` or `client_id` enters through the IdP chain, and R5 keeps its effective audience and its operation check, which IP-1 and IP-9 leave hooks for.
+- **0138 R5.** R5's scope lists give way to this record scope: the bound session and the acting party (decisions 3, 5, and 6) are replaced by the chain, the token's `azp` or `client_id` enters through the IdP chain, and R5 keeps its effective audience, for which IP-1 leaves the scope a field, and its operation check, which 0138.S2 adds as a replay admission hook on every route.
 
 ## Worked example
 
@@ -160,7 +160,7 @@ The middleware does not store a `403` response whose code is `FORBIDDEN`, `USER_
 - `pkg/idempotency`, `pkg/idempotency/idempotencymw`, and `pkg/idempotency/idempotencymw/pgstore`: the scope, its digest, the stores, the route resolution, the admit hook, and the refusals that are not stored.
 - `pkg/gateway/platformtools/mcp`: the MCP scope and admit hook.
 - `pkg/gateway/seam` and `pkg/gateway/api/pipeline`: the caller's source and chain.
-- `pkg/auth/callercheck`, `pkg/gateway/core/session/sessionserver`, and `pkg/gateway/core/toolops`: the replay checks.
+- `pkg/auth/callercheck` and `pkg/gateway/core/session/sessionserver`: the replay checks.
 - `cmd/lenny-gateway`: the verifier tags, the resolvers, and the admit hooks.
 
 ## Documentation
