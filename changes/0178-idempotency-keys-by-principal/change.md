@@ -66,7 +66,7 @@ The auth middleware wraps the idempotency middleware (`cmd/lenny-gateway/httpsur
 
 ### IP-3 The table
 
-Migration 0207 empties `idempotency_keys`, drops `session_id`, adds `scope_digest BYTEA NOT NULL DEFAULT '\x'`, and makes the primary key `(tenant_id, subject, scope_digest)`. The `idempotency_key` column stays as data. The rows are a 24-hour cache and no deployment exists, so the migration discards them. Its down migration restores the key of migration 0206. The tenant guard trigger, the row-level security policy, and the `(tenant_id, stored_at)` index of migration 0082 are unchanged.
+Migration 0208 empties `idempotency_keys`, drops `session_id`, adds `scope_digest BYTEA NOT NULL DEFAULT '\x'`, and makes the primary key `(tenant_id, subject, scope_digest)`. The `idempotency_key` column stays as data. The rows are a 24-hour cache and no deployment exists, so the migration discards them. Its down migration restores the key of migration 0206. The tenant guard trigger, the row-level security policy, and the `(tenant_id, stored_at)` index of migration 0082 are unchanged.
 
 ### IP-4 The specification
 
@@ -155,7 +155,7 @@ The middleware does not store a `403` response whose code is `FORBIDDEN`, `USER_
 - `spec/12_storage-architecture.md`: §12.8, the erasure-scope row and `DeleteByUser` step 17.
 - `spec/16_observability.md`: §16.7, the `session_mint_replay` value of `exchange_type` (step 0178.S4).
 - `spec/interfaces/gateway-seams.md`: the summary of GWSEAM-RequestCaller, and GWSEAM-AdmitToolReplay, through which the platform tools seam's idempotency hook runs the replay admission the session core owns (step 0178.S4).
-- `migrations/`: 0206 (steps 0178.S1 and 0178.S2), and 0207 rewritten for the scope digest.
+- `migrations/`: 0206 (steps 0178.S1 and 0178.S2), and 0208 for the scope digest, which replaces the 0207 of the earlier build because change 0177 took the number 0207 on `main`.
 - `pkg/auth/jwt`: the `rch` claim, the source each verifier reports, and the normalization.
 - `pkg/auth`: the principal source values.
 - `pkg/auth/authmw`: `Principal.Source` and `Principal.Chain`.
@@ -173,7 +173,7 @@ The middleware does not store a `403` response whose code is `FORBIDDEN`, `USER_
 - `docs/reference/configuration.md` (operator): the `auth.oidc.clientIdClaim` row with its default and fallback, and the OIDC rows named by their chart keys.
 - `docs/api/mcp.md` (client developer): the same for `idempotencyKey`.
 - `docs/client-guide/authentication.md` (client developer): the retry cost of a refresh, and the rotation example passes the full `audience`.
-- `docs/operator-guide/security.md` (operator): the `idempotency_keys` key, migration 0207 and its upgrade window, the erasure of a user's records, the chains of the service-account and development header paths, and `auth.oidc.clientIdClaim` with its default, its effect, and the behavior when a token lacks the claim.
+- `docs/operator-guide/security.md` (operator): the `idempotency_keys` key, migration 0208 and its upgrade window, the erasure of a user's records, the chains of the service-account and development header paths, and `auth.oidc.clientIdClaim` with its default, its effect, and the behavior when a token lacks the claim.
 - No reader-facing behavior changes: GWSEAM.
 
 ## Tests
@@ -185,7 +185,7 @@ The middleware does not store a `403` response whose code is `FORBIDDEN`, `USER_
 - Unit, `cmd/lenny-gateway` and the chart: the flag reaches the IdP members of the bearer verifier, and the chart renders `--oidc-client-id-claim` only when the value is set. Cites §10.2.
 - Integration, `tests/integration`: two development-header requests with one key replay as one chain, and the development-header integration tests that send `Idempotency-Key` pass. Cites §11.5.
 - Unit, `pkg/idempotency/idempotencymw`, `pkg/gateway/platformtools/mcp`, and `cmd/lenny-gateway`: a delegate, siblings, a self-relabelled child, an impersonating admin, a playground bearer, and a token narrowed by another caller each run the operation apart from the user; a self-rotation and an IdP refresh replay; a re-narrowing runs again; one key on two routes or two sessions runs twice; a keyed request with no chain is refused with `401` before any claim; the route resolver reaches the inner mux. Cites §11.5.
-- Component, `tests/component/stores` and `tests/component/migrations`: the Postgres store keys rows by tenant, subject, and scope digest, and migration 0207 empties the table, drops `session_id`, keys the table by the digest, and rolls back to the key of 0206. Cites §11.5.
+- Component, `tests/component/stores` and `tests/component/migrations`: the Postgres store keys rows by tenant, subject, and scope digest, and migration 0208 empties the table, drops `session_id`, keys the table by the digest, and rolls back to the key of 0206. Cites §11.5.
 - Contract, `tests/contract/rest_idempotency`: through the auth middleware's bearer path, the cases above that a credential's claims decide; two client applications kept apart by a configured client claim; a service account that replays across a token refresh while another account runs again; and two development-header requests of one subject that replay while another subject runs again. Cites §11.5 and §10.2.
 - Unit, `pkg/gateway/playground`: the `apiKey`-mode chain of a pasted identity-provider token reads the configured client claim. Cites §27.3.1 and §10.2.
 - Security, `tests/security`: an impersonation bearer, a playground bearer, a delegation child, and a narrowed token that reuse the user's key and body receive none of the user's stored responses, and the user receives none of theirs. Cites §11.5.

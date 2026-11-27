@@ -226,7 +226,7 @@ func aliceRecord(tenant, value string) idempotency.Key {
 // refused a claim under a scope that holds no record. Every query of
 // pkg/idempotency/idempotencymw/pgstore must name tenant_id, subject, and
 // scope_digest, and the ON CONFLICT target must be the primary key of
-// migration 0207.
+// migration 0208.
 func TestThePostgresIdempotencyStoreKeysRecordsByScopeDigest(t *testing.T) {
 	t.Parallel()
 	_, pg := startStore(t)

@@ -1,4 +1,4 @@
--- Reverse migration 0207: restore the (tenant_id, subject, session_id,
+-- Reverse migration 0208: restore the (tenant_id, subject, session_id,
 -- idempotency_key) primary key of migration 0206. Rows of different scopes
 -- may share the narrower key, so the cache is discarded before the key is
 -- restored.
