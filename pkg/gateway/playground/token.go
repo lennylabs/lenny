@@ -386,8 +386,7 @@ func (h *Handler) mintDev(w http.ResponseWriter, r *http.Request) {
 		Scope:      strings.Join(playgroundAllowedScope, " "),
 		Typ:        auth.TokenUserBearer,
 	}
-	// spec: §27.3.1 "Rotation chain of a playground bearer." — each dev
-	// mint starts a new chain.
+	// Each dev mint starts a new chain.
 	h.completeMint(w, r, subject, "", nil)
 }
 

@@ -109,9 +109,8 @@ func (k Key) Validate() error {
 }
 
 // Digest returns the SHA-256 digest of the canonical encoding of every
-// field of the scope but the tenant and the subject: the source, the chain,
-// the method, the route, the path parameters sorted by name, the audience,
-// and the key. Each string is written with a 4-byte big-endian length
+// field of the scope but the tenant and the subject, in field order, with
+// the path parameters ordered by name. Each string is written with a 4-byte big-endian length
 // prefix, and the path parameters with their count, so no two scopes share
 // an encoding.
 //

@@ -191,8 +191,8 @@ func (h *Handler) establishSession(ctx context.Context, w http.ResponseWriter, s
 	if err != nil {
 		return err
 	}
-	// spec: §27.3.1 "Rotation chain of a playground bearer." — drawn
-	// apart from the session id, so the chain never carries the cookie.
+	// The rotation chain of the record's bearers is drawn apart from the
+	// session id, so the chain never carries the cookie.
 	chain, err := newOpaqueID()
 	if err != nil {
 		return err

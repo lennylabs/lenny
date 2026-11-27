@@ -15,11 +15,11 @@ type PrincipalSource string
 const (
 	// SourceLenny is a token the Lenny verifier key set verified.
 	SourceLenny PrincipalSource = "lenny"
-	// SourceIdP is a token the keys of the upstream identity provider, or
-	// of the embedded OIDC provider of the development install, verified.
+	// SourceIdP is a token an identity provider's key verified: the
+	// deployer's upstream IdP, or the development install's embedded one.
 	SourceIdP PrincipalSource = "idp"
-	// SourceAgent is a platform tool call from a session's pod over
-	// LNK-GWCONTROL, which presents no client credential.
+	// SourceAgent is the caller of a platform tool that a session's pod
+	// invokes over LNK-GWCONTROL, with no client credential.
 	SourceAgent PrincipalSource = "agent"
 	// SourceService is a platform service account's token, which the
 	// service-identity resolver admitted.

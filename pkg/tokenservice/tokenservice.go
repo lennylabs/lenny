@@ -683,7 +683,7 @@ func (s *Server) handleExchange(w http.ResponseWriter, r *http.Request, req Requ
 		return
 	}
 
-	// spec: §13.3 "Rotation chain." — the self-rotation decision is made
+	// The self-rotation decision is made
 	// once, before signing, and sets the issued token's rch claim, the
 	// audit exchange_type, and the revocation of the replaced token.
 	isRotation := s.isSelfRotation(issued, callerClaims, subjectClaims, actorClaims)
@@ -926,10 +926,10 @@ func (s *Server) mintToken(ctx context.Context, w http.ResponseWriter, issued to
 	return jti, signed, true
 }
 
-// rotationChainSource returns the rotation chain a mint continues: the
-// subject_token's chain on a self-rotation, which is its rch claim, or its
-// jti when the claim is absent, and the empty string for every other
-// exchange, which starts a new chain.
+// rotationChainSource returns the rotation chain a mint continues. On a
+// self-rotation it is the subject_token's rch claim, or the subject's jti for
+// a subject minted without one; every other exchange gets the empty string
+// and starts a new chain.
 //
 // spec: §13.3 (Credential Flow) "Rotation chain."
 func rotationChainSource(isRotation bool, subjectClaims jwt.Claims) string {

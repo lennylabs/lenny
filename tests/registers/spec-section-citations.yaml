@@ -42,7 +42,7 @@ packages:
     - package: cmd/lenny-egress-capture
       count: 1
     - package: cmd/lenny-gateway
-      count: 1534
+      count: 1536
     - package: cmd/lenny-migrate
       count: 4
     - package: cmd/lenny-ocsf-mapping-gen
@@ -171,14 +171,16 @@ packages:
       count: 7
     - package: pkg/audit/siem
       count: 16
+    - package: pkg/auth
+      count: 1
     - package: pkg/auth/authmw
-      count: 84
+      count: 85
     - package: pkg/auth/callercheck
       count: 14
     - package: pkg/auth/introspection
       count: 7
     - package: pkg/auth/jwt
-      count: 88
+      count: 102
     - package: pkg/auth/satoken
       count: 2
     - package: pkg/billing/billingcheckpoint
@@ -300,7 +302,7 @@ packages:
     - package: pkg/credential/denylist/propagator
       count: 2
     - package: pkg/credential/impersonation
-      count: 55
+      count: 56
     - package: pkg/credential/impersonation/impersonationtest
       count: 1
     - package: pkg/credential/revocation
@@ -354,7 +356,7 @@ packages:
     - package: pkg/gateway/api/admin
       count: 1321
     - package: pkg/gateway/api/admintoken
-      count: 25
+      count: 28
     - package: pkg/gateway/api/admintoken/k8ssecret
       count: 1
     - package: pkg/gateway/api/admintoken/reclaimer
@@ -370,7 +372,7 @@ packages:
     - package: pkg/gateway/api/deprecation
       count: 5
     - package: pkg/gateway/api/pipeline
-      count: 12
+      count: 13
     - package: pkg/gateway/api/ratelimit
       count: 49
     - package: pkg/gateway/api/recover
@@ -452,7 +454,7 @@ packages:
     - package: pkg/gateway/core/session/sessioninbox
       count: 73
     - package: pkg/gateway/core/session/sessionserver
-      count: 2989
+      count: 2991
     - package: pkg/gateway/core/session/slotcounter
       count: 125
     - package: pkg/gateway/core/session/slothealth
@@ -544,7 +546,7 @@ packages:
     - package: pkg/gateway/platformtools/leasecontrol/leaseelicit
       count: 13
     - package: pkg/gateway/platformtools/mcp
-      count: 130
+      count: 132
     - package: pkg/gateway/platformtools/mcptools
       count: 679
     - package: pkg/gateway/platformtools/mcptools/internal/genmcpschemas
@@ -564,7 +566,7 @@ packages:
     - package: pkg/gateway/platformtools/treerecovery
       count: 16
     - package: pkg/gateway/playground
-      count: 122
+      count: 127
     - package: pkg/gateway/replica/devmode
       count: 4
     - package: pkg/gateway/replica/gatewayleader
@@ -608,9 +610,9 @@ packages:
     - package: pkg/gateway/uploadhandler
       count: 90
     - package: pkg/idempotency
-      count: 11
+      count: 14
     - package: pkg/idempotency/idempotencymw
-      count: 68
+      count: 72
     - package: pkg/idempotency/idempotencymw/pgstore
       count: 2
     - package: pkg/kms
@@ -948,7 +950,7 @@ packages:
     - package: pkg/tokenexchange
       count: 32
     - package: pkg/tokenservice
-      count: 208
+      count: 211
     - package: pkg/tokenservice/cache
       count: 16
     - package: pkg/tokenservice/promemit
@@ -1072,7 +1074,7 @@ packages:
     - package: tests/component/storagequota
       count: 1
     - package: tests/component/stores
-      count: 333
+      count: 332
     - package: tests/component/tenantsalt
       count: 4
     - package: tests/component/tokenproperties
@@ -1182,7 +1184,7 @@ packages:
     - package: tests/contract/rest_circuitbreaker
       count: 6
     - package: tests/contract/rest_idempotency
-      count: 12
+      count: 13
     - package: tests/contract/rest_mcp_consistency
       count: 76
     - package: tests/contract/rest_openai_chat

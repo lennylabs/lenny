@@ -13,8 +13,7 @@ import (
 // of the verifier that accepted it, or the empty string when the token has
 // none.
 //
-//   - A Lenny-verified token's chain is its `rch` claim, or its jti when the
-//     claim is absent.
+//   - A Lenny-verified token: the `rch` claim, falling back to the jti.
 //   - An identity-provider token's chain names its issuer and its client:
 //     the `iss` with the `azp` claim; without one, the `iss` with the
 //     `client_id` claim (RFC 9068); without either, the `iss` with the sorted

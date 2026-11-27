@@ -616,7 +616,7 @@ func (m *middleware) serveBearer(w http.ResponseWriter, r *http.Request, token s
 		// spec: §13.3 — carry the delegating actor of an
 		// a2a_delegation bearer onto the principal. F-13.3.23.
 		Act: copyActor(claims.Act),
-		// spec: §11.5 — the source is the verifier member that accepted
+		// The source is the verifier member that accepted
 		// the token, and the chain follows from it.
 		Source: source,
 		Chain:  jwt.ChainOf(claims, source),
@@ -711,7 +711,7 @@ func (m *middleware) serveServiceIdentity(w http.ResponseWriter, r *http.Request
 		// trail by caller_type "service".
 		CallerType: serviceCallerType,
 		Roles:      append([]auth.Role(nil), id.Roles...),
-		// spec: §11.5 — the service identity's chain waits on open
+		// The service identity's chain waits on open
 		// decision O9 of change 0178, so the principal carries none and a
 		// keyed request is refused.
 		Source: auth.SourceService,
@@ -746,7 +746,7 @@ func (m *middleware) serveDevHeaders(w http.ResponseWriter, r *http.Request) {
 	p := Principal{
 		Subject:  r.Header.Get("X-Lenny-User-ID"),
 		TenantID: tenant.TenantID,
-		// spec: §11.5 — the dev-header path's chain waits on open
+		// The dev-header path's chain waits on open
 		// decision O9 of change 0178, so the principal carries none and a
 		// keyed request is refused.
 		Source: auth.SourceDev,

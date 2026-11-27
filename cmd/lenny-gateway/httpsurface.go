@@ -724,7 +724,7 @@ func (w *gatewayWiring) buildHTTPSurface(
 	})
 	handler = idempotencymw.Wrap(handler, idemStore, idempotencymw.Options{
 		PrincipalFromRequest: idempotencyPrincipal,
-		// spec: §11.5 — the route of the record scope is the pattern of
+		// The route of the record scope is the pattern of
 		// the mux that serves the request, through the request pipeline's
 		// own mux for a session route.
 		Route:   idempotencymw.RouteOf(mux),

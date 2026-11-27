@@ -76,15 +76,11 @@ type Claims struct {
 	// non-empty `act` claim, `user_bearer` carries none).
 	Act *ActorClaim `json:"act,omitempty"`
 
-	// RotationChain is the `rch` claim: the value that identifies the token
-	// together with the tokens its holder obtains by self-rotating it. A
-	// self-rotation copies the subject's chain, and every other Lenny mint
-	// starts a new one, the issued token's jti. The §11.5 idempotency record
-	// scope of a Lenny-verified bearer reads it, falling back to the jti
-	// when the claim is absent. A token an identity provider signed has the
-	// claim cleared at normalization.
-	//
-	// spec: §13.3 (Credential Flow) "Rotation chain."
+	// RotationChain is the `rch` claim, which a self-rotation carries
+	// forward from its subject and every other Lenny mint sets afresh (see
+	// rotationChainSource in pkg/tokenservice). The idempotency record scope
+	// of a Lenny-verified bearer reads it through ChainOf. Normalization
+	// clears it on a token an identity provider signed.
 	RotationChain string `json:"rch,omitempty"`
 
 	// Roles carries the §10.2 RBAC role claim. Values are the closed

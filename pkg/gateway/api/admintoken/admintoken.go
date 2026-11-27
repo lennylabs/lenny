@@ -459,7 +459,7 @@ func (p *Provisioner) sign(ctx context.Context, chain string) (mintedToken, erro
 		TenantID:  p.cfg.AdminTenant,
 		Roles:     []auth.Role{auth.RolePlatformAdmin},
 		Typ:       auth.TokenUserBearer,
-		// spec: §13.3 "Rotation chain." — the bootstrap rotation is a
+		// The bootstrap rotation is a
 		// self-rotation of the admin credential.
 		RotationChain: chain,
 	}
