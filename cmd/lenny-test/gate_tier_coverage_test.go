@@ -31,20 +31,19 @@ func argIndex(args []string, prefix string) int {
 }
 
 // TestTierCoverFlagsCoverTheChangedPackagesInEachInvocation checks that a
-// component or contract plan with a gate profile and changed packages
+// component or contract plan with a coverage directory and changed packages
 // gives each `go test` invocation atomic mode, the packages as -coverpkg,
 // and a profile of its own, ahead of the package arguments, and that a
 // plan without them gets no coverage flag.
 func TestTierCoverFlagsCoverTheChangedPackagesInEachInvocation(t *testing.T) {
 	dir := t.TempDir()
-	profile := filepath.Join(dir, "cover.out")
 	pkgs := []string{"github.com/lennylabs/lenny/pkg/a", "github.com/lennylabs/lenny/pkg/b"}
 	plan := tierPlan{
-		name:         tierComponent,
-		pkgs:         []string{"./tests/component/a"},
-		funcs:        map[string][]string{"./tests/component/b": {"TestB"}},
-		coverProfile: profile,
-		coverPkgs:    pkgs,
+		name:      tierComponent,
+		pkgs:      []string{"./tests/component/a"},
+		funcs:     map[string][]string{"./tests/component/b": {"TestB"}},
+		coverDir:  dir,
+		coverPkgs: pkgs,
 	}
 	calls := recordGoTest(t)
 	runScopedTier("component", []string{"-count=1", "-tags=component"}, plan)
@@ -55,7 +54,7 @@ func TestTierCoverFlagsCoverTheChangedPackagesInEachInvocation(t *testing.T) {
 		want := []string{
 			"-covermode=atomic",
 			"-coverpkg=" + strings.Join(pkgs, ","),
-			"-coverprofile=" + filepath.Join(dir, "cover-component-"+string(rune('0'+n))+".out"),
+			"-coverprofile=" + filepath.Join(dir, "component-"+string(rune('0'+n))+".out"),
 		}
 		for _, w := range want {
 			if !slices.Contains(args, w) {
@@ -68,14 +67,14 @@ func TestTierCoverFlagsCoverTheChangedPackagesInEachInvocation(t *testing.T) {
 	}
 
 	*calls = nil
-	runContractTier(tierPlan{name: tierContract, coverProfile: profile, coverPkgs: pkgs})
-	if args := (*calls)[0]; !slices.Contains(args, "-coverprofile="+filepath.Join(dir, "cover-contract-0.out")) || argIndex(args, "-coverpkg=") > argIndex(args, "./tests/contract/...") {
+	runContractTier(tierPlan{name: tierContract, coverDir: dir, coverPkgs: pkgs})
+	if args := (*calls)[0]; !slices.Contains(args, "-coverprofile="+filepath.Join(dir, "contract-0.out")) || argIndex(args, "-coverpkg=") > argIndex(args, "./tests/contract/...") {
 		t.Errorf("the unscoped contract invocation = %v; want its profile and -coverpkg before the packages", args)
 	}
 
 	for _, p := range []tierPlan{
 		{name: tierContract, pkgs: []string{"./tests/contract/a"}},
-		{name: tierContract, pkgs: []string{"./tests/contract/a"}, coverProfile: profile},
+		{name: tierContract, pkgs: []string{"./tests/contract/a"}, coverDir: dir},
 		{name: tierContract, pkgs: []string{"./tests/contract/a"}, coverPkgs: pkgs},
 	} {
 		*calls = nil
@@ -113,10 +112,10 @@ func tierCoverRunner(t *testing.T, l *laneLog, profile, unitProfile string, pkgs
 		tier := tier
 		wrap(tier, func(p tierPlan) {
 			body, ok := tierProfiles[tier]
-			if !ok || p.coverProfile == "" {
+			if !ok || p.coverDir == "" {
 				return
 			}
-			if err := os.WriteFile(tierCoverProfile(p.coverProfile, tier, 0), []byte(body), 0o644); err != nil {
+			if err := os.WriteFile(tierCoverProfile(p.coverDir, tier, 0), []byte(body), 0o644); err != nil {
 				t.Error(err)
 			}
 		})
@@ -131,17 +130,18 @@ func runWithCover(g gateRunner, root, profile string) *verdict {
 
 // TestGateCoverMergesTheComponentAndContractProfiles checks that a run
 // with --cover gives the component and contract plans the changed
-// packages, removes a tier profile an earlier run left, merges the tier
-// profiles into the unit profile before hashing it, removes them, and
-// records the tiers in the verdict and the summary.
+// packages and a coverage directory of the run's own outside the results
+// directory, merges the tier profiles into the unit profile before
+// hashing it, ignores a profile-like file under tests/results/, removes
+// the directory, and records the tiers in the verdict and the summary.
 func TestGateCoverMergesTheComponentAndContractProfiles(t *testing.T) {
 	root := t.TempDir()
 	profile := filepath.Join(root, "tests", "results", "cover.out")
 	if err := os.MkdirAll(filepath.Dir(profile), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	stale := tierCoverProfile(profile, tierContract, 7)
-	if err := os.WriteFile(stale, []byte("mode: atomic\nm/pkg/a/d.go:1.1,2.2 1 9\n"), 0o644); err != nil {
+	planted := filepath.Join(filepath.Dir(profile), "contract-7.out")
+	if err := os.WriteFile(planted, []byte("mode: atomic\nm/pkg/a/d.go:1.1,2.2 1 9\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	pkgs := []string{"m/pkg/a"}
@@ -152,11 +152,18 @@ func TestGateCoverMergesTheComponentAndContractProfiles(t *testing.T) {
 	})
 	v := runWithCover(g, root, profile)
 
+	dir := l.plans[tierComponent].coverDir
 	for _, tier := range coverTiers {
 		p := l.plans[tier]
-		if p.coverProfile != profile || !reflect.DeepEqual(p.coverPkgs, pkgs) {
-			t.Errorf("the %s plan has profile %q and packages %v; want %q and %v", tier, p.coverProfile, p.coverPkgs, profile, pkgs)
+		if p.coverDir == "" || p.coverDir != dir || !reflect.DeepEqual(p.coverPkgs, pkgs) {
+			t.Errorf("the %s plan has directory %q and packages %v; want the run's directory and %v", tier, p.coverDir, p.coverPkgs, pkgs)
 		}
+	}
+	if strings.HasPrefix(dir, root) {
+		t.Errorf("the coverage directory %s is inside the checkout %s", dir, root)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the coverage directory %s is still there after the run: %v", dir, err)
 	}
 	body, err := os.ReadFile(profile)
 	if err != nil {
@@ -169,8 +176,8 @@ func TestGateCoverMergesTheComponentAndContractProfiles(t *testing.T) {
 	if v.Gate.CoverProfileSHA256 != bytesSHA256(body) {
 		t.Errorf("the verdict's hash %s is not the merged profile's", v.Gate.CoverProfileSHA256)
 	}
-	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(profile), "cover-*.out")); len(left) != 0 {
-		t.Errorf("tier profiles left after the merge: %v", left)
+	if _, err := os.Stat(planted); err != nil {
+		t.Errorf("the run removed a file it did not write: %v", err)
 	}
 	if !reflect.DeepEqual(v.Gate.CoverTiers, []string{tierUnit, tierComponent, tierContract}) {
 		t.Errorf("gate.cover_tiers = %v", v.Gate.CoverTiers)
@@ -262,7 +269,7 @@ func TestGateCoverWithNoChangedPackageRunsTheTiersWithoutCoverage(t *testing.T) 
 	g := tierCoverRunner(t, l, profile, "", nil, nil, nil)
 	runWithCover(g, root, profile)
 	for _, tier := range coverTiers {
-		if p := l.plans[tier]; p.coverProfile != "" || len(p.coverPkgs) > 0 || len(tierCoverFlags(p, 0)) > 0 {
+		if p := l.plans[tier]; p.coverDir != "" || len(p.coverPkgs) > 0 || len(tierCoverFlags(p, 0)) > 0 {
 			t.Errorf("the %s plan %+v carries coverage with no changed package", tier, p)
 		}
 	}
@@ -355,5 +362,109 @@ func TestCoverageDiffNoteNamesTheCoverageTiers(t *testing.T) {
 	note, err := checkProfileAgainstGate(r.root, profile, written, true)
 	if err != nil || !strings.Contains(note, "it holds the coverage of the unit, component, contract tests") {
 		t.Errorf("note %q, %v; want the coverage tiers named", note, err)
+	}
+}
+
+// TestGateCoverWithoutComponentOrContractTiersMergesNothing checks that a
+// run whose selection holds neither tier creates no coverage directory,
+// lists no package, and records the unit tier alone.
+func TestGateCoverWithoutComponentOrContractTiersMergesNothing(t *testing.T) {
+	root := t.TempDir()
+	profile := filepath.Join(root, "cover.out")
+	g := tierCoverRunner(t, &laneLog{}, profile, "mode: atomic\nm/pkg/a/a.go:1.1,2.2 1 1\n", nil, nil, nil)
+	g.coverPkgs = func(string) ([]string, error) {
+		t.Error("a run that selected neither tier listed the changed packages")
+		return nil, nil
+	}
+	g.plan = func(string, int, bool) (resolvedSelector, error) {
+		return resolvedSelector{tiers: []tierPlan{{name: tierStatic}, {name: tierUnit, pkgs: []string{"./pkg/a"}}}}, nil
+	}
+	v := runWithCover(g, root, profile)
+	if !reflect.DeepEqual(v.Gate.CoverTiers, []string{tierUnit}) {
+		t.Errorf("gate.cover_tiers = %v; want the unit tier alone", v.Gate.CoverTiers)
+	}
+	if body, _ := os.ReadFile(profile); string(body) != "mode: atomic\nm/pkg/a/a.go:1.1,2.2 1 1\n" {
+		t.Errorf("profile = %q; want the unit profile unchanged", body)
+	}
+}
+
+// TestCoverMergeSumsCountsAndRefusesAMalformedProfile checks the merge of
+// tier profiles: counts of a block several profiles name are summed in
+// atomic mode and capped at 1 in set mode, first-seen order is kept, and
+// an empty profile, a missing mode line, another mode, and a malformed
+// line or count are refused.
+func TestCoverMergeSumsCountsAndRefusesAMalformedProfile(t *testing.T) {
+	m := newCoverMerge("atomic")
+	for _, p := range []string{"mode: atomic\na.go:1.1,2.2 1 1\nb.go:1.1,2.2 1 0\n", "mode: atomic\n\nb.go:1.1,2.2 1 2\na.go:1.1,2.2 1 3\n"} {
+		if err := m.add(strings.NewReader(p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := string(m.bytes()); got != "mode: atomic\na.go:1.1,2.2 1 4\nb.go:1.1,2.2 1 2\n" {
+		t.Errorf("atomic merge = %q", got)
+	}
+	s := newCoverMerge("set")
+	other := newCoverMerge("set")
+	if err := s.add(strings.NewReader("mode: set\na.go:1.1,2.2 1 1\nb.go:1.1,2.2 1 0\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.add(strings.NewReader("mode: set\na.go:1.1,2.2 1 1\nb.go:1.1,2.2 1 0\nc.go:1.1,2.2 1 1\n")); err != nil {
+		t.Fatal(err)
+	}
+	s.fold(other)
+	if got := string(s.bytes()); got != "mode: set\na.go:1.1,2.2 1 1\nb.go:1.1,2.2 1 0\nc.go:1.1,2.2 1 1\n" {
+		t.Errorf("set merge = %q", got)
+	}
+	for body, want := range map[string]string{
+		"":                              "empty",
+		"a.go:1.1,2.2 1 1\n":            "mode line",
+		"mode: set\na.go:1.1,2.2 1 1\n": "mode is set",
+		"mode: atomic\nnospace\n":       "malformed profile line",
+		"mode: atomic\na.go:1.1 1 x\n":  "malformed count",
+	} {
+		err := newCoverMerge("atomic").add(strings.NewReader(body))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("add(%q) = %v; want an error naming %q", body, err, want)
+		}
+	}
+}
+
+// TestMergeTierCoverageReadsEveryProfileOfATier checks the merge of the
+// coverage directory: several profiles of one tier, and a block a profile
+// repeats once per test package, are summed; a file that tierCoverProfile
+// does not name is ignored; and a profile that cannot be written fails
+// the tiers whose coverage it would hold.
+func TestMergeTierCoverageReadsEveryProfileOfATier(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("component-0.out", "mode: atomic\nm/a.go:1.1,2.2 1 1\nm/a.go:1.1,2.2 1 0\nm/b.go:1.1,2.2 1 0\n")
+	write("component-1.out", "mode: atomic\nm/b.go:1.1,2.2 1 4\n")
+	write("contract-0.out", "mode: atomic\nm/c.go:1.1,2.2 1 0\n")
+	write("other.out", "mode: atomic\nm/z.go:1.1,2.2 1 9\n")
+	profile := filepath.Join(t.TempDir(), "cover.out")
+	merged, failed := mergeTierCoverage(dir, profile, ".")
+	if len(failed) != 0 || !reflect.DeepEqual(merged, []string{tierComponent, tierContract}) {
+		t.Fatalf("merged %v, failed %v", merged, failed)
+	}
+	body, err := os.ReadFile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "mode: atomic\nm/a.go:1.1,2.2 1 1\nm/b.go:1.1,2.2 1 4\nm/c.go:1.1,2.2 1 0\n"; string(body) != want {
+		t.Errorf("profile = %q, want %q", body, want)
+	}
+
+	unwritable := filepath.Join(t.TempDir(), "missing", "cover.out")
+	merged, failed = mergeTierCoverage(dir, unwritable, ".")
+	if len(merged) != 0 || failed[tierComponent] == nil || failed[tierContract] == nil {
+		t.Errorf("an unwritable profile: merged %v, failed %v; want both tiers failed", merged, failed)
+	}
+	if merged, failed := mergeTierCoverage("", profile, "."); merged != nil || failed != nil {
+		t.Errorf("no coverage directory: merged %v, failed %v; want nothing", merged, failed)
 	}
 }

@@ -1423,6 +1423,7 @@ func (g gateRunner) run(o gateOptions) *verdict {
 	}
 	plans := g.resolvePlans(v, o, compare)
 	coverReady := o.cover
+	var coverDir string
 	if o.cover {
 		if err := prepareCoverProfile(o.coverProfile, plans); err != nil {
 			coverReady = false
@@ -1431,7 +1432,7 @@ func (g gateRunner) run(o gateOptions) *verdict {
 			delete(plans, tierUnit)
 			v.recordTier(tierUnit, verdictstatus.Fail, 0, err.Error())
 		} else {
-			g.prepareTierCoverage(v, plans, o.coverProfile, compare)
+			coverDir = g.prepareTierCoverage(v, plans, compare)
 		}
 	}
 
@@ -1472,7 +1473,7 @@ func (g gateRunner) run(o gateOptions) *verdict {
 	// a `run --changed` on the host, has its profile recorded as the gate's;
 	// coverage --diff then reads the profile it hashed.
 	if coverReady {
-		g.finishTierCoverage(v, o.coverProfile, o.root)
+		g.finishTierCoverage(v, coverDir, o.coverProfile, o.root)
 		if err := finishCoverProfile(o.coverProfile); err != nil {
 			v.recordTier(tierUnit, verdictstatus.Fail, 0, err.Error())
 		}

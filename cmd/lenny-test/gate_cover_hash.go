@@ -54,7 +54,9 @@ import (
 //
 // The check detects a stale or rewritten profile. It is no defense
 // against the branch under test: the profile is written by the branch's
-// test binaries, and the branch's tests can write the results directory.
+// test binaries, among them the component and contract test binaries
+// whose profiles a run merges into it (gate_tier_coverage.go), and the
+// branch's tests can write the results directory.
 // The harness is contributor tooling, so this file carries no
 // specification annotation.
 
