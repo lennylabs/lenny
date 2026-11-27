@@ -1282,7 +1282,7 @@ name: RequestCaller
 method: Go method
 path: seam.CallerIdentity
 requirements: [GW-R1]
-summary: Returns the authenticated caller that the context of a request or a platform tool call carries, with its subject, its tenant, the session a session-scoped caller acts for, its caller type, its groups, the identifier and origin of the bearer it presented, and the `sub` and `session_id` of that bearer's `act` claim, or reports that the context carries no caller.
+summary: Returns the authenticated caller that the context of a request or a platform tool call carries, with its subject, its tenant, the session a session-scoped caller acts for, its caller type, its groups, the identifier and origin of the bearer it presented, and its principal source and rotation chain, or reports that the context carries no caller.
 ```
 
 <a id="gwseam-isbearerrevoked"></a>
