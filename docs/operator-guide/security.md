@@ -73,8 +73,10 @@ The gateway authenticates all client requests via OIDC (OpenID Connect, the iden
 
 ```yaml
 auth:
-  issuerUrl: "https://auth.example.com"
-  audience: "lenny-api"
+  oidc:
+    issuerUrl: "https://auth.example.com"
+    clientId: "lenny-api"              # the audience every identity-provider token must carry
+    clientIdClaim: ""                  # claim that names the client application; unset by default
   tenantIdClaim: "tenant_id"           # OIDC claim for tenant extraction
 ```
 
@@ -93,6 +95,26 @@ auth:
 | Claim value names no registered tenant, or names a tenant in the `deleting` or `deleted` state | `403 Forbidden` with error code `TENANT_NOT_FOUND` |
 
 Both rejection reasons are logged (INFO level, with `user_id` and `jti`) and emitted as `auth_failure` audit events.
+
+### Client claim of an identity-provider token
+
+`auth.oidc.clientIdClaim` names the claim of an identity-provider token that identifies the client application the token was issued to. The gateway uses it only for the rotation chain of the token's [idempotency records](#data-classification): the records of two client applications of one user are kept apart when the chain names each application.
+
+| Setting | Value |
+|---|---|
+| Helm value | `auth.oidc.clientIdClaim` |
+| Gateway flag | `--oidc-client-id-claim`, or the environment variable `LENNY_OIDC_CLIENT_ID_CLAIM` |
+| Default | Unset (empty). An empty or whitespace-only value is unset. |
+| Applies to | Every token an identity-provider key verified, from the upstream identity provider and from the embedded provider of `lenny up`. A Lenny-issued token keeps the chain of its `rch` claim. |
+
+The gateway reads the client of an identity-provider token in this order:
+
+1. The claim that `auth.oidc.clientIdClaim` names, when the setting is set and the token carries the claim as a non-empty string.
+2. The `azp` claim.
+3. The `client_id` claim.
+4. The token's audiences, sorted.
+
+A token that lacks the named claim, or carries it empty or as a value that is not a string, is accepted, and its chain falls to the next entry of the list. The setting refuses no token. Lenny names no claim of any identity provider; read the identity provider's documentation for the claim that carries the client in the tokens it issues to Lenny's audience. Changing the setting changes the chain of every token that carries the claim, so a request that a client retries across the change with the same `Idempotency-Key` runs the operation again rather than replaying.
 
 ---
 
@@ -530,11 +552,11 @@ When a tenant sets `workspaceTier: T4`, the platform applies Restricted-tier con
 
 Idempotency records, the responses the gateway keeps for 24 hours so that a client retry with the same `Idempotency-Key` returns the first response, are T3 Confidential data in Postgres. The gateway files each record under the tenant and the user that sent the request, so [GDPR erasure](#gdpr-erasure) finds and deletes a user's records, and under a digest of the rest of the record's scope: the rotation chain of the credential that sent it, the route and its path parameters, and the key. The `idempotency_keys` table keys a row by `tenant_id`, `subject`, and `scope_digest`.
 
-A Lenny-issued token carries its rotation chain in its `rch` claim, which only a self-rotation carries forward, so a delegation token, a token narrowed for the user, the platform-admin impersonation bearer, and the web playground's bearer each receive none of the responses stored for the user's own bearer, and the user's bearer receives none of theirs. An identity-provider token's chain is its issuer with its client. The gateway's boundary normalization clears any `rch` or `act` claim an identity-provider token carries, because only a Lenny mint writes those claims.
+A Lenny-issued token carries its rotation chain in its `rch` claim, which only a self-rotation carries forward, so a delegation token, a token narrowed for the user, the platform-admin impersonation bearer, and the web playground's bearer each receive none of the responses stored for the user's own bearer, and the user's bearer receives none of theirs. An identity-provider token's chain is its issuer with its client, which the token names in its `azp` claim, or in its `client_id` claim when it has no `azp`; a token that names neither has the chain of its issuer and its audiences, so every client application of the user whose tokens carry the same audiences shares one chain. When the identity provider names the client in another claim, set `auth.oidc.clientIdClaim`, as [Client claim of an identity-provider token](#client-claim-of-an-identity-provider-token) states. The gateway's boundary normalization clears any `rch` or `act` claim an identity-provider token carries, because only a Lenny mint writes those claims.
 
 Before a replay, the gateway runs again the creating-caller check, the user-invalidation check, and the processing restriction where the operation runs them. A creating-caller refusal at replay writes a `token.exchanged` row with `exchange_type` `session_mint_replay`.
 
-The development header path (`--dev-mode`) and the platform service-account path carry no rotation chain, so the gateway refuses a keyed request on them with `401 UNAUTHORIZED`, reason `principal_chain_required`.
+A platform service account, such as `lenny-ops-sa`, has the chain `svc:` followed by its service-account username, such as `svc:system:serviceaccount:lenny-system:lenny-ops-sa`. Every token of one account shares the chain, so a request that the account retries with the same `Idempotency-Key` after the kubelet refreshes its projected token replays the stored response, and two accounts never share a record. The development header path (`--dev-mode`), which authenticates nothing, has the fixed chain `dev`, so every development request of one subject, named by `X-Lenny-User-ID`, shares a record scope, and a retry with the same key replays.
 
 Migration 0207, which replaces the `session_id` column with `scope_digest`, empties the table. A request that is in flight while the migration runs, and that the client retries with the same key afterwards, runs again, and a gateway replica that has not been upgraded fails each keyed request with `500 INTERNAL_ERROR` until it runs the new version, so upgrade every replica together. A stored response holds no `uploadToken`: the gateway stores a reference in the token's place and signs the token again on replay, so a reader of the `idempotency_keys` table obtains no upload credential.
 

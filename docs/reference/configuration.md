@@ -259,9 +259,9 @@ Lenny authenticates client requests with OIDC (OpenID Connect), the standard ide
 
 | Field | Type | Default | Description |
 |:------|:-----|:--------|:------------|
-| `oidc.issuerUrl` | string | Required | Identity-provider issuer URL used to validate client tokens. |
-| `oidc.clientId` | string | Required | Identity-provider client ID. |
-| `oidc.audience` | string | -- | Expected audience claim in JWT tokens. |
+| `auth.oidc.issuerUrl` | string | Required outside dev mode | Identity-provider issuer URL used to validate client tokens. The chart renders it into the gateway flag `--oidc-issuer-url`. |
+| `auth.oidc.clientId` | string | Required outside dev mode | Identity-provider client ID. Every identity-provider token the gateway accepts must carry it as an audience. The chart renders it into the gateway flag `--oidc-client-id`. |
+| `auth.oidc.clientIdClaim` | string | Unset | The claim of an identity-provider token that names the client application. The rotation chain of the token's idempotency records reads it ahead of `azp` and `client_id`, and a token that lacks it falls back to `azp`, then `client_id`, then its audiences; the setting refuses no token. The chart renders it into the gateway flag `--oidc-client-id-claim`. See [Client claim of an identity-provider token](../operator-guide/security.md#client-claim-of-an-identity-provider-token). |
 
 ### Token exchange (`/v1/oauth/token`)
 
