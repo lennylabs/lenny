@@ -533,6 +533,20 @@ requirements: [GW-R1]
 summary: Checks the bearer of the caller in the context against its issued-token record before the caller creates a session, and reports a refusal with its reason only once the refusal's audit row is durable.
 ```
 
+The platform tools seam's idempotency hook runs the replay admission of a stored tool result through this operation before it returns the result ([§11.5](../11_policy-and-controls.md#115-idempotency) **Replay admission.**).
+
+<a id="gwseam-admittoolreplay"></a>
+
+```lenny-def
+kind: operation
+name: AdmitToolReplay
+method: Go method
+path: seam.ReplayAdmission
+returns: [Refusal, ErrCallerRefused]
+requirements: [GW-R1]
+summary: Runs the replay admission checks of a platform tool before the idempotency hook returns a stored result of it, the creating-caller check for a tool that creates a session and the user lifecycle check where the tool runs it, and returns the refusal the tool itself would have answered, or none for a tool with no such check.
+```
+
 <a id="gwseam-issuevcstoken"></a>
 
 ```lenny-def
