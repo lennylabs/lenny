@@ -53,3 +53,24 @@ func refusalCanClear(status int, body []byte) bool {
 		return false
 	}
 }
+
+// jsonRPCToolError reports whether a response is a JSON-RPC response to a
+// tool call that ended in an error: an MCP result with isError set, or a
+// JSON-RPC error. The MCP server answers both with HTTP 200, so a JSON-RPC
+// POST that carries the REST Idempotency-Key header would otherwise store
+// the error. A body that is not JSON-RPC 2.0 is not one.
+//
+// spec: §11.5 (Idempotency)
+func jsonRPCToolError(body []byte) bool {
+	var resp struct {
+		JSONRPC string          `json:"jsonrpc"`
+		Error   json.RawMessage `json:"error"`
+		Result  struct {
+			IsError bool `json:"isError"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(body, &resp) != nil || resp.JSONRPC != "2.0" {
+		return false
+	}
+	return resp.Result.IsError || (len(resp.Error) > 0 && string(resp.Error) != "null")
+}

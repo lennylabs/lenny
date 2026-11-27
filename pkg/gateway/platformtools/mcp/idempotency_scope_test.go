@@ -319,8 +319,48 @@ func TestMCPReplayRunsTheAdmitHookAndARefusalKeepsTheResult(t *testing.T) {
 	if s.AdmitJSONRPCReplay(w, req) || !bytes.Contains(w.Body.Bytes(), []byte("USER_INVALIDATED")) {
 		t.Errorf("REST hook of a JSON-RPC POST: body %s, want a refusal naming USER_INVALIDATED", w.Body.String())
 	}
+	// Trailing data after the JSON value, which the server ignores, does
+	// not let the call skip the admission.
+	trailing := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader([]byte(body+" x")))
+	tw := httptest.NewRecorder()
+	if s.AdmitJSONRPCReplay(tw, trailing) || !bytes.Contains(tw.Body.Bytes(), []byte("USER_INVALIDATED")) {
+		t.Errorf("REST hook of a body with trailing data: body %s, want the refusal", tw.Body.String())
+	}
 	list := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader([]byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)))
 	if !s.AdmitJSONRPCReplay(httptest.NewRecorder(), list) {
 		t.Error("REST hook refused a call that is not tools/call")
+	}
+}
+
+// TestMCPIdempotencyScopesTheExplicitEnvironment checks that a tool call
+// through the explicit-environment endpoint files its record under the
+// environment its path names, so one key sent to two environments creates
+// in each, and a retry to one environment replays its own result.
+//
+// spec: §11.5 (Idempotency)
+func TestMCPIdempotencyScopesTheExplicitEnvironment(t *testing.T) {
+	s := mcp.NewServer()
+	calls := countingTool(s, "lenny/create_session")
+	s.SetIdempotency(mcp.IdempotencyConfig{
+		Store:   idempotencymw.NewMemoryStore(),
+		Callers: headerPrincipal,
+		Tools:   map[string]bool{"lenny/create_session": true},
+	})
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lenny/create_session","arguments":{"idempotencyKey":"k1"}}}`
+	post := func(path string) string {
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader([]byte(body)))
+		req.Header.Set("Content-Type", "application/json")
+		req = withCaller(req, callerOf("alice", ""))
+		rr := httptest.NewRecorder()
+		s.EnvironmentHandler().ServeHTTP(rr, req)
+		return rr.Body.String()
+	}
+	a := post("/mcp/environments/env-a")
+	b := post("/mcp/environments/env-b")
+	if calls.Load() != 2 || a == b {
+		t.Fatalf("two environments: %d calls, results %s and %s; want two distinct results", calls.Load(), a, b)
+	}
+	if again := post("/mcp/environments/env-a"); again != a || calls.Load() != 2 {
+		t.Errorf("retry to env-a = %s after %d calls, want %s after 2", again, calls.Load(), a)
 	}
 }

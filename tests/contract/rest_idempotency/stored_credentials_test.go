@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
-	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/uploadtoken"
@@ -51,7 +50,7 @@ func TestReplayedCreateSessionCarriesTheOriginalUploadTokenAndTheRecordHoldsNone
 		t.Fatalf("first call: id=%q uploadToken=%q, want both set", id, tok)
 	}
 
-	rec, found, err := idem.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Value: "key-token"})
+	rec, found, err := idem.Get(context.Background(), ownerprincipal.RecordKey("acme", ownerprincipal.Alice, "/v1/sessions", "key-token"))
 	if err != nil || !found {
 		t.Fatalf("idempotency record: found=%v err=%v", found, err)
 	}

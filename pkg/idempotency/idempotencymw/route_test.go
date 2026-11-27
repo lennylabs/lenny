@@ -44,6 +44,7 @@ func TestRouteOfReachesThePatternOfTheInnerMux(t *testing.T) {
 		{http.MethodPost, "/v1/sessions/s1/finalize", "POST /v1/sessions/{id}/finalize", map[string]string{"id": "s1"}},
 		{http.MethodPost, "/v1/sessions/s2/finalize", "POST /v1/sessions/{id}/finalize", map[string]string{"id": "s2"}},
 		{http.MethodPost, "/v1/sessions/s1/tool-use/c9/approve", "POST /v1/sessions/{id}/tool-use/{toolCallId}/approve", map[string]string{"id": "s1", "toolCallId": "c9"}},
+		{http.MethodPost, "/v1/sessions/s1/tool-use/c%2Fx/approve", "POST /v1/sessions/{id}/tool-use/{toolCallId}/approve", map[string]string{"id": "s1", "toolCallId": "c/x"}},
 		{http.MethodPost, "/v1/sessions", "POST /v1/sessions", nil},
 		{http.MethodPost, "/mcp", "POST /mcp", nil},
 		{http.MethodPost, "/v1/unknown/x", "/v1/unknown/x", nil},

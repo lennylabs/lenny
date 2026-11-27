@@ -23,7 +23,6 @@ import (
 	"testing"
 
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
-	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/uploadtoken"
@@ -85,7 +84,7 @@ func TestACopiedRedactionReferenceDoesNotReplayAsTheVictimsUploadToken(t *testin
 	if victimToken == "" {
 		t.Fatal("victim create returned no uploadToken")
 	}
-	rec, found, err := table.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Value: "victim"})
+	rec, found, err := table.Get(context.Background(), ownerprincipal.RecordKey("acme", ownerprincipal.Alice, "/v1/sessions", "victim"))
 	if err != nil || !found {
 		t.Fatalf("victim record: found=%v err=%v", found, err)
 	}

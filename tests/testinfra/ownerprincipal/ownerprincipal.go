@@ -79,6 +79,17 @@ func Scope(r *http.Request) idempotency.Key {
 	return k
 }
 
+// RecordKey is the idempotency record key a keyed POST to path from
+// subject's Context principal in tenant files value under, when the
+// idempotency middleware has no route resolver and so scopes the request by
+// its literal path.
+func RecordKey(tenant, subject, path, value string) idempotency.Key {
+	return idempotency.Key{
+		TenantID: tenant, Subject: subject, Source: string(auth.SourceLenny), Chain: Chain(subject),
+		Method: http.MethodPost, Route: path, Value: value,
+	}
+}
+
 // DevScope is Scope for a suite that authenticates through the auth
 // middleware's dev-header path, whose principal carries no rotation chain
 // (open decision O9 of change 0178): it gives such a principal the chain

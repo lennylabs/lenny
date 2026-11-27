@@ -52,7 +52,8 @@ func runPrincipalScopeRound(t *testing.T, round int) {
 	})
 	h := idempotencymw.Wrap(inner, idempotencymw.NewMemoryStore(), idempotencymw.Options{
 		PrincipalFromRequest: func(r *http.Request) idempotency.Key {
-			return idempotency.Key{TenantID: "acme", Subject: r.Header.Get("X-Test-Subject")}
+			subject := r.Header.Get("X-Test-Subject")
+			return idempotency.Key{TenantID: "acme", Subject: subject, Source: "lenny", Chain: "chain:" + subject}
 		},
 	})
 

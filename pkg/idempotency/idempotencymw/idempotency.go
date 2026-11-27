@@ -535,7 +535,7 @@ func (m *middleware) maybePersist(ctx context.Context, idemKey idempotency.Key, 
 		// fallback. Closes F-11.5.12.
 		status = http.StatusOK
 	}
-	if refusalCanClear(status, captured.body.Bytes()) {
+	if refusalCanClear(status, captured.body.Bytes()) || jsonRPCToolError(captured.body.Bytes()) {
 		// A refusal whose condition can clear is not
 		// stored, so a retry after it clears runs the operation.
 		m.skipAndRelease(ctx, idemKey, SkipReasonRefusal)

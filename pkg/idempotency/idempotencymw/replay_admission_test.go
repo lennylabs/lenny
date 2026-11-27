@@ -123,3 +123,39 @@ func TestRefusalCanClearReadsTheEnvelopeCode(t *testing.T) {
 		t.Error("429 QUOTA_EXCEEDED was not classed as a refusal that can clear")
 	}
 }
+
+// TestAJSONRPCToolErrorIsNotStored checks that a JSON-RPC POST carrying the
+// REST Idempotency-Key header does not store a tool result with isError or
+// a JSON-RPC error, which the MCP server answers with HTTP 200, so a retry
+// runs the call; and that a successful JSON-RPC result is stored.
+//
+// spec: §11.5 (Idempotency)
+func TestAJSONRPCToolErrorIsNotStored(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		stored     bool
+	}{
+		{"tool error", `{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[]}}`, false},
+		{"json-rpc error", `{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"refused"}}`, false},
+		{"result", `{"jsonrpc":"2.0","id":1,"result":{"content":[]}}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int64
+			inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.body))
+			})
+			h := Wrap(inner, NewMemoryStore(), testOptions(Options{}))
+			_ = scopedPost(t, h, "/mcp", "alice", "", "k1", `{"jsonrpc":"2.0"}`)
+			_ = scopedPost(t, h, "/mcp", "alice", "", "k1", `{"jsonrpc":"2.0"}`)
+			want := int64(2)
+			if tc.stored {
+				want = 1
+			}
+			if calls.Load() != want {
+				t.Errorf("the call ran %d times, want %d", calls.Load(), want)
+			}
+		})
+	}
+}

@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lennylabs/lenny/pkg/environment/environmentmw"
 	"github.com/lennylabs/lenny/pkg/gateway/seam"
 	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
@@ -63,7 +65,8 @@ func (c IdempotencyConfig) now() time.Time {
 // scope resolves the record scope of a keyed tool call from the request's
 // principal: its tenant, its subject, its source, and its rotation chain,
 // with the method POST and the route mcp:<tool>, so a key sent to two tools
-// files two records. A call with no tenant reached the MCP server outside
+// files two records, and the environment of the explicit-environment
+// endpoint as a path parameter. A call with no tenant reached the MCP server outside
 // the auth chain and is refused; a call with no subject is refused with
 // UNAUTHORIZED, reason principal_subject_required, and one with no chain
 // with UNAUTHORIZED, reason principal_chain_required, as the REST middleware
@@ -89,10 +92,16 @@ func (c IdempotencyConfig) scope(r *http.Request, tool string) (idempotency.Key,
 			"an idempotency key requires a credential with a rotation chain",
 			map[string]any{"reason": "principal_chain_required"})
 	}
-	return idempotency.Key{
+	key := idempotency.Key{
 		TenantID: caller.TenantID, Subject: caller.Subject, Source: caller.Source, Chain: caller.Chain,
 		Method: http.MethodPost, Route: mcpRoute(tool),
-	}, nil
+	}
+	// A call through the explicit-environment endpoint is scoped by the
+	// environment its path names, as a REST path parameter is.
+	if env := environmentmw.ExplicitEnvironmentFromContext(r.Context()); env != "" {
+		key.PathParams = map[string]string{"environment": env}
+	}
+	return key, nil
 }
 
 // SetIdempotency installs the §11.5 idempotency hook for tool calls.
@@ -239,7 +248,10 @@ func (s *Server) dispatchIdempotent(ctx context.Context, scope idempotency.Key, 
 // written as the tool error the call itself would have answered, as an MCP
 // result with isError and the error envelope. A body that is not a
 // tools/call request, which the middleware hashed and matched to the stored
-// record, needs no admission.
+// record, needs no admission. The body is decoded as handleRPC decodes it,
+// reading the first JSON value and ignoring what follows, so no body the
+// server runs as a tool call escapes the hook; a body that cannot be read
+// refuses the replay.
 //
 // spec: §11.5 (Idempotency)
 func (s *Server) AdmitJSONRPCReplay(w http.ResponseWriter, r *http.Request) bool {
@@ -248,19 +260,20 @@ func (s *Server) AdmitJSONRPCReplay(w http.ResponseWriter, r *http.Request) bool
 	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
+		s.WriteLennyError(w, nil, errInternal, "INTERNAL_ERROR", "idempotency: the replayed request body could not be read", nil)
+		return false
+	}
+	var call jsonRPCRequest
+	if json.NewDecoder(bytes.NewReader(body)).Decode(&call) != nil || call.Method != "tools/call" {
 		return true
 	}
-	var call struct {
-		ID     json.RawMessage `json:"id"`
-		Method string          `json:"method"`
-		Params struct {
-			Name string `json:"name"`
-		} `json:"params"`
+	var params struct {
+		Name string `json:"name"`
 	}
-	if json.Unmarshal(body, &call) != nil || call.Method != "tools/call" {
+	if json.Unmarshal(call.Params, &params) != nil {
 		return true
 	}
-	te := s.idem.Admit(r.Context(), call.Params.Name)
+	te := s.idem.Admit(r.Context(), params.Name)
 	if te == nil {
 		return true
 	}

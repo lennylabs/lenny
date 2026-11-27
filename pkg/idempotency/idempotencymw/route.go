@@ -4,6 +4,7 @@ package idempotencymw
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -41,13 +42,16 @@ func RouteOf(mux *http.ServeMux) func(*http.Request) (string, map[string]string)
 		if pattern == "" {
 			return r.URL.Path, nil
 		}
-		return pattern, PathParams(pattern, r.URL.Path)
+		return pattern, PathParams(pattern, r.URL.EscapedPath())
 	}
 }
 
 // PathParams returns the values the wildcards of a net/http.ServeMux pattern
-// match in path, by wildcard name. A leading method and a host are skipped;
-// a `{name...}` wildcard takes the rest of the path; `{$}` matches nothing.
+// match in path, by wildcard name. path is the escaped path, which the mux
+// matches segment by segment, and each value is unescaped as the mux
+// unescapes it, so an encoded slash stays inside its segment. A leading
+// method and a host are skipped; a `{name...}` wildcard takes the rest of
+// the path; `{$}` matches nothing.
 // A path the pattern does not match, segment for segment, yields the values
 // matched up to the mismatch, which RouteOf never meets because it reads the
 // pattern the mux matched.
@@ -75,6 +79,9 @@ func PathParams(pattern, path string) map[string]string {
 		if rest, ok := strings.CutSuffix(name, "..."); ok {
 			name = rest
 			value = strings.Join(pathSegs[i:], "/")
+		}
+		if unescaped, err := url.PathUnescape(value); err == nil {
+			value = unescaped
 		}
 		if out == nil {
 			out = map[string]string{}

@@ -76,7 +76,9 @@ func TestPostgresIdempotencyRecordHoldsNoUploadToken(t *testing.T) {
 		t.Fatalf("first call: no uploadToken in %s (err %v)", first, err)
 	}
 
-	rec, found, err := store.Get(ctx, aliceRecord(tenant, "create-1"))
+	key := aliceRecord(tenant, "create-1")
+	key.Route = "/v1/sessions" // the middleware has no route resolver, so the route is the literal path
+	rec, found, err := store.Get(ctx, key)
 	if err != nil || !found {
 		t.Fatalf("Get: found=%v err=%v", found, err)
 	}

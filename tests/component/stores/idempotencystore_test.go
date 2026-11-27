@@ -36,7 +36,7 @@ func TestIdempotencyStoreContract(t *testing.T) {
 	t.Run("put and get round-trip", func(t *testing.T) {
 		tenant := freshTenant(t, ctx, pg)
 		rec := idempotency.Record{
-			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Chain: "c1", Value: "create-session-1"},
+			Key:      aliceRecord(tenant, "create-session-1"),
 			BodyHash: idempotency.HashBody([]byte(`{"runtime":"echo"}`)),
 			Response: idempotency.Response{
 				StatusCode: 201,
@@ -94,7 +94,7 @@ func TestIdempotencyStoreContract(t *testing.T) {
 
 	t.Run("put replaces the record on key conflict", func(t *testing.T) {
 		tenant := freshTenant(t, ctx, pg)
-		key := idempotency.Key{TenantID: tenant, Subject: "alice", Chain: "c1", Value: "resume-1"}
+		key := aliceRecord(tenant, "resume-1")
 		first := idempotency.Record{
 			Key: key, BodyHash: "hash-a",
 			Response: idempotency.Response{StatusCode: 200, Body: []byte("first")},
@@ -124,7 +124,7 @@ func TestIdempotencyStoreContract(t *testing.T) {
 		tenantA := freshTenant(t, ctx, pg)
 		tenantB := freshTenant(t, ctx, pg)
 		rec := idempotency.Record{
-			Key:      idempotency.Key{TenantID: tenantA, Subject: "alice", Chain: "c1", Value: "shared-key"},
+			Key:      aliceRecord(tenantA, "shared-key"),
 			BodyHash: "hash", Response: idempotency.Response{StatusCode: 200},
 			StoredAt: time.Now().UTC(),
 		}
@@ -142,7 +142,7 @@ func TestIdempotencyStoreContract(t *testing.T) {
 	t.Run("a record past the TTL reads as absent", func(t *testing.T) {
 		tenant := freshTenant(t, ctx, pg)
 		rec := idempotency.Record{
-			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Chain: "c1", Value: "stale-key"},
+			Key:      aliceRecord(tenant, "stale-key"),
 			BodyHash: "hash", Response: idempotency.Response{StatusCode: 200},
 			StoredAt: time.Now().Add(-idempotency.TTL - time.Hour),
 		}
@@ -157,12 +157,12 @@ func TestIdempotencyStoreContract(t *testing.T) {
 	t.Run("DeleteExpired reclaims only rows past the TTL", func(t *testing.T) {
 		tenant := freshTenant(t, ctx, pg)
 		stale := idempotency.Record{
-			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Chain: "c1", Value: "gc-stale"},
+			Key:      aliceRecord(tenant, "gc-stale"),
 			BodyHash: "hash", Response: idempotency.Response{StatusCode: 200},
 			StoredAt: time.Now().Add(-idempotency.TTL - time.Hour),
 		}
 		fresh := idempotency.Record{
-			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Chain: "c1", Value: "gc-fresh"},
+			Key:      aliceRecord(tenant, "gc-fresh"),
 			BodyHash: "hash", Response: idempotency.Response{StatusCode: 200},
 			StoredAt: time.Now().UTC(),
 		}
@@ -199,7 +199,7 @@ func TestIdempotencyStoreContract(t *testing.T) {
 			long[i] = 'k'
 		}
 		rec := idempotency.Record{
-			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Chain: "c1", Value: string(long)},
+			Key:      aliceRecord(tenant, string(long)),
 			BodyHash: "hash", Response: idempotency.Response{StatusCode: 200},
 			StoredAt: time.Now().UTC(),
 		}
