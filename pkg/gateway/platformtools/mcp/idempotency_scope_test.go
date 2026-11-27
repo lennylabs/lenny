@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -362,5 +363,36 @@ func TestMCPIdempotencyScopesTheExplicitEnvironment(t *testing.T) {
 	}
 	if again := post("/mcp/environments/env-a"); again != a || calls.Load() != 2 {
 		t.Errorf("retry to env-a = %s after %d calls, want %s after 2", again, calls.Load(), a)
+	}
+}
+
+// TestMCPIdempotencyAdmitsAKeyOfTheFullLength checks that a caller key of
+// the full 128 characters is admitted on the MCP path, because the tool
+// lives in the record's route rather than in its capped key value, and that
+// a 129-character key is refused.
+//
+// spec: §11.5 (Idempotency)
+func TestMCPIdempotencyAdmitsAKeyOfTheFullLength(t *testing.T) {
+	s := mcp.NewServer()
+	calls := countingTool(s, "lenny/create_session")
+	s.SetIdempotency(mcp.IdempotencyConfig{
+		Store:   idempotencymw.NewMemoryStore(),
+		Callers: headerPrincipal,
+		Tools:   map[string]bool{"lenny/create_session": true},
+	})
+	call := func(key string) string {
+		body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lenny/create_session","arguments":{"idempotencyKey":"` + key + `"}}}`
+		return rpcAs(t, s.Handler(), "alice", "", body).Body.String()
+	}
+	full := strings.Repeat("k", 128)
+	first := call(full)
+	if strings.Contains(first, "INVALID_IDEMPOTENCY_KEY") || calls.Load() != 1 {
+		t.Fatalf("128-character key: %s after %d calls, want the tool's result", first, calls.Load())
+	}
+	if again := call(full); again != first || calls.Load() != 1 {
+		t.Errorf("retry with the 128-character key = %s, want the replay %s", again, first)
+	}
+	if over := call(full + "k"); !strings.Contains(over, "INVALID_IDEMPOTENCY_KEY") {
+		t.Errorf("129-character key = %s, want INVALID_IDEMPOTENCY_KEY", over)
 	}
 }

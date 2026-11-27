@@ -454,7 +454,7 @@ packages:
     - package: pkg/gateway/core/session/sessioninbox
       count: 73
     - package: pkg/gateway/core/session/sessionserver
-      count: 2991
+      count: 2998
     - package: pkg/gateway/core/session/slotcounter
       count: 125
     - package: pkg/gateway/core/session/slothealth
@@ -546,7 +546,7 @@ packages:
     - package: pkg/gateway/platformtools/leasecontrol/leaseelicit
       count: 13
     - package: pkg/gateway/platformtools/mcp
-      count: 134
+      count: 136
     - package: pkg/gateway/platformtools/mcptools
       count: 679
     - package: pkg/gateway/platformtools/mcptools/internal/genmcpschemas
@@ -612,7 +612,7 @@ packages:
     - package: pkg/idempotency
       count: 14
     - package: pkg/idempotency/idempotencymw
-      count: 73
+      count: 79
     - package: pkg/idempotency/idempotencymw/pgstore
       count: 2
     - package: pkg/kms
@@ -1184,7 +1184,7 @@ packages:
     - package: tests/contract/rest_circuitbreaker
       count: 6
     - package: tests/contract/rest_idempotency
-      count: 13
+      count: 15
     - package: tests/contract/rest_mcp_consistency
       count: 76
     - package: tests/contract/rest_openai_chat
@@ -1240,7 +1240,7 @@ packages:
     - package: tests/load_local/usagemeter_contention
       count: 4
     - package: tests/security
-      count: 584
+      count: 585
     - package: tests/security/pentest
       count: 6
     - package: tests/static/build
