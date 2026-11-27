@@ -1,7 +1,6 @@
 ---
 id: UPLOAD-I13
-status: planned
-change: 0182.S2
+status: open
 kind: build-gap
 severity: low
 requirements: []
@@ -27,3 +26,5 @@ The publish lead does not hold for the first key written after an operator delet
 ## Suggested resolution
 
 Write the replacement first key one publish lead ahead when the ring has already been opened (the rows were deleted under a running fleet), keeping the backdated first key only for an `Open` that finds an empty table, and accept the minting gap of one publish lead. Or keep the behavior, since the documented procedure never deletes rows. This needs the owner's choice.
+
+Change 0182 removes the key ring in step 0182.S2, under which this issue closes as obsolete. The issue stays `open` until the owner answers O1 and O3 of change 0182; under O1 (d) or (e) the ring stays and the choice above stands.

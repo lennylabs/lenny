@@ -1,7 +1,6 @@
 ---
 id: UPLOAD-I17
-status: planned
-change: 0182.S2
+status: open
 kind: build-gap
 severity: low
 requirements: []
@@ -28,3 +27,5 @@ A key the gateway wrote can lack its audit event when the commit outcome is ambi
 ## Suggested resolution
 
 When `Insert` returns an error, `RotateNow` lists the purpose's keys again and, when the row of the key it tried to write exists, returns that key as written, so the route audits it.
+
+Change 0182 removes the forced rotation with the key ring in step 0182.S2, under which this issue closes as obsolete. The issue stays `open` until the owner answers O1 and O3 of change 0182; under O1 (d) or (e) the ring stays and this resolution applies.

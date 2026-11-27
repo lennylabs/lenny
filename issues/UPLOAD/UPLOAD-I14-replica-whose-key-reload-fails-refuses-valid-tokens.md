@@ -1,7 +1,6 @@
 ---
 id: UPLOAD-I14
-status: planned
-change: 0182.S2
+status: open
 kind: spec-defect
 severity: medium
 requirements: []
@@ -27,3 +26,5 @@ The publish lead guarantees only that a replica whose reloads succeed holds a ke
 ## Suggested resolution
 
 Open decision O3 of change 0179 states the options: a retryable `503` in place of the `401` when the HMAC check misses and the ring's last successful reload is at least one publish lead old; the same with one rate-limited reload on such a miss before the `503`; or a §7.1 statement of the limit. The model shows that a ring younger than the publish lead holds every key any replica signs with, so the `401` stays correct for a miss on such a ring.
+
+Under design C, open decision O1 (a) of change 0182, step 0182.S1 removes the HMAC check from the verifier, which then reads only the session row, so this issue becomes moot when 0182.S1 lands, before step 0182.S2 removes the ring, and open decision O4 of 0182 asks whether 0179's O3 then closes as moot. The issue stays `open` until the owner answers O1 and O3 of change 0182 and O3 of change 0179; under O1 (d) or (e) of 0182 the options of 0179's O3 apply.

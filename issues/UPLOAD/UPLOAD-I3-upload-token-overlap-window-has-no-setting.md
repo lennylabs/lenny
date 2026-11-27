@@ -1,7 +1,6 @@
 ---
 id: UPLOAD-I3
-status: planned
-change: 0182.S2
+status: open
 kind: build-gap
 severity: low
 requirements: []
@@ -25,3 +24,5 @@ An operator cannot change the overlap window that §7.1 gives as a default.
 ## Suggested resolution
 
 Add a gateway flag for the overlap window once open decision O5 of change 0177 settles how the overlap window, the stale bound, and the token lifetime relate.
+
+Change 0182 (design C, open decision O1 of 0182) removes the key ring in step 0182.S2, under which this issue closes as obsolete. The issue stays `open` until the owner answers O1 and O3 of change 0182; under O1 (d) or (e) the ring stays and this resolution applies.

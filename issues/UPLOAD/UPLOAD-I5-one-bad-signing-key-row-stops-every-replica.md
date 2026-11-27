@@ -1,7 +1,6 @@
 ---
 id: UPLOAD-I5
-status: planned
-change: 0182.S2
+status: open
 kind: question
 severity: low
 requirements: []
@@ -26,3 +25,5 @@ A single malformed or foreign row, written by anyone with the `lenny_app` creden
 ## Suggested resolution
 
 Decide whether a reload skips, and alerts on, a row it cannot read when that row is not the newest key, and whether `lenny_app` keeps `DELETE` on the table or the sweep moves to a narrower role. Both trade the fail-closed startup rule of §7.1 against availability, so they are the owner's call.
+
+Change 0182 removes the key ring and `platform_signing_keys` in step 0182.S2, under which this issue closes as obsolete. The issue stays `open` until the owner answers O1 and O3 of change 0182; under O1 (d) or (e) the ring stays and the question above stands.

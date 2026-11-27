@@ -1,7 +1,6 @@
 ---
 id: APICONV-I14
-status: planned
-change: 0178.S4
+status: open
 kind: build-gap
 severity: medium
 requirements: []
@@ -26,4 +25,6 @@ A credential of the same subject that knows the key and the body replays a store
 
 ## Suggested resolution
 
-Store only the tools whose replay admission exists, `lenny/create_session` and `lenny/delegate_task`, on `/mcp` and on the MCP `idempotencyKey` path, and add a static test that no stored response type carries a credential field. Change 0178 revision 11 states it as IP-8.
+Store only the JSON-RPC `tools/call` requests of the tools whose replay admission exists, `lenny/create_session`, `lenny/create_and_start_session`, and `lenny/delegate_task`, on `/mcp` and on the MCP `idempotencyKey` path, so no other tool and no other method, such as `tools/list`, is stored; and add a static test and a contract test that no stored response carries a credential field. Change 0178 states it as IP-8.
+
+The issue stays `open` until the owner answers O19 of change 0178; under O19 (a) or (b), step 0178.S4 closes it.
