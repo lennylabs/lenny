@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -289,13 +290,13 @@ func TestMCPReplayRunsTheAdmitHookAndARefusalKeepsTheResult(t *testing.T) {
 		Store:   idempotencymw.NewMemoryStore(),
 		Callers: headerPrincipal,
 		Tools:   map[string]bool{"lenny/create_session": true},
-		Admit: func(_ context.Context, tool string) *mcp.ToolError {
+		Admission: admissionFunc(func(_ context.Context, tool string) error {
 			tools = append(tools, tool)
 			if refuse.Load() {
-				return mcp.NewToolError("USER_INVALIDATED", "invalidated", nil)
+				return &seam.Refusal{Code: "USER_INVALIDATED", Message: "invalidated"}
 			}
 			return nil
-		},
+		}),
 	})
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lenny/create_session","arguments":{"idempotencyKey":"k1"}}}`
 	first := rpcAs(t, s.Handler(), "alice", "", body)
@@ -394,5 +395,52 @@ func TestMCPIdempotencyAdmitsAKeyOfTheFullLength(t *testing.T) {
 	}
 	if over := call(full + "k"); !strings.Contains(over, "INVALID_IDEMPOTENCY_KEY") {
 		t.Errorf("129-character key = %s, want INVALID_IDEMPOTENCY_KEY", over)
+	}
+}
+
+// admissionFunc adapts a function to seam.ReplayAdmission.
+type admissionFunc func(ctx context.Context, tool string) error
+
+func (f admissionFunc) AdmitToolReplay(ctx context.Context, tool string) error { return f(ctx, tool) }
+
+// TestMCPReplayAdmissionMapsEachRefusalToItsToolError checks that a
+// creating-caller refusal answers FORBIDDEN, a user lifecycle refusal keeps
+// its code, and a check that could not run answers INTERNAL_ERROR, each
+// leaving the stored result for a later admitted replay.
+//
+// spec: GWSEAM-AdmitToolReplay, §11.5 (Idempotency)
+func TestMCPReplayAdmissionMapsEachRefusalToItsToolError(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&seam.CallerRefusal{Reason: "subject_token_revoked"}, "FORBIDDEN"},
+		{&seam.Refusal{Code: "ERASURE_IN_PROGRESS", Message: "restricted"}, "ERASURE_IN_PROGRESS"},
+		{errors.New("pg down"), "INTERNAL_ERROR"},
+	} {
+		s := mcp.NewServer()
+		countingTool(s, "lenny/delegate_task")
+		var refuse atomic.Bool
+		s.SetIdempotency(mcp.IdempotencyConfig{
+			Store:   idempotencymw.NewMemoryStore(),
+			Callers: headerPrincipal,
+			Tools:   map[string]bool{"lenny/delegate_task": true},
+			Admission: admissionFunc(func(context.Context, string) error {
+				if refuse.Load() {
+					return tc.err
+				}
+				return nil
+			}),
+		})
+		body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lenny/delegate_task","arguments":{"idempotencyKey":"k1"}}}`
+		first := rpcAs(t, s.Handler(), "alice", "", body)
+		refuse.Store(true)
+		if r := rpcAs(t, s.Handler(), "alice", "", body); !bytes.Contains(r.Body.Bytes(), []byte(tc.want)) {
+			t.Errorf("%v: refused replay = %s, want %s", tc.err, r.Body.String(), tc.want)
+		}
+		refuse.Store(false)
+		if r := rpcAs(t, s.Handler(), "alice", "", body); r.Body.String() != first.Body.String() {
+			t.Errorf("%v: admitted replay = %s, want the stored %s", tc.err, r.Body.String(), first.Body.String())
+		}
 	}
 }

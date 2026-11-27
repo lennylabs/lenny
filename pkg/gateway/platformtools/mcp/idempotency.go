@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -46,11 +47,12 @@ type IdempotencyConfig struct {
 	// field — the contract is opt-in per tool so a stray field on a
 	// non-idempotent tool does not silently change behaviour.
 	Tools map[string]bool
-	// Admit is the replay admission hook of the tool calls: before the
-	// hook returns a stored result, it calls Admit with the tool's name,
-	// and a non-nil ToolError ends the call with that error and leaves the
-	// record in place. A nil Admit replays without a check.
-	Admit func(ctx context.Context, tool string) *ToolError
+	// Admission runs the replay admission of the tool calls
+	// (GWSEAM-AdmitToolReplay): before the hook returns a stored result, it
+	// asks Admission with the tool's name, and a refusal ends the call with
+	// the tool error the tool itself would have answered and leaves the
+	// record in place. A nil Admission replays without a check.
+	Admission seam.ReplayAdmission
 	// Now overrides time.Now in tests.
 	Now func() time.Time
 }
@@ -102,6 +104,30 @@ func (c IdempotencyConfig) scope(r *http.Request, tool string) (idempotency.Key,
 		key.PathParams = map[string]string{"environment": env}
 	}
 	return key, nil
+}
+
+// admit runs the replay admission of tool and returns the tool error of a
+// refusal, or nil when the replay may proceed: a creating-caller refusal is
+// FORBIDDEN, a user lifecycle refusal keeps its code, message, and details,
+// and a check that could not run is INTERNAL_ERROR.
+//
+// spec: GWSEAM-AdmitToolReplay, §11.5 (Idempotency)
+func (c IdempotencyConfig) admit(ctx context.Context, tool string) *ToolError {
+	if c.Admission == nil {
+		return nil
+	}
+	err := c.Admission.AdmitToolReplay(ctx, tool)
+	if err == nil {
+		return nil
+	}
+	var caller *seam.CallerRefusal
+	if errors.As(err, &caller) {
+		return NewToolError("FORBIDDEN", "the presented bearer cannot create sessions: "+caller.Reason, nil)
+	}
+	if ref, ok := seam.IsRefusal(err); ok {
+		return NewToolError(ref.Code, ref.Message, ref.Details)
+	}
+	return NewToolError("INTERNAL_ERROR", "replay admission failed: "+err.Error(), nil)
 }
 
 // SetIdempotency installs the §11.5 idempotency hook for tool calls.
@@ -179,10 +205,8 @@ func (s *Server) dispatchIdempotent(ctx context.Context, scope idempotency.Key, 
 		if action == idempotency.ActionReplay {
 			// The replay admission checks run before a
 			// stored result is returned; a refusal is not stored.
-			if s.idem.Admit != nil {
-				if te := s.idem.Admit(ctx, tool); te != nil {
-					return ToolResult{}, true, te
-				}
+			if te := s.idem.admit(ctx, tool); te != nil {
+				return ToolResult{}, true, te
 			}
 			var cached ToolResult
 			if uerr := json.Unmarshal(existing.Response.Body, &cached); uerr != nil {
@@ -255,7 +279,7 @@ func (s *Server) dispatchIdempotent(ctx context.Context, scope idempotency.Key, 
 //
 // spec: §11.5 (Idempotency)
 func (s *Server) AdmitJSONRPCReplay(w http.ResponseWriter, r *http.Request) bool {
-	if s.idem.Admit == nil || r.Body == nil {
+	if s.idem.Admission == nil || r.Body == nil {
 		return true
 	}
 	body, err := io.ReadAll(r.Body)
@@ -273,7 +297,7 @@ func (s *Server) AdmitJSONRPCReplay(w http.ResponseWriter, r *http.Request) bool
 	if json.Unmarshal(call.Params, &params) != nil {
 		return true
 	}
-	te := s.idem.Admit(r.Context(), params.Name)
+	te := s.idem.admit(r.Context(), params.Name)
 	if te == nil {
 		return true
 	}

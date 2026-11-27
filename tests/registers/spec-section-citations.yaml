@@ -42,7 +42,7 @@ packages:
     - package: cmd/lenny-egress-capture
       count: 1
     - package: cmd/lenny-gateway
-      count: 1539
+      count: 1538
     - package: cmd/lenny-migrate
       count: 4
     - package: cmd/lenny-ocsf-mapping-gen
@@ -546,7 +546,7 @@ packages:
     - package: pkg/gateway/platformtools/leasecontrol/leaseelicit
       count: 13
     - package: pkg/gateway/platformtools/mcp
-      count: 136
+      count: 138
     - package: pkg/gateway/platformtools/mcptools
       count: 679
     - package: pkg/gateway/platformtools/mcptools/internal/genmcpschemas

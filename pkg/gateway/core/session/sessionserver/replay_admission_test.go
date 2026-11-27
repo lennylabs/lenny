@@ -13,6 +13,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
 	"github.com/lennylabs/lenny/pkg/auth/callercheck"
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
+	"github.com/lennylabs/lenny/pkg/gateway/seam"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/userstore"
 )
@@ -129,23 +130,29 @@ func TestTheToolReplayAdmissionFollowsTheTool(t *testing.T) {
 	liveCtx := replayRequest(liveJTI).Context()
 	rec := &callerAudit{}
 	srv := replayServer(rec, callerCheckTokens(), usersWith(t, func(u *userstore.User) { u.Disabled = true }))
-	if ref := srv.AdmitToolReplay(ctx, "lenny/create_session"); ref == nil || ref.Code != "FORBIDDEN" {
-		t.Errorf("create_session with an impersonation bearer = %+v, want FORBIDDEN", ref)
+	var caller *seam.CallerRefusal
+	if err := srv.AdmitToolReplay(ctx, "lenny/create_session"); !errors.As(err, &caller) {
+		t.Errorf("create_session with an impersonation bearer = %v, want a caller refusal", err)
 	}
-	if ref := srv.AdmitToolReplay(ctx, "lenny/delegate_task"); ref == nil || ref.Code != "FORBIDDEN" {
-		t.Errorf("delegate_task with an impersonation bearer = %+v, want FORBIDDEN", ref)
+	if err := srv.AdmitToolReplay(ctx, "lenny/delegate_task"); !errors.As(err, &caller) {
+		t.Errorf("delegate_task with an impersonation bearer = %v, want a caller refusal", err)
 	}
-	if ref := srv.AdmitToolReplay(liveCtx, "lenny/create_session"); ref == nil || ref.Code != "USER_INVALIDATED" {
+	if ref, ok := seam.IsRefusal(srv.AdmitToolReplay(liveCtx, "lenny/create_session")); !ok || ref.Code != "USER_INVALIDATED" {
 		t.Errorf("create_session of a disabled user = %+v, want USER_INVALIDATED", ref)
 	}
-	if ref := srv.AdmitToolReplay(liveCtx, "lenny/delegate_task"); ref != nil {
-		t.Errorf("delegate_task of a disabled user = %+v, want admitted: the tool runs no user check", ref)
+	if err := srv.AdmitToolReplay(liveCtx, "lenny/delegate_task"); err != nil {
+		t.Errorf("delegate_task of a disabled user = %v, want admitted: the tool runs no user check", err)
 	}
-	if ref := srv.AdmitToolReplay(ctx, "lenny/cancel_session"); ref != nil {
-		t.Errorf("another tool = %+v, want admitted", ref)
+	if err := srv.AdmitToolReplay(ctx, "lenny/cancel_session"); err != nil {
+		t.Errorf("another tool = %v, want admitted", err)
 	}
 	if len(rec.events) != 2 {
 		t.Errorf("rejection rows = %v, want 2", rec.events)
+	}
+	failing := callerCheckTokens()
+	failing.err = errors.New("pg down")
+	if err := replayServer(rec, failing, usersWith(t, nil)).AdmitToolReplay(ctx, "lenny/create_session"); err == nil || errors.As(err, &caller) {
+		t.Errorf("failed issued-token read = %v, want a transient error", err)
 	}
 }
 

@@ -113,17 +113,3 @@ func idempotencyReplayAdmission(sessions *sessionserver.Server, mcpSrv *mcp.Serv
 	}
 	return hooks
 }
-
-// mcpReplayAdmission adapts the session core's tool replay admission to
-// the MCP idempotency hook.
-//
-// spec: §11.5 (Idempotency)
-func mcpReplayAdmission(sessions *sessionserver.Server) func(context.Context, string) *mcp.ToolError {
-	return func(ctx context.Context, tool string) *mcp.ToolError {
-		ref := sessions.AdmitToolReplay(ctx, tool)
-		if ref == nil {
-			return nil
-		}
-		return mcp.NewToolError(ref.Code, ref.Message, ref.Details)
-	}
-}

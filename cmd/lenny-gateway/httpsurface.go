@@ -720,8 +720,8 @@ func (w *gatewayWiring) buildHTTPSurface(
 			"lenny/create_session": true,
 			"lenny/delegate_task":  true,
 		},
-		Admit: mcpReplayAdmission(sessionSrv),
-		Now:   clockinject.Now,
+		Admission: sessionSrv,
+		Now:       clockinject.Now,
 	})
 	handler = idempotencymw.Wrap(handler, idemStore, idempotencymw.Options{
 		PrincipalFromRequest: idempotencyPrincipal,

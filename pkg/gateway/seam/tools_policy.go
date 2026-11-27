@@ -285,3 +285,15 @@ var (
 	// could not mint.
 	ErrTokenServiceUnavailable = errors.New("seam: token service unavailable")
 )
+
+// ReplayAdmission is served by the session core to the platform tools
+// seam's idempotency hook.
+type ReplayAdmission interface {
+	// AdmitToolReplay is GWSEAM-AdmitToolReplay. It runs the replay
+	// admission checks of tool for the caller in the context before a
+	// stored result of the tool is returned. It returns nil when the
+	// replay may proceed; a *CallerRefusal once the creating-caller
+	// refusal's audit row is durable; a *Refusal with the code
+	// USER_INVALIDATED or ERASURE_IN_PROGRESS; or a transient error.
+	AdmitToolReplay(ctx context.Context, tool string) error
+}
