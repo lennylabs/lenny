@@ -98,7 +98,7 @@ Both rejection reasons are logged (INFO level, with `user_id` and `jti`) and emi
 
 ### Client claim of an identity-provider token
 
-`auth.oidc.clientIdClaim` names the claim of an identity-provider token that identifies the client application the token was issued to. The gateway uses it only for the rotation chain of the token's [idempotency records](#data-classification): the records of two client applications of one user are kept apart when the chain names each application.
+`auth.oidc.clientIdClaim` names the claim of an identity-provider token that identifies the client application the token was issued to. The gateway uses it only for the token's rotation chain, the value that, with the tenant, the user, the route, and the key, scopes the [idempotency records](#data-classification) the gateway stores for a request; the records of two client applications of one user are kept apart when the chain names each application.
 
 | Setting | Value |
 |---|---|
