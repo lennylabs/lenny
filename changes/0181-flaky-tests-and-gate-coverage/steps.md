@@ -32,7 +32,7 @@ FT-3, as open decision O1 settles, in `tests/testinfra/containers`. The next run
 EM-1, as open decision O2 settles. Under (a), the check moves to the static tier with its host skip, `gateDocsFiles` drops it, and `TESTING.md` names it. Under (b) or (c), the rule text of the v1 merge policy changes. The diff touches `cmd/lenny-test/` or `tests/static/`, so it is reviewed with the `review` skill before it merges.
 
 ### 0181.S4 Coverage of the component and contract tiers
-- status: Planned
+- status: Building
 - ruled-ready: 2026-11-27, the owner approved the build order whose last item is GATE-I14; the issue asks for the measurement before adoption, which open decision O3 then settles
 - lanes: [code, documentation]
 - depends-on: []
