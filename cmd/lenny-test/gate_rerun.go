@@ -412,7 +412,7 @@ func (g gateRunner) rerunFailed(job rerunJob, o rerunOptions) *verdict {
 		Base: og.Base, MergeBase: og.MergeBase, IntegrationMergeBase: og.IntegrationMergeBase,
 		Dirty: dirty, Environment: o.environment, All: og.All, RdepsDepth: og.RdepsDepth,
 		Layout: og.Layout, GoTestP: og.GoTestP, RestrictedTo: og.RestrictedTo,
-		Cover: og.Cover, CoverProfile: og.CoverProfile, CoverProfileSHA256: og.CoverProfileSHA256,
+		Cover: og.Cover, CoverProfile: og.CoverProfile, CoverProfileSHA256: og.CoverProfileSHA256, CoverTiers: og.CoverTiers,
 		Selection: og.Selection, PackageFailuresRecorded: true,
 		RerunOf: &gateRerun{RunID: job.orig.RunID, Count: o.count, CoverProfileSHA256: og.CoverProfileSHA256},
 	}

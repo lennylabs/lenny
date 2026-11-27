@@ -178,6 +178,14 @@ type tierPlan struct {
 	// `run --changed` and `--tier unit` leave it false and keep writing
 	// tests/results/cover.out, which `lenny-test coverage --diff` reads.
 	noCoverage bool
+	// coverProfile is the gate's coverage profile, and coverPkgs the
+	// import paths of the changed packages. A gate run with --cover sets
+	// both on its component and contract plans (planTierCoverage), whose
+	// `go test` invocations then cover those packages and write their
+	// profiles next to coverProfile (tierCoverFlags), and the gate merges
+	// them into it. Every other plan leaves both empty.
+	coverProfile string
+	coverPkgs    []string
 	// exclude lists package directories, relative to the module root,
 	// whose packages an unscoped unit run leaves out; the run lists the
 	// module's packages and runs the rest, packages below those
@@ -1488,7 +1496,7 @@ func runComponentTier(p tierPlan) (string, string, *tierResult) {
 	if scoped {
 		return runScopedTier("component", flags, p)
 	}
-	result, runErr := runGoTestJSONFn(append(flags, targets...)...)
+	result, runErr := runGoTestJSONFn(append(append(flags, tierCoverFlags(p, 0)...), targets...)...)
 	return tierOutcome("component", result, runErr)
 }
 
@@ -1897,7 +1905,7 @@ func runContractTier(p tierPlan) (string, string, *tierResult) {
 	if err != nil {
 		return "fail", err.Error(), nil
 	}
-	result, runErr := runGoTestJSONFn(append(flags, targets...)...)
+	result, runErr := runGoTestJSONFn(append(append(flags, tierCoverFlags(p, 0)...), targets...)...)
 	return tierOutcome("contract", result, runErr)
 }
 

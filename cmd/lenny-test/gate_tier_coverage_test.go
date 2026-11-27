@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: MIT
+
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/lennylabs/lenny/cmd/lenny-test/verdictstatus"
+)
+
+// The coverage of the component and contract tiers in a gate run with
+// --cover is contributor tooling (change 0181, CV-1 to CV-3), so these
+// cases carry no specification annotation.
+
+// argIndex returns the index of the first argument with prefix, or -1.
+func argIndex(args []string, prefix string) int {
+	for i, a := range args {
+		if strings.HasPrefix(a, prefix) {
+			return i
+		}
+	}
+	return -1
+}
+
+// TestTierCoverFlagsCoverTheChangedPackagesInEachInvocation checks that a
+// component or contract plan with a gate profile and changed packages
+// gives each `go test` invocation atomic mode, the packages as -coverpkg,
+// and a profile of its own, ahead of the package arguments, and that a
+// plan without them gets no coverage flag.
+func TestTierCoverFlagsCoverTheChangedPackagesInEachInvocation(t *testing.T) {
+	dir := t.TempDir()
+	profile := filepath.Join(dir, "cover.out")
+	pkgs := []string{"github.com/lennylabs/lenny/pkg/a", "github.com/lennylabs/lenny/pkg/b"}
+	plan := tierPlan{
+		name:         tierComponent,
+		pkgs:         []string{"./tests/component/a"},
+		funcs:        map[string][]string{"./tests/component/b": {"TestB"}},
+		coverProfile: profile,
+		coverPkgs:    pkgs,
+	}
+	calls := recordGoTest(t)
+	runScopedTier("component", []string{"-count=1", "-tags=component"}, plan)
+	if len(*calls) != 2 {
+		t.Fatalf("invocations = %v; want two", *calls)
+	}
+	for n, args := range *calls {
+		want := []string{
+			"-covermode=atomic",
+			"-coverpkg=" + strings.Join(pkgs, ","),
+			"-coverprofile=" + filepath.Join(dir, "cover-component-"+string(rune('0'+n))+".out"),
+		}
+		for _, w := range want {
+			if !slices.Contains(args, w) {
+				t.Errorf("invocation %d = %v; want %s", n, args, w)
+			}
+		}
+		if cov, first := argIndex(args, "-coverpkg="), argIndex(args, "./tests/"); first >= 0 && cov > first {
+			t.Errorf("invocation %d = %v; want the coverage flags before the packages", n, args)
+		}
+	}
+
+	*calls = nil
+	runContractTier(tierPlan{name: tierContract, coverProfile: profile, coverPkgs: pkgs})
+	if args := (*calls)[0]; !slices.Contains(args, "-coverprofile="+filepath.Join(dir, "cover-contract-0.out")) || argIndex(args, "-coverpkg=") > argIndex(args, "./tests/contract/...") {
+		t.Errorf("the unscoped contract invocation = %v; want its profile and -coverpkg before the packages", args)
+	}
+
+	for _, p := range []tierPlan{
+		{name: tierContract, pkgs: []string{"./tests/contract/a"}},
+		{name: tierContract, pkgs: []string{"./tests/contract/a"}, coverProfile: profile},
+		{name: tierContract, pkgs: []string{"./tests/contract/a"}, coverPkgs: pkgs},
+	} {
+		*calls = nil
+		runContractTier(p)
+		if args := (*calls)[0]; argIndex(args, "-cover") >= 0 {
+			t.Errorf("plan %+v ran %v; want no coverage flag", p, args)
+		}
+	}
+}
+
+// tierCoverRunner returns a lane runner whose changed packages are pkgs,
+// whose unit tier writes unitProfile to profile, and whose component and
+// contract tiers write the given tier profiles through the plan's flags,
+// recording each plan in l.
+func tierCoverRunner(t *testing.T, l *laneLog, profile, unitProfile string, pkgs []string, listErr error, tierProfiles map[string]string) gateRunner {
+	t.Helper()
+	g := laneRunner(l, nil, nil)
+	g.coverPkgs = func(string) ([]string, error) { return pkgs, listErr }
+	wrap := func(name string, write func(p tierPlan)) {
+		inner := g.exec[name]
+		g.exec[name] = func(p tierPlan) (string, string, *tierResult) {
+			write(p)
+			return inner(p)
+		}
+	}
+	wrap(tierUnit, func(tierPlan) {
+		if unitProfile == "" {
+			return
+		}
+		if err := os.WriteFile(profile, []byte(unitProfile), 0o644); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, tier := range coverTiers {
+		tier := tier
+		wrap(tier, func(p tierPlan) {
+			body, ok := tierProfiles[tier]
+			if !ok || p.coverProfile == "" {
+				return
+			}
+			if err := os.WriteFile(tierCoverProfile(p.coverProfile, tier, 0), []byte(body), 0o644); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	return g
+}
+
+// runWithCover runs g with --cover into profile.
+func runWithCover(g gateRunner, root, profile string) *verdict {
+	return g.run(gateOptions{root: root, base: "main", rdepsDepth: fullRdepsDepth, cover: true, coverProfile: profile, environment: "lenny-gate:test"})
+}
+
+// TestGateCoverMergesTheComponentAndContractProfiles checks that a run
+// with --cover gives the component and contract plans the changed
+// packages, removes a tier profile an earlier run left, merges the tier
+// profiles into the unit profile before hashing it, removes them, and
+// records the tiers in the verdict and the summary.
+func TestGateCoverMergesTheComponentAndContractProfiles(t *testing.T) {
+	root := t.TempDir()
+	profile := filepath.Join(root, "tests", "results", "cover.out")
+	if err := os.MkdirAll(filepath.Dir(profile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := tierCoverProfile(profile, tierContract, 7)
+	if err := os.WriteFile(stale, []byte("mode: atomic\nm/pkg/a/d.go:1.1,2.2 1 9\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkgs := []string{"m/pkg/a"}
+	l := &laneLog{}
+	g := tierCoverRunner(t, l, profile, "mode: atomic\nm/pkg/a/a.go:1.1,2.2 1 1\nm/pkg/a/b.go:1.1,2.2 1 0\n", pkgs, nil, map[string]string{
+		tierComponent: "mode: atomic\nm/pkg/a/b.go:1.1,2.2 1 2\n",
+		tierContract:  "mode: atomic\nm/pkg/a/c.go:1.1,2.2 1 3\n",
+	})
+	v := runWithCover(g, root, profile)
+
+	for _, tier := range coverTiers {
+		p := l.plans[tier]
+		if p.coverProfile != profile || !reflect.DeepEqual(p.coverPkgs, pkgs) {
+			t.Errorf("the %s plan has profile %q and packages %v; want %q and %v", tier, p.coverProfile, p.coverPkgs, profile, pkgs)
+		}
+	}
+	body, err := os.ReadFile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "mode: atomic\nm/pkg/a/a.go:1.1,2.2 1 1\nm/pkg/a/b.go:1.1,2.2 1 2\nm/pkg/a/c.go:1.1,2.2 1 3\n"
+	if string(body) != want {
+		t.Errorf("merged profile =\n%s\nwant\n%s", body, want)
+	}
+	if v.Gate.CoverProfileSHA256 != bytesSHA256(body) {
+		t.Errorf("the verdict's hash %s is not the merged profile's", v.Gate.CoverProfileSHA256)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(profile), "cover-*.out")); len(left) != 0 {
+		t.Errorf("tier profiles left after the merge: %v", left)
+	}
+	if !reflect.DeepEqual(v.Gate.CoverTiers, []string{tierUnit, tierComponent, tierContract}) {
+		t.Errorf("gate.cover_tiers = %v", v.Gate.CoverTiers)
+	}
+	if v.Verdict != verdictstatus.VerdictPass {
+		t.Errorf("verdict %s: %+v", v.Verdict, v.Tiers)
+	}
+	var b strings.Builder
+	printGateSummary(&b, v, "x")
+	if !strings.Contains(b.String(), "the coverage of the unit, component, contract tests") {
+		t.Errorf("summary lacks the coverage tiers:\n%s", b.String())
+	}
+}
+
+// TestGateCoverWithoutAUnitProfileMergesIntoAnEmptyOne checks that a run
+// whose unit tier wrote no profile merges the tier profiles into an empty
+// one of mode atomic and records only those tiers.
+func TestGateCoverWithoutAUnitProfileMergesIntoAnEmptyOne(t *testing.T) {
+	root := t.TempDir()
+	profile := filepath.Join(root, "cover.out")
+	g := tierCoverRunner(t, &laneLog{}, profile, "", []string{"m/pkg/a"}, nil, map[string]string{
+		tierComponent: "mode: atomic\nm/pkg/a/b.go:1.1,2.2 1 2\n",
+	})
+	v := runWithCover(g, root, profile)
+	if body, _ := os.ReadFile(profile); string(body) != "mode: atomic\nm/pkg/a/b.go:1.1,2.2 1 2\n" {
+		t.Errorf("profile = %q", body)
+	}
+	if !reflect.DeepEqual(v.Gate.CoverTiers, []string{tierComponent}) {
+		t.Errorf("gate.cover_tiers = %v; want the component tier alone", v.Gate.CoverTiers)
+	}
+}
+
+// TestGateCoverFailsATierWhoseProfileCannotBeMerged checks that a tier
+// profile of another mode fails its tier, keeps the tier's counts, leaves
+// the tier out of gate.cover_tiers, and keeps the other tier's coverage.
+func TestGateCoverFailsATierWhoseProfileCannotBeMerged(t *testing.T) {
+	root := t.TempDir()
+	profile := filepath.Join(root, "cover.out")
+	g := tierCoverRunner(t, &laneLog{}, profile, "mode: atomic\nm/pkg/a/a.go:1.1,2.2 1 1\n", []string{"m/pkg/a"}, nil, map[string]string{
+		tierComponent: "mode: set\nm/pkg/a/b.go:1.1,2.2 1 1\n",
+		tierContract:  "mode: atomic\nm/pkg/a/c.go:1.1,2.2 1 3\n",
+	})
+	v := runWithCover(g, root, profile)
+	comp := v.Tiers[tierComponent]
+	if v.Verdict != verdictstatus.VerdictFail || comp.Status != verdictstatus.Fail || !strings.Contains(comp.Detail, "merge the component coverage profile") {
+		t.Errorf("verdict %s, component %+v; want the component tier failed on the merge", v.Verdict, comp)
+	}
+	if comp.Total != 1 || comp.Passed != 1 {
+		t.Errorf("component counts %d/%d; want the run's 1/1 kept", comp.Passed, comp.Total)
+	}
+	if !reflect.DeepEqual(v.Gate.CoverTiers, []string{tierUnit, tierContract}) {
+		t.Errorf("gate.cover_tiers = %v; want unit and contract", v.Gate.CoverTiers)
+	}
+	if body, _ := os.ReadFile(profile); !strings.Contains(string(body), "c.go") || strings.Contains(string(body), "b.go") {
+		t.Errorf("profile = %q; want the contract coverage and not the component's", body)
+	}
+}
+
+// TestGateCoverFailsTheTiersWhenTheChangedPackagesCannotBeListed checks
+// that a run that cannot list the changed packages does not run the
+// component and contract tiers and fails them with the reason.
+func TestGateCoverFailsTheTiersWhenTheChangedPackagesCannotBeListed(t *testing.T) {
+	root := t.TempDir()
+	profile := filepath.Join(root, "cover.out")
+	l := &laneLog{}
+	g := tierCoverRunner(t, l, profile, "", nil, errors.New("go list failed"), nil)
+	v := runWithCover(g, root, profile)
+	for _, tier := range coverTiers {
+		if l.index("start "+tier) >= 0 {
+			t.Errorf("the %s tier ran: %v", tier, l.events)
+		}
+		if st := v.Tiers[tier]; st.Status != verdictstatus.Fail || !strings.Contains(st.Detail, "go list failed") {
+			t.Errorf("tier %s = %+v; want a failure naming the listing", tier, st)
+		}
+	}
+	if v.Verdict != verdictstatus.VerdictFail {
+		t.Errorf("verdict %s", v.Verdict)
+	}
+}
+
+// TestGateCoverWithNoChangedPackageRunsTheTiersWithoutCoverage checks that
+// a branch that changes no measured package runs the component and
+// contract tiers without coverage flags, and that a run without --cover
+// never lists the changed packages.
+func TestGateCoverWithNoChangedPackageRunsTheTiersWithoutCoverage(t *testing.T) {
+	root := t.TempDir()
+	profile := filepath.Join(root, "cover.out")
+	l := &laneLog{}
+	g := tierCoverRunner(t, l, profile, "", nil, nil, nil)
+	runWithCover(g, root, profile)
+	for _, tier := range coverTiers {
+		if p := l.plans[tier]; p.coverProfile != "" || len(p.coverPkgs) > 0 || len(tierCoverFlags(p, 0)) > 0 {
+			t.Errorf("the %s plan %+v carries coverage with no changed package", tier, p)
+		}
+	}
+	g.coverPkgs = func(string) ([]string, error) {
+		t.Error("a run without --cover listed the changed packages")
+		return nil, nil
+	}
+	g.run(gateOptions{root: root, base: "main", rdepsDepth: fullRdepsDepth, coverProfile: profile, environment: "lenny-gate:test"})
+}
+
+// TestChangedCoverPathsKeepTheFilesCoverageDiffMeasures checks the
+// directories whose packages a run covers: those of changed non-test Go
+// files outside a tier's test directory, testdata, and vendor, once each.
+func TestChangedCoverPathsKeepTheFilesCoverageDiffMeasures(t *testing.T) {
+	got := changedCoverPaths([]string{
+		"pkg/a/a.go",
+		"pkg/a/b.go",
+		"pkg/a/a_test.go",
+		"pkg/b/b_test.go",
+		"cmd/lenny-test/main.go",
+		"tests/component/x/x.go",
+		"tests/testinfra/containers/postgres.go",
+		"pkg/c/testdata/fixture.go",
+		"vendor/example.com/v/v.go",
+		"main.go",
+		"README.md",
+	})
+	want := []string{".", "cmd/lenny-test", "pkg/a", "tests/testinfra/containers"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("changedCoverPaths = %v; want %v", got, want)
+	}
+}
+
+// TestChangedCoverPackagesListsTheModulePackagesTheBranchChanges checks
+// the listing against a module in a git repository: a changed production
+// file selects its package, a test-only change and a deleted package
+// select nothing, and a directory with no buildable file is left out.
+func TestChangedCoverPackagesListsTheModulePackagesTheBranchChanges(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("blocked: go is not on PATH")
+	}
+	r := newLintRepo(t, "main")
+	r.commit("go.mod", "module example.com/m\n\ngo 1.22\n", "module")
+	r.commit("pkg/keep/keep.go", "package keep\n", "keep")
+	r.commit("pkg/gone/gone.go", "package gone\n", "gone")
+	r.commit("pkg/tested/tested.go", "package tested\n", "tested")
+	base := r.git("rev-parse", "HEAD")
+	r.commit("pkg/keep/keep.go", "package keep\n\nfunc F() {}\n", "change keep")
+	r.commit("pkg/tested/tested_test.go", "package tested\n", "test only")
+	r.commit("pkg/ignored/ignored.go", "//go:build never\n\npackage ignored\n", "never built")
+	r.git("rm", "-q", "pkg/gone/gone.go")
+	r.git("commit", "-q", "-m", "remove gone")
+
+	got, err := changedCoverPackages(r.root, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"example.com/m/pkg/keep"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("changedCoverPackages = %v; want %v", got, want)
+	}
+	if got, err := changedCoverPackages(r.root, "HEAD"); err != nil || len(got) != 0 {
+		t.Errorf("no change: %v, %v; want none", got, err)
+	}
+	if _, err := changedCoverPackages(r.root, "no-such-ref"); err == nil {
+		t.Error("an unknown base listed packages")
+	}
+}
+
+// TestCoverageDiffNoteNamesTheCoverageTiers checks that the note of
+// coverage --diff names the tiers whose coverage the gate run's profile
+// holds, as its verdict records them.
+func TestCoverageDiffNoteNamesTheCoverageTiers(t *testing.T) {
+	r := newLintRepo(t, "main")
+	head := r.git("rev-parse", "HEAD")
+	profile := filepath.Join(r.root, coverProfileFile)
+	written := []byte("mode: atomic\nexample.com/m/a.go:1.1,2.2 1 1\n")
+	hash := profileHash(written)
+	writeCoverHistory(t, r.root, []historyLine{{RunID: "c1", Verdict: "PASS", TriggerMode: "gate", GitRevision: head, Cover: true, CoverProfileSHA256: hash}}, map[string]string{"c1": "-"})
+	body, err := json.Marshal(map[string]any{"verdict": "PASS", "gate": map[string]any{
+		"cover": true, "cover_profile_sha256": hash,
+		"restricted_to": []string{tierStatic, tierUnit, tierComponent, tierContract},
+		"cover_tiers":   []string{tierUnit, tierComponent, tierContract},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.root, gateResultsDir, "gate-c1.json"), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	note, err := checkProfileAgainstGate(r.root, profile, written, true)
+	if err != nil || !strings.Contains(note, "it holds the coverage of the unit, component, contract tests") {
+		t.Errorf("note %q, %v; want the coverage tiers named", note, err)
+	}
+}
