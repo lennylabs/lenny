@@ -21,8 +21,8 @@ const idempotencyActingPartyVersion = 207
 // did not insert act_sub and act_session_id into the primary key after
 // session_id and before idempotency_key, or did not give the actor
 // columns the empty-string default the store writes for a bearer with no
-// act claim; or the down migration did not restore the key of migration
-// 0206. The Postgres idempotency store names these columns in string
+// act claim; or the down migration did not discard the rows and restore
+// the key of migration 0206. The Postgres idempotency store names these columns in string
 // literals, so a schema drift surfaces only as a failed claim at runtime.
 func TestTheActingPartyMigrationEmptiesTheTableAndKeysItByTheActor(t *testing.T) {
 	t.Parallel()
@@ -84,6 +84,12 @@ func TestTheActingPartyMigrationEmptiesTheTableAndKeysItByTheActor(t *testing.T)
 	// The rollback discards the rows, because two rows that differ only in
 	// the actor would collide under the narrower key.
 	pg.MigrateTo(t, dir, prior)
+	if err := pg.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM idempotency_keys`).Scan(&rows); err != nil {
+		t.Fatalf("count rows after rollback: %v", err)
+	}
+	if rows != 0 {
+		t.Errorf("idempotency_keys holds %d rows after rolling back migration 0207, want 0", rows)
+	}
 	if got, want := primaryKeyColumns(t, ctx, pg, "idempotency_keys"), []string{"tenant_id", "subject", "session_id", "idempotency_key"}; !slices.Equal(got, want) {
 		t.Errorf("primary key after rollback = %v, want %v", got, want)
 	}

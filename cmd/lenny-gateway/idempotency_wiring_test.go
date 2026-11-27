@@ -20,9 +20,8 @@ import (
 // TestIdempotencyPrincipalReadsTheAuthenticatedPrincipal checks that the
 // gateway's record-scope resolver returns the tenant, subject, bound
 // session, and acting party of the principal on the request context, and
-// ignores the dev
-// identity headers, so a request without a principal resolves to an empty
-// scope that the middleware and the MCP hook refuse.
+// ignores the dev identity headers, so a request without a principal
+// resolves to an empty scope that the middleware and the MCP hook refuse.
 //
 // spec: §11.5 (Idempotency)
 func TestIdempotencyPrincipalReadsTheAuthenticatedPrincipal(t *testing.T) {

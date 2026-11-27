@@ -56,9 +56,9 @@ type Key struct {
 	// ActSubject and ActSessionID identify the party acting for the
 	// subject. They copy the act claim's sub and session_id from the
 	// principal's bearer (authmw.Principal.Act), such as the delegating
-	// caller an a2a_delegation child token names. Both are empty for a bearer with
-	// no act claim, and ActSessionID is empty for an act claim with no
-	// session_id. The Postgres store holds the empty string in its
+	// caller an a2a_delegation child token names. Both are empty for a
+	// bearer with no act claim, and ActSessionID is empty for an act claim
+	// with no session_id. The Postgres store holds the empty string in its
 	// act_sub and act_session_id columns for those cases, because both
 	// columns are part of the primary key and cannot be NULL.
 	ActSubject   string

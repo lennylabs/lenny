@@ -57,10 +57,10 @@ func (c IdempotencyConfig) now() time.Time {
 
 // scope resolves the record scope of a keyed tool call from the request's
 // principal: its tenant, its subject, its bound session, and the acting
-// party of its bearer's act claim. A call with no tenant reached the MCP server outside the auth
-// chain and is refused; a call with no subject is refused with
-// UNAUTHORIZED, reason principal_subject_required, as the REST middleware
-// refuses it. Neither refusal claims the key.
+// party of its bearer's act claim. A call with no tenant reached the MCP
+// server outside the auth chain and is refused; a call with no subject is
+// refused with UNAUTHORIZED, reason principal_subject_required, as the
+// REST middleware refuses it. Neither refusal claims the key.
 //
 // spec: §11.5 (Idempotency)
 func (c IdempotencyConfig) scope(r *http.Request) (idempotency.Key, *ToolError) {

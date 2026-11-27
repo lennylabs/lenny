@@ -768,9 +768,9 @@ func writeError(w http.ResponseWriter, status int, code, message string, details
 }
 
 // resolveKey files the request's key under the scope of its authenticated
-// principal, the acting party of its bearer's act claim included. It writes the refusal and returns false when the scope is
-// incomplete: a request with no tenant reached the middleware outside the
-// auth chain, which is a wiring defect (500, reason tenant_required), and a
+// principal, the acting party of its bearer's act claim included. It writes
+// the refusal and returns false when the scope is incomplete: a request
+// with no tenant reached the middleware outside the auth chain, which is a wiring defect (500, reason tenant_required), and a
 // request with no subject has no owner to file the record under
 // (401 UNAUTHORIZED, reason principal_subject_required, the envelope the
 // session surfaces write for a create with no subject). Neither refusal
