@@ -1,6 +1,6 @@
 # Idempotency keys scoped by principal
 
-Status: `In progress`, revision 9, 2026-11-26.
+Status: `In progress`, revision 10, 2026-11-27.
 
 ## Problem
 
@@ -90,15 +90,15 @@ Every Lenny mint writes the `rch` claim:
 - An impersonation bearer starts a new chain.
 - A playground bearer carries the chain of its mode (IP-7).
 
-`jwt.Claims` carries `rch` as `RotationChain`. `normalizeUserBearer` clears `rch` and `act`, because a token an IdP signed can carry any payload. The key set and the OIDC verifier report their source, `lenny` and `idp`; `MultiVerifier`, `ClaimChecker`, and `TenantClaimVerifier` report the source of the member or the inner verifier that accepted the token; and the gateway tags the embedded OIDC member of §17.4 as `idp`. `authmw.Principal` gains `Source` and `Chain`:
+`jwt.Claims` carries `rch` as `RotationChain`. The gateway's `--oidc-client-id-claim` flag (`LENNY_OIDC_CLIENT_ID_CLAIM`, Helm `auth.oidc.clientIdClaim`, default unset) names the client claim of decision 11; `jwt.ClientClaimVerifier` wraps each IdP-key member of the bearer verifier and records the configured name on the verified claims, and `ChainOf` reads it, so the auth middleware and the playground's `apiKey` mint compute one chain. `normalizeUserBearer` clears `rch` and `act`, because a token an IdP signed can carry any payload. The key set and the OIDC verifier report their source, `lenny` and `idp`; `MultiVerifier`, `ClaimChecker`, and `TenantClaimVerifier` report the source of the member or the inner verifier that accepted the token; and the gateway tags the embedded OIDC member of §17.4 as `idp`. `authmw.Principal` gains `Source` and `Chain`:
 
 | Source | Chain |
 | :-- | :-- |
 | `lenny` | The token's `rch` claim, or its `jti` when the claim is absent. A token with neither has no chain. |
-| `idp` | The token's `iss` with its `azp`; else its `iss` with its `client_id` (RFC 9068); else its `iss` with its `aud` values, sorted. |
+| `idp` | The token's `iss` with the claim that `auth.oidc.clientIdClaim` names, when the setting is set and the token carries that claim (decision 11); else its `iss` with its `azp`; else its `iss` with its `client_id` (RFC 9068); else its `iss` with its `aud` values, sorted. |
 | `agent` | The calling session's id, which does not change for the life of the session, so a pod-path call keeps replay across a retry. |
-| `service` | Open decision O9. Until the owner answers, the principal has no chain and a keyed request is refused. |
-| `dev` | Open decision O9, as for `service`. |
+| `service` | `svc:` followed by the service-account username that the resolver authenticated, `system:serviceaccount:<namespace>:<name>` (decision 10). Every token of one account shares the chain, so a retry across the kubelet's token refresh replays. |
+| `dev` | The fixed value `dev` (decision 10). Every development request of one subject shares the chain; the path authenticates nothing, so a chain there would separate nothing. |
 
 Nothing infers the source from the principal's `JTI`, `CallerType`, or `SessionID`. `seam.Caller` (GWSEAM-RequestCaller) carries the source and the chain, which `pipeline.Callers` copies from the principal, and drops the acting-party fields of the earlier build.
 
@@ -138,7 +138,8 @@ The middleware does not store a `403` response whose code is `FORBIDDEN`, `USER_
 
 ## Limits, and alternatives rejected
 
-- Two IdP tokens of one subject that name the same client, or name none and carry the same audiences, share a scope. §11.5 states the limit.
+- Two IdP tokens of one subject that name the same client, or name none and carry the same audiences, share a scope. §11.5 states the limit. An operator whose identity provider names the client in another claim sets `auth.oidc.clientIdClaim` (decision 11).
+- Every token of one platform service account shares a scope, and every development-header request of one subject shares a scope (decision 10).
 - A Lenny-token holder that refreshes by anything other than a self-rotation loses replay, and its retry runs the operation again (IP-8).
 - Option (b) of decision 1, keeping per-tenant scoping, was not taken. Decisions 3, 5, and 6 gave way to decision 8.
 - The simpler alternative of decision 8, deduplicating by subject, route, path parameters, and key, and releasing a stored credential only to the chain that stored it, was not taken.
@@ -147,7 +148,9 @@ The middleware does not store a `403` response whose code is `FORBIDDEN`, `USER_
 
 - `spec/11_policy-and-controls.md`: §11.5, **Mechanism.**, the replay admission, and the responses that are not stored.
 - `spec/13_security-model.md`: §13.3, **Rotation chain.** and the `rch` row of the claim table.
-- `spec/10_gateway-internals.md`: §10.2, the `user_bearer` normalization.
+- `spec/10_gateway-internals.md`: §10.2, the `user_bearer` normalization, and **Client claim of an identity-provider token.** for `auth.oidc.clientIdClaim` (decision 11).
+- `spec/17_deployment-topology.md`: §17.4, the chain of the development header path, and §17.8.1, the `auth.oidc.clientIdClaim` row (decisions 10 and 11).
+- `spec/25_agent-operability.md`: §25.4 "Calling the Gateway", the chain of a service account's call (decision 10).
 - `spec/27_web-playground.md`: §27.3.1, the playground chain.
 - `spec/12_storage-architecture.md`: §12.8, the erasure-scope row and `DeleteByUser` step 17.
 - `spec/16_observability.md`: §16.7, the `session_mint_replay` value of `exchange_type` (step 0178.S4).
@@ -161,14 +164,15 @@ The middleware does not store a `403` response whose code is `FORBIDDEN`, `USER_
 - `pkg/gateway/platformtools/mcp`: the MCP scope and admit hook.
 - `pkg/gateway/seam` and `pkg/gateway/api/pipeline`: the caller's source and chain.
 - `pkg/auth/callercheck` and `pkg/gateway/core/session/sessionserver`: the replay checks.
-- `cmd/lenny-gateway`: the verifier tags, the resolvers, and the admit hooks.
+- `cmd/lenny-gateway`: the verifier tags, the resolvers, the admit hooks, and the `--oidc-client-id-claim` flag.
+- `charts/lenny`: the `auth.oidc.clientIdClaim` value, its schema, and the flag the gateway Deployment renders from it.
 
 ## Documentation
 
 - `docs/api/rest.md` (client developer): the idempotency section states the scope by credential chain, route, and path parameters, the refusals `principal_subject_required` and `principal_chain_required`, the checks a replay runs, and the responses that are not stored.
 - `docs/api/mcp.md` (client developer): the same for `idempotencyKey`.
 - `docs/client-guide/authentication.md` (client developer): the retry cost of a refresh, and the rotation example passes the full `audience`.
-- `docs/operator-guide/security.md` (operator): the `idempotency_keys` key, migration 0207 and its upgrade window, and the erasure of a user's records.
+- `docs/operator-guide/security.md` (operator): the `idempotency_keys` key, migration 0207 and its upgrade window, the erasure of a user's records, the chains of the service-account and development header paths, and `auth.oidc.clientIdClaim` with its default, its effect, and the behavior when a token lacks the claim.
 - No reader-facing behavior changes: GWSEAM.
 
 ## Tests
@@ -176,7 +180,9 @@ The middleware does not store a `403` response whose code is `FORBIDDEN`, `USER_
 - Unit, `pkg/idempotency`: validation refuses an empty chain; the digest separates every scope dimension and is stable under path-parameter order. Cites §11.5 (Idempotency).
 - Unit, `pkg/tokenservice`: a self-rotation copies the subject's chain, or its `jti` when the subject has none; a narrowing, a child, and an exchange by another caller start a new chain; the rotation decision precedes the signature. Cites §13.3 (Credential Flow).
 - Unit, `pkg/gateway/api/admintoken`, `pkg/credential/impersonation`, and `pkg/gateway/playground`: the bootstrap rotation copies the chain, an impersonation bearer starts one, and the playground chain per mode. Cites §13.3 and §27.3.1.
-- Unit, `pkg/auth/jwt` and `pkg/auth/authmw`: normalization clears `rch` and `act`; each verifier and `MultiVerifier` report the source; the principal's chain per source, including an IdP token with `azp`, with `client_id`, and with audiences only. Cites §10.2 and §11.5.
+- Unit, `pkg/auth/jwt` and `pkg/auth/authmw`: normalization clears `rch` and `act`; each verifier and `MultiVerifier` report the source; the principal's chain per source, including an IdP token with `azp`, with `client_id`, and with audiences only, a configured client claim read first, and a configured claim the token lacks falling back to `azp`; a service-account principal's chain is `svc:` and its username, and a development-header principal's chain is `dev`. Cites §10.2 and §11.5.
+- Unit, `cmd/lenny-gateway` and the chart: the flag reaches the IdP members of the bearer verifier, and the chart renders `--oidc-client-id-claim` only when the value is set. Cites §10.2.
+- Integration, `tests/integration`: two development-header requests with one key replay as one chain, and the development-header integration tests that send `Idempotency-Key` pass. Cites §11.5.
 - Unit, `pkg/idempotency/idempotencymw`, `pkg/gateway/platformtools/mcp`, and `cmd/lenny-gateway`: a delegate, siblings, a self-relabelled child, an impersonating admin, a playground bearer, and a token narrowed by another caller each run the operation apart from the user; a self-rotation and an IdP refresh replay; a re-narrowing runs again; one key on two routes or two sessions runs twice; a keyed request with no chain is refused with `401` before any claim; the route resolver reaches the inner mux. Cites §11.5.
 - Component, `tests/component/stores` and `tests/component/migrations`: the Postgres store keys rows by tenant, subject, and scope digest, and migration 0207 empties the table, drops `session_id`, keys the table by the digest, and rolls back to the key of 0206. Cites §11.5.
 - Contract, `tests/contract/rest_idempotency`: through the auth middleware's bearer path, the cases above that a credential's claims decide. Cites §11.5.

@@ -1,9 +1,10 @@
 ---
 id: APICONV-I12
-status: open
+status: planned
 kind: spec-defect
 severity: low
 requirements: []
+change: 0178.S3
 ---
 
 # IdP tokens that name the client in neither azp nor client_id share a rotation chain across client applications
@@ -24,4 +25,4 @@ Another client application of the user that knows the key and the body receives 
 
 ## Suggested resolution
 
-Open decision O10 of change 0178: an operator setting naming the client claim, read ahead of `azp` and `client_id`, or a stated limit in §11.5 and the documentation.
+Decision 11 of change 0178 (owner's answer to IP-10, 2026-11-27, option (a)): the operator setting `auth.oidc.clientIdClaim`, default unset, names the claim the gateway reads ahead of `azp` and `client_id`. Step 0178.S3 builds it.
