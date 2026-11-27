@@ -686,11 +686,14 @@ var prodMigrationSchema = []struct {
 	// finalize ready write sets and every replica reads on verification.
 	{migration: "0205", table: "sessions", columns: []string{"upload_token_consumed_at"}},
 	// 0206 scopes the §11.5 idempotency records by principal: the subject
-	// and the bound session join the primary key.
-	{migration: "0206", table: "idempotency_keys", columns: []string{"subject", "session_id"}},
-	// 0207 adds the acting party of the bearer's act claim to the §11.5
-	// idempotency record scope and its primary key.
-	{migration: "0207", table: "idempotency_keys", columns: []string{"act_sub", "act_session_id"}},
+	// and the bound session join the primary key. Migration 0207 drops the
+	// bound session, so the entry names the subject alone.
+	{migration: "0206", table: "idempotency_keys", columns: []string{"subject"}},
+	// 0207 keys the §11.5 idempotency records by the tenant, the subject,
+	// and the scope digest, and drops session_id. The drop and the key are
+	// asserted directly in
+	// TestTheScopeDigestMigrationEmptiesTheTableAndKeysItByTheDigest.
+	{migration: "0207", table: "idempotency_keys", columns: []string{"scope_digest"}},
 }
 
 // renamedTables maps a table an earlier migration created or altered to

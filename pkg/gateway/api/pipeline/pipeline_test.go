@@ -17,6 +17,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/api/pipeline"
 	"github.com/lennylabs/lenny/pkg/gateway/api/routetable"
 	"github.com/lennylabs/lenny/pkg/gateway/seam"
+	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 )
 
 // fakeChecks answers the session checks and the permission gate from
@@ -310,5 +311,31 @@ func TestIdentityResolvesTheTenantAsTheTenantCheckDoes(t *testing.T) {
 	}
 	if got := (pipeline.Identity{}).RequestTenant(dev); got != "" {
 		t.Errorf("dev header outside dev mode = %q, want empty", got)
+	}
+}
+
+// TestTheIdempotencyRouteOfASessionPathIsTheRegisteredPattern checks that
+// the route the idempotency middleware's resolver reads over the client
+// listener's mux reaches past the session-path prefix the pipeline is
+// mounted under, to the pattern the route registered with its wildcards and
+// the values they match.
+//
+// spec: §11.5 (Idempotency)
+func TestTheIdempotencyRouteOfASessionPathIsTheRegisteredPattern(t *testing.T) {
+	table, p := build(
+		t, &fakeChecks{}, true,
+		route(seam.ListenerClient, http.MethodPost, "/v1/sessions/{id}/finalize", seam.AccessSessionManage),
+		route(seam.ListenerClient, http.MethodPost, "/v1/sessions", seam.AccessHandler),
+	)
+	if err := p.Mount(); err != nil {
+		t.Fatalf("Mount: %v", err)
+	}
+	resolve := idempotencymw.RouteOf(table.Handler(seam.ListenerClient))
+	got, params := resolve(httptest.NewRequest(http.MethodPost, "/v1/sessions/s1/finalize", nil))
+	if got != "POST /v1/sessions/{id}/finalize" || params["id"] != "s1" || len(params) != 1 {
+		t.Errorf("route %q params %v, want the finalize pattern with id s1", got, params)
+	}
+	if got, params := resolve(httptest.NewRequest(http.MethodPost, "/v1/sessions", nil)); got != "POST /v1/sessions" || params != nil {
+		t.Errorf("route %q params %v, want POST /v1/sessions and none", got, params)
 	}
 }

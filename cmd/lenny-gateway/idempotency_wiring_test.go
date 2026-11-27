@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lennylabs/lenny/pkg/auth"
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
 	"github.com/lennylabs/lenny/pkg/auth/jwt"
 	"github.com/lennylabs/lenny/pkg/credential/credentialpoolstore"
@@ -18,17 +19,18 @@ import (
 )
 
 // TestIdempotencyPrincipalReadsTheAuthenticatedPrincipal checks that the
-// gateway's record-scope resolver returns the tenant, subject, bound
-// session, and acting party of the principal on the request context, and
-// ignores the dev identity headers, so a request without a principal
-// resolves to an empty scope that the middleware and the MCP hook refuse.
+// gateway's record-scope resolver returns the tenant, subject, source, and
+// rotation chain of the principal on the request context, whatever bound
+// session or act claim the principal carries, and ignores the dev identity
+// headers, so a request without a principal resolves to an empty scope that
+// the middleware and the MCP hook refuse.
 //
 // spec: §11.5 (Idempotency)
 func TestIdempotencyPrincipalReadsTheAuthenticatedPrincipal(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", nil)
 	req.Header.Set("X-Lenny-Tenant-ID", "globex")
 	req.Header.Set("X-Lenny-User-ID", "mallory")
-	if got := idempotencyPrincipal(req); got != (idempotency.Key{}) {
+	if got := idempotencyPrincipal(req); got.TenantID != "" || got.Subject != "" || got.Chain != "" {
 		t.Fatalf("no principal: scope = %+v, want empty", got)
 	}
 
@@ -36,26 +38,29 @@ func TestIdempotencyPrincipalReadsTheAuthenticatedPrincipal(t *testing.T) {
 		p    authmw.Principal
 		want idempotency.Key
 	}{
-		{authmw.Principal{TenantID: "acme", Subject: "alice"}, idempotency.Key{TenantID: "acme", Subject: "alice"}},
+		{authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceLenny, Chain: "c1"}, idempotency.Key{TenantID: "acme", Subject: "alice", Source: "lenny", Chain: "c1"}},
 		{
-			authmw.Principal{TenantID: "acme", Subject: "alice", SessionID: "s1"},
-			idempotency.Key{TenantID: "acme", Subject: "alice", SessionID: "s1"},
-		},
-		{authmw.Principal{TenantID: "acme", SessionID: "s1"}, idempotency.Key{TenantID: "acme", SessionID: "s1"}},
-		{
-			authmw.Principal{TenantID: "acme", Subject: "alice", SessionID: "s2", Act: &jwt.ActorClaim{Subject: "agent-7", TenantID: "acme", SessionID: "s1", DelegationDepth: 1}},
-			idempotency.Key{TenantID: "acme", Subject: "alice", SessionID: "s2", ActSubject: "agent-7", ActSessionID: "s1"},
+			authmw.Principal{TenantID: "acme", Subject: "alice", SessionID: "s1", Source: auth.SourceAgent, Chain: "s1"},
+			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "agent", Chain: "s1"},
 		},
 		{
-			authmw.Principal{TenantID: "acme", Subject: "alice", Act: &jwt.ActorClaim{Subject: "agent-7", TenantID: "acme"}},
-			idempotency.Key{TenantID: "acme", Subject: "alice", ActSubject: "agent-7"},
+			authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceLenny, Chain: "child-1", Act: &jwt.ActorClaim{Subject: "agent-7", TenantID: "acme"}},
+			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "lenny", Chain: "child-1"},
 		},
+		{authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceDev}, idempotency.Key{TenantID: "acme", Subject: "alice", Source: "dev"}},
 	} {
 		r := req.WithContext(authmw.WithPrincipal(req.Context(), tc.p))
-		if got := idempotencyPrincipal(r); got != tc.want {
+		got := idempotencyPrincipal(r)
+		if got.TenantID != tc.want.TenantID || got.Subject != tc.want.Subject || got.Source != tc.want.Source || got.Chain != tc.want.Chain {
 			t.Errorf("principal %+v: scope = %+v, want %+v", tc.p, got, tc.want)
 		}
 	}
+}
+
+// recordKey is a record key of subject in tenant under chain, for the
+// erasure tests.
+func recordKey(tenant, subject, chain, value string) idempotency.Key {
+	return idempotency.Key{TenantID: tenant, Subject: subject, Source: "lenny", Chain: chain, Method: http.MethodPost, Route: "POST /v1/sessions", Value: value}
 }
 
 // seedIdempotencyRecords files one record under each key in store.
@@ -79,10 +84,10 @@ func seedIdempotencyRecords(t *testing.T, store idempotencymw.Store, keys ...ide
 func TestUserErasureDeletesTheUsersIdempotencyRecordsFromTheServedStore(t *testing.T) {
 	w := inMemoryEraserWiring()
 	store := w.idempotencyStore()
-	alice := idempotency.Key{TenantID: "acme", Subject: "alice", Value: "k1"}
-	aliceS1 := idempotency.Key{TenantID: "acme", Subject: "alice", SessionID: "s1", Value: "child-1"}
-	bob := idempotency.Key{TenantID: "acme", Subject: "bob", Value: "k1"}
-	globexAlice := idempotency.Key{TenantID: "globex", Subject: "alice", Value: "k1"}
+	alice := recordKey("acme", "alice", "c1", "k1")
+	aliceS1 := recordKey("acme", "alice", "child-1", "child-1")
+	bob := recordKey("acme", "bob", "c2", "k1")
+	globexAlice := recordKey("globex", "alice", "c3", "k1")
 	seedIdempotencyRecords(t, store, alice, aliceS1, bob, globexAlice)
 
 	cfg := erasure.Config{
@@ -122,10 +127,10 @@ func TestTenantDeletionDeletesTheTenantsIdempotencyRecords(t *testing.T) {
 	w := inMemoryEraserWiring()
 	store := w.idempotencyStore()
 	acme := []idempotency.Key{
-		{TenantID: "acme", Subject: "alice", Value: "k1"},
-		{TenantID: "acme", Subject: "bob", SessionID: "s1", Value: "k1"},
+		recordKey("acme", "alice", "c1", "k1"),
+		recordKey("acme", "bob", "child-1", "k1"),
 	}
-	globex := idempotency.Key{TenantID: "globex", Subject: "carol", Value: "k1"}
+	globex := recordKey("globex", "carol", "c4", "k1")
 	seedIdempotencyRecords(t, store, append(acme, globex)...)
 
 	var entry namedTenantEraser

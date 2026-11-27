@@ -724,7 +724,11 @@ func (w *gatewayWiring) buildHTTPSurface(
 	})
 	handler = idempotencymw.Wrap(handler, idemStore, idempotencymw.Options{
 		PrincipalFromRequest: idempotencyPrincipal,
-		Metrics:              gwMetrics,
+		// spec: §11.5 — the route of the record scope is the pattern of
+		// the mux that serves the request, through the request pipeline's
+		// own mux for a session route.
+		Route:   idempotencymw.RouteOf(mux),
+		Metrics: gwMetrics,
 		// spec: §11.5 — the middleware buffers the request body
 		// to hash and replay it. The default 8 MiB cap covers the
 		// critical-operation payloads and is operator-tunable via the

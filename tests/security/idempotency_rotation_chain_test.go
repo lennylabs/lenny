@@ -63,33 +63,35 @@ func sessionAndToken(t *testing.T, raw []byte) (string, string) {
 }
 
 // spec: §11.5 (Idempotency)
-// diagnosis: a bearer of alice whose act claim names a delegating party
-// (an a2a_delegation child token) sent alice's Idempotency-Key and request
-// body and received the create response stored for alice's own bearer,
-// with her session id or an upload token for her session, or alice
-// received the delegate's. The record scope must include the act claim's
-// sub and session_id, which the resolver reads from authmw.Principal.Act.
-func TestADelegateReplayingTheUsersKeyAndBodyReceivesNoneOfTheUsersSession(t *testing.T) {
+// diagnosis: a credential of alice that another party holds, on a rotation
+// chain other than her own bearer's (a delegation child, an impersonation
+// bearer, a playground bearer, or a token bob narrowed for her), sent
+// alice's Idempotency-Key and request body and received the create
+// response stored for alice's own bearer, with her session id or an upload
+// token for her session, or alice received one of theirs. The record scope
+// must include the chain the auth middleware derives from the verifier
+// member that accepted the token and the token's rch claim.
+func TestACredentialOnAnotherChainReplayingTheUsersKeyReceivesNoneOfTheUsersSession(t *testing.T) {
 	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("security-secret")})
 	srv := sessionserver.New(memstore.New(), sessionserver.Options{
 		UploadTokenIssuer:   uploadtoken.NewIssuer(ring, nil),
 		UploadTokenVerifier: uploadtoken.NewVerifier(ring, uploadtoken.NewMemoryTracker(), nil),
 	})
-	signer := jwt.NewHMACSigner("security", []byte("acting-party-security-secret"))
+	signer := jwt.NewHMACSigner("security", []byte("rotation-chain-security-secret"))
 	idem := idempotencymw.Wrap(apifront.Handler(srv),
 		idempotencymw.WithCredentials(idempotencymw.NewMemoryStore(), uploadtoken.NewRedactor(ring)),
 		idempotencymw.Options{PrincipalFromRequest: ownerprincipal.Scope})
-	ts := httptest.NewServer(authmw.Wrap(idem, authmw.Options{Verifier: signer}))
+	ts := httptest.NewServer(authmw.Wrap(idem, authmw.Options{Verifier: jwt.Tagged(signer, auth.SourceLenny)}))
 	t.Cleanup(ts.Close)
 
-	sign := func(act *jwt.ActorClaim) string {
+	sign := func(jti, chain string, edit func(*jwt.Claims)) string {
 		c := jwt.Claims{
 			Subject: ownerprincipal.Alice, TenantID: "default", CallerType: "human",
-			Roles: []auth.Role{"user"}, Typ: auth.TokenUserBearer,
+			Roles: []auth.Role{"user"}, Typ: auth.TokenUserBearer, JWTID: jti, RotationChain: chain,
 			Expiry: time.Now().Add(time.Hour).Unix(),
 		}
-		if act != nil {
-			c.Typ, c.DelegationDepth, c.Act = auth.TokenA2ADelegation, 1, act
+		if edit != nil {
+			edit(&c)
 		}
 		tok, err := signer.Sign(c)
 		if err != nil {
@@ -97,27 +99,37 @@ func TestADelegateReplayingTheUsersKeyAndBodyReceivesNoneOfTheUsersSession(t *te
 		}
 		return tok
 	}
-	own := sign(nil)
-	delegate := sign(&jwt.ActorClaim{Subject: ownerprincipal.Alice, TenantID: "default", SessionID: "sess_parent"})
+	own := sign("j-own", "chain-alice", nil)
+	others := map[string]string{
+		"delegation child": sign("j-child", "j-child", func(c *jwt.Claims) {
+			c.Typ, c.DelegationDepth = auth.TokenA2ADelegation, 1
+			c.Act = &jwt.ActorClaim{Subject: ownerprincipal.Alice, TenantID: "default", SessionID: "sess_parent"}
+		}),
+		"impersonation bearer":         sign("imp-1", "imp-1", nil),
+		"playground bearer":            sign("pg-1", "pg:0123", func(c *jwt.Claims) { c.Typ = auth.TokenSessionCapability }),
+		"token bob narrowed for alice": sign("j-narrow", "j-narrow", nil),
+	}
 	body := map[string]any{"runtimeRef": "claude-code"}
 
-	for _, order := range []struct {
-		name          string
-		first, second string
-	}{
-		{"delegate after the user", own, delegate},
-		{"user after the delegate", delegate, own},
-	} {
-		t.Run(order.name, func(t *testing.T) {
-			key := "shared-key-" + strings.ReplaceAll(order.name, " ", "-")
-			firstID, firstToken := sessionAndToken(t, createWithBearer(t, ts, order.first, key, body))
-			raw := createWithBearer(t, ts, order.second, key, body)
-			if strings.Contains(string(raw), firstID) || strings.Contains(string(raw), firstToken) {
-				t.Fatalf("the second bearer's response carries the first bearer's session id or upload token: %s", raw)
-			}
-			if id, _ := sessionAndToken(t, raw); id == firstID {
-				t.Fatalf("the second bearer received session %s, want a session of its own", id)
-			}
-		})
+	for name, other := range others {
+		for _, order := range []struct {
+			name          string
+			first, second string
+		}{
+			{name + " after the user", own, other},
+			{"user after the " + name, other, own},
+		} {
+			t.Run(order.name, func(t *testing.T) {
+				key := "shared-key-" + strings.ReplaceAll(order.name, " ", "-")
+				firstID, firstToken := sessionAndToken(t, createWithBearer(t, ts, order.first, key, body))
+				raw := createWithBearer(t, ts, order.second, key, body)
+				if strings.Contains(string(raw), firstID) || strings.Contains(string(raw), firstToken) {
+					t.Fatalf("the second bearer's response carries the first bearer's session id or upload token: %s", raw)
+				}
+				if id, _ := sessionAndToken(t, raw); id == firstID {
+					t.Fatalf("the second bearer received session %s, want a session of its own", id)
+				}
+			})
+		}
 	}
 }

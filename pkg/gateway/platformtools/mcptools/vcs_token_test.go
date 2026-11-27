@@ -257,7 +257,7 @@ func TestVCSTokenResultIsNotStoredForAnIdempotentRetry(t *testing.T) {
 	r := &stubVCSResolver{cred: vcscred.Credential{Username: "x-access-token", Token: "ghs_secret"}}
 	srv := vcsTokenServer(t, r, nil)
 	store := idempotencymw.NewMemoryStore()
-	principal := authmw.Principal{TenantID: "acme", SessionID: "sess-1", Subject: "u", CallerType: "agent"}
+	principal := authmw.Principal{TenantID: "acme", SessionID: "sess-1", Subject: "u", CallerType: "agent", Source: "agent", Chain: "sess-1"}
 	scoped := idempotencymw.Wrap(srv.Handler(), store, idempotencymw.Options{PrincipalFromRequest: ownerprincipal.Scope})
 	h := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		scoped.ServeHTTP(w, req.WithContext(authmw.WithPrincipal(req.Context(), principal)))
@@ -282,7 +282,8 @@ func TestVCSTokenResultIsNotStoredForAnIdempotentRetry(t *testing.T) {
 	if calls != 2 {
 		t.Fatalf("resolver ran %d times, want 2: a retry mints again", calls)
 	}
-	if _, found, _ := store.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: "u", SessionID: "sess-1", Value: "vcs-1"}); found {
+	key := idempotency.Key{TenantID: "acme", Subject: "u", Source: "agent", Chain: "sess-1", Method: http.MethodPost, Route: "/mcp", Value: "vcs-1"}
+	if _, found, _ := store.Get(context.Background(), key); found {
 		t.Fatal("the idempotency store holds a record of the VCS token result")
 	}
 }

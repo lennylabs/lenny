@@ -434,7 +434,7 @@ func TestWiredCancelSessionForwardRefusalsStayOutOfTheIdempotencyCache_spec_11_5
 			srv, store, _, _, _ := newMCPRoutingDeliveryWith(t, nil, func(d *mcptools.Deps) { d.HolderForward = fwd.ToolsSeam() })
 			mkSession(t, store, "sess_t", session.StateRunning, "")
 			cache := idempotencymw.NewMemoryStore()
-			h := authmw.Wrap(idempotencymw.Wrap(srv.Handler(), cache, idempotencymw.Options{PrincipalFromRequest: ownerprincipal.Scope}), devAuth)
+			h := authmw.Wrap(idempotencymw.Wrap(srv.Handler(), cache, idempotencymw.Options{PrincipalFromRequest: ownerprincipal.DevScope}), devAuth)
 			for i := 0; i < 2; i++ {
 				rec := keyedCancel(h, "cancel-key")
 				var resp map[string]any
@@ -451,7 +451,7 @@ func TestWiredCancelSessionForwardRefusalsStayOutOfTheIdempotencyCache_spec_11_5
 			if n := leases.gets.Load(); n != 2 {
 				t.Errorf("forward reached %d times, want 2: a same-key retry after a refusal runs again", n)
 			}
-			if _, ok, _ := cache.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Value: "cancel-key"}); ok {
+			if _, ok, _ := cache.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Source: "dev", Chain: ownerprincipal.Chain(ownerprincipal.Alice), Method: http.MethodPost, Route: "/mcp", Value: "cancel-key"}); ok {
 				t.Error("the refusal was stored in the idempotency cache")
 			}
 			if row, _ := store.Get(context.Background(), "acme", "sess_t"); row.State != session.StateRunning || !row.TerminatedAt.IsZero() {

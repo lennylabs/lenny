@@ -26,7 +26,7 @@ func (Callers) RequestCaller(ctx context.Context) (seam.Caller, bool) {
 	if !ok {
 		return seam.Caller{}, false
 	}
-	c := seam.Caller{
+	return seam.Caller{
 		Subject:    p.Subject,
 		TenantID:   p.TenantID,
 		SessionID:  p.SessionID,
@@ -36,9 +36,5 @@ func (Callers) RequestCaller(ctx context.Context) (seam.Caller, bool) {
 		Origin:     p.Origin,
 		Source:     string(p.Source),
 		Chain:      p.Chain,
-	}
-	if p.Act != nil {
-		c.ActSubject, c.ActSessionID = p.Act.Subject, p.Act.SessionID
-	}
-	return c, true
+	}, true
 }

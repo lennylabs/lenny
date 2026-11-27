@@ -14,9 +14,12 @@ package idempotency
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sort"
+	"strconv"
 	"time"
 	"unicode/utf8"
 )
@@ -32,13 +35,14 @@ const MaxKeyLength = 128
 // this window the GC job drops the row and the key may be reused.
 const TTL = 24 * time.Hour
 
-// Key identifies one idempotency record: the scope of the authenticated
-// principal that sent the request, and the caller's key string. The same
-// Value under a different scope is a different record, so one user's stored
-// response never replays to another user of the tenant, and a bearer bound
-// to one session never replays a response stored for another session, and
-// a bearer that names an acting party never replays a response stored for
-// the subject's own bearer or for another acting party.
+// Key identifies one idempotency record: the record scope of the request
+// that sent it. Two requests share a record only when every field is equal,
+// so one user's stored response never replays to another user, a bearer's
+// stored response replays only for a bearer of the same rotation chain, and
+// a key reused on another route or for another resource runs that operation.
+//
+// The stores key a record by TenantID, Subject, and Digest, which covers
+// every other field.
 //
 // spec: §11.5 (Idempotency)
 type Key struct {
@@ -47,22 +51,22 @@ type Key struct {
 	// Subject is the principal's subject, the owner of a session the
 	// request creates.
 	Subject string
-	// SessionID is the principal's SessionID: set for a bearer minted for
-	// one session (authmw.Principal.SessionID), and empty for an ordinary
-	// user token. The Postgres store holds the empty string in its
-	// session_id column for that case, because the column is part of the
-	// primary key and cannot be NULL.
-	SessionID string
-	// ActSubject and ActSessionID identify the party acting for the
-	// subject. They copy the act claim's sub and session_id from the
-	// principal's bearer (authmw.Principal.Act), such as the delegating
-	// caller an a2a_delegation child token names. Both are empty for a
-	// bearer with no act claim, and ActSessionID is empty for an act claim
-	// with no session_id. The Postgres store holds the empty string in its
-	// act_sub and act_session_id columns for those cases, because both
-	// columns are part of the primary key and cannot be NULL.
-	ActSubject   string
-	ActSessionID string
+	// Source is the principal source, the verifier path that authenticated
+	// the principal (`lenny`, `idp`, `agent`, `service`, or `dev`).
+	Source string
+	// Chain is the principal's rotation chain under Source.
+	Chain string
+	// Method is the request's HTTP method; an MCP tool call is POST.
+	Method string
+	// Route is the pattern of the route the request router matched, with
+	// every wildcard it registered; an MCP tool call is `mcp:<tool>`.
+	Route string
+	// PathParams holds the values the route's wildcards matched, by
+	// wildcard name. An MCP tool call has none.
+	PathParams map[string]string
+	// Audience is the effective audience of a narrowed request, and empty
+	// for a request that is not narrowed.
+	Audience string
 	// Value is the caller's key string.
 	Value string
 }
@@ -71,11 +75,13 @@ type Key struct {
 // subject. The gateway refuses such a request before it claims the key.
 var ErrSubjectRequired = errors.New("idempotency: Subject is required")
 
-// Validate reports the §11.5 format errors. Returns nil when the key
-// is admissible at the request boundary. An empty tenant or subject is
-// refused, so a record is never filed under a shared empty scope. An empty
-// SessionID is the scope of a bearer bound to no session, and empty actor
-// fields are the scope of a bearer with no act claim; both are valid.
+// ErrChainRequired is the error Validate returns for a key with no rotation
+// chain. The gateway refuses such a request before it claims the key.
+var ErrChainRequired = errors.New("idempotency: Chain is required")
+
+// Validate reports the §11.5 format errors. Returns nil when the key is
+// admissible at the request boundary. An empty tenant, subject, or chain is
+// refused, so a record is never filed under a shared empty scope.
 //
 // spec: §11.5 (Idempotency)
 func (k Key) Validate() error {
@@ -84,6 +90,9 @@ func (k Key) Validate() error {
 	}
 	if k.Subject == "" {
 		return ErrSubjectRequired
+	}
+	if k.Chain == "" {
+		return ErrChainRequired
 	}
 	if k.Value == "" {
 		return fmt.Errorf("idempotency: key value is required")
@@ -97,6 +106,48 @@ func (k Key) Validate() error {
 		return &KeyTooLongError{Length: runes, Max: MaxKeyLength}
 	}
 	return nil
+}
+
+// Digest returns the SHA-256 digest of the canonical encoding of every
+// field of the scope but the tenant and the subject: the source, the chain,
+// the method, the route, the path parameters sorted by name, the audience,
+// and the key. Each string is written with a 4-byte big-endian length
+// prefix, and the path parameters with their count, so no two scopes share
+// an encoding.
+//
+// spec: §11.5 (Idempotency)
+func (k Key) Digest() []byte {
+	h := sha256.New()
+	writeField := func(v string) {
+		var n [4]byte
+		binary.BigEndian.PutUint32(n[:], uint32(len(v)))
+		_, _ = h.Write(n[:])
+		_, _ = h.Write([]byte(v))
+	}
+	writeField(k.Source)
+	writeField(k.Chain)
+	writeField(k.Method)
+	writeField(k.Route)
+	names := make([]string, 0, len(k.PathParams))
+	for name := range k.PathParams {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	writeField(strconv.Itoa(len(names)))
+	for _, name := range names {
+		writeField(name)
+		writeField(k.PathParams[name])
+	}
+	writeField(k.Audience)
+	writeField(k.Value)
+	return h.Sum(nil)
+}
+
+// MapKey returns a comparable value naming the record k names, for an
+// in-memory index: the tenant and the subject, each with its length, and the
+// hexadecimal digest.
+func (k Key) MapKey() string {
+	return fmt.Sprintf("%d:%s|%d:%s|%x", len(k.TenantID), k.TenantID, len(k.Subject), k.Subject, k.Digest())
 }
 
 // KeyTooLongError is the typed error Validate returns when the key

@@ -39,19 +39,31 @@ func (contextCallers) RequestCaller(ctx context.Context) (seam.Caller, bool) {
 // headerPrincipal is the caller resolution most tests wire.
 var headerPrincipal = contextCallers{}
 
-// aliceScope is the record key alice in acme, bound to no session, files
-// the stored key value under.
-func aliceScope(value string) idempotency.Key {
-	return idempotency.Key{TenantID: "acme", Subject: "alice", Value: value}
+// aliceScope is the record key a call of tool from alice's default chain in
+// acme files value under.
+func aliceScope(tool, value string) idempotency.Key {
+	return idempotency.Key{
+		TenantID: "acme", Subject: "alice", Source: "lenny", Chain: "chain:alice",
+		Method: http.MethodPost, Route: "mcp:" + tool, Value: value,
+	}
 }
 
-// rpcAs POSTs an MCP JSON-RPC request in acme as subject, bound to session
-// when it is not empty.
-func rpcAs(t *testing.T, h http.Handler, subject, session, body string) *httptest.ResponseRecorder {
+// callerOf returns the lenny caller subject in acme under chain, or under
+// `chain:` and the subject when chain is empty.
+func callerOf(subject, chain string) seam.Caller {
+	if chain == "" && subject != "" {
+		chain = "chain:" + subject
+	}
+	return seam.Caller{TenantID: "acme", Subject: subject, Source: "lenny", Chain: chain}
+}
+
+// rpcAs POSTs an MCP JSON-RPC request in acme as subject, under chain when
+// it is not empty.
+func rpcAs(t *testing.T, h http.Handler, subject, chain, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader([]byte(body)))
 	req.Header.Set("Content-Type", "application/json")
-	req = withCaller(req, seam.Caller{TenantID: "acme", Subject: subject, SessionID: session})
+	req = withCaller(req, callerOf(subject, chain))
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	return rr
@@ -100,9 +112,9 @@ func TestMCPIdempotencyKeyFromTwoSubjectsDoesNotShareAResult(t *testing.T) {
 
 // TestMCPDelegateTaskFromTwoSessionsOfOneSubjectDoesNotShareAChildHandle
 // checks that lenny/delegate_task with one idempotencyKey and one set of
-// arguments, called from alice's session s1 and from her session s2,
-// creates a child for each session, and each session's retry replays its
-// own child handle.
+// arguments, called from alice's session s1 and from her session s2 over the
+// pod path, whose chain is the calling session, creates a child for each
+// session, and each session's retry replays its own child handle.
 //
 // spec: §11.5 (Idempotency)
 func TestMCPDelegateTaskFromTwoSessionsOfOneSubjectDoesNotShareAChildHandle(t *testing.T) {
@@ -135,8 +147,9 @@ func TestMCPDelegateTaskFromTwoSessionsOfOneSubjectDoesNotShareAChildHandle(t *t
 }
 
 // TestMCPIdempotencyClaimsUnderThePrincipalScope checks that the hook files
-// the record under the principal's tenant, subject, and bound session with
-// the tool-namespaced key, and under no narrower scope.
+// the record under the principal's tenant, subject, source, and chain, with
+// the method POST and the route mcp:<tool>, and under no other chain or
+// tool.
 //
 // spec: §11.5 (Idempotency)
 func TestMCPIdempotencyClaimsUnderThePrincipalScope(t *testing.T) {
@@ -152,14 +165,22 @@ func TestMCPIdempotencyClaimsUnderThePrincipalScope(t *testing.T) {
 	_ = rpcAs(t, s.Handler(), "alice", "s1", body)
 
 	ctx := context.Background()
-	want := idempotency.Key{TenantID: "acme", Subject: "alice", SessionID: "s1", Value: "mcp/lenny/delegate_task/child-1"}
+	want := idempotency.Key{
+		TenantID: "acme", Subject: "alice", Source: "lenny", Chain: "s1",
+		Method: http.MethodPost, Route: "mcp:lenny/delegate_task", Value: "child-1",
+	}
 	if _, found, err := store.Get(ctx, want); err != nil || !found {
 		t.Fatalf("record under %+v: found=%v err=%v, want found", want, found, err)
 	}
-	unbound := want
-	unbound.SessionID = ""
-	if _, found, _ := store.Get(ctx, unbound); found {
-		t.Errorf("a record exists under alice bound to no session, want none")
+	other := want
+	other.Chain = "chain:alice"
+	if _, found, _ := store.Get(ctx, other); found {
+		t.Errorf("a record exists under another chain of alice's, want none")
+	}
+	otherTool := want
+	otherTool.Route = "mcp:lenny/create_session"
+	if _, found, _ := store.Get(ctx, otherTool); found {
+		t.Errorf("a record exists under another tool, want none")
 	}
 }
 
@@ -184,5 +205,68 @@ func TestMCPIdempotencyRefusesAKeyedCallWithNoSubject(t *testing.T) {
 	}
 	if !bytes.Contains(r.Body.Bytes(), []byte(`"UNAUTHORIZED"`)) || !bytes.Contains(r.Body.Bytes(), []byte("principal_subject_required")) {
 		t.Errorf("response = %s, want UNAUTHORIZED with reason principal_subject_required", r.Body.String())
+	}
+}
+
+// TestMCPIdempotencyRefusesAKeyedCallWithNoChain checks that a keyed tool
+// call whose principal has a subject and no rotation chain, such as one on
+// the development header path, is refused with UNAUTHORIZED, reason
+// principal_chain_required, and that the tool does not run.
+//
+// spec: §11.5 (Idempotency)
+func TestMCPIdempotencyRefusesAKeyedCallWithNoChain(t *testing.T) {
+	s := mcp.NewServer()
+	calls := countingTool(s, "lenny/create_session")
+	s.SetIdempotency(mcp.IdempotencyConfig{
+		Store:   idempotencymw.NewMemoryStore(),
+		Callers: headerPrincipal,
+		Tools:   map[string]bool{"lenny/create_session": true},
+	})
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lenny/create_session","arguments":{"idempotencyKey":"k1"}}}`
+	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader([]byte(body)))
+	req.Header.Set("Content-Type", "application/json")
+	req = withCaller(req, seam.Caller{TenantID: "acme", Subject: "alice", Source: "dev"})
+	r := httptest.NewRecorder()
+	s.Handler().ServeHTTP(r, req)
+	if calls.Load() != 0 {
+		t.Errorf("tool ran %d times, want 0", calls.Load())
+	}
+	if !bytes.Contains(r.Body.Bytes(), []byte(`"UNAUTHORIZED"`)) || !bytes.Contains(r.Body.Bytes(), []byte("principal_chain_required")) {
+		t.Errorf("response = %s, want UNAUTHORIZED with reason principal_chain_required", r.Body.String())
+	}
+}
+
+// TestMCPIdempotencyKeyOnDifferentChainsOfOneSubjectDoesNotShareAResult
+// checks that lenny/create_session with alice's idempotencyKey and arguments
+// from credentials of alice on different rotation chains, such as a
+// delegation child, a sibling, an impersonation bearer, a playground
+// bearer, and a token another caller narrowed, each runs the tool, and each
+// retry replays its own result.
+//
+// spec: §11.5 (Idempotency)
+func TestMCPIdempotencyKeyOnDifferentChainsOfOneSubjectDoesNotShareAResult(t *testing.T) {
+	s := mcp.NewServer()
+	calls := countingTool(s, "lenny/create_session")
+	s.SetIdempotency(mcp.IdempotencyConfig{
+		Store:   idempotencymw.NewMemoryStore(),
+		Callers: headerPrincipal,
+		Tools:   map[string]bool{"lenny/create_session": true},
+	})
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lenny/create_session","arguments":{"runtimeRef":"echo","idempotencyKey":"k1"}}}`
+	chains := []string{"chain:alice", "child-1", "child-2", "impersonation-1", "pg:abc", "narrowed-by-bob"}
+	first := map[string]string{}
+	for _, c := range chains {
+		first[c] = rpcAs(t, s.Handler(), "alice", c, body).Body.String()
+	}
+	if calls.Load() != int32(len(chains)) {
+		t.Fatalf("tool ran %d times for %d chains", calls.Load(), len(chains))
+	}
+	for _, c := range chains {
+		if got := rpcAs(t, s.Handler(), "alice", c, body).Body.String(); got != first[c] {
+			t.Errorf("chain %q retry = %s, want %s", c, got, first[c])
+		}
+	}
+	if calls.Load() != int32(len(chains)) {
+		t.Errorf("retries ran the tool again: %d calls", calls.Load())
 	}
 }

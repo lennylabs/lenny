@@ -16,53 +16,64 @@ import (
 	"github.com/lennylabs/lenny/pkg/idempotency"
 )
 
-// Test request headers that carry the principal scope in this package's
-// unit tests. The gateway resolves the scope from the auth middleware's
-// principal; these tests stand in for it with headers so each request
-// names its own scope.
+// Test request headers that carry the principal in this package's unit
+// tests. The gateway resolves the principal from the auth middleware; these
+// tests stand in for it with headers so each request names its own.
 const (
-	testSubjectHeader    = "X-Test-Subject"
-	testSessionHeader    = "X-Test-Session"
-	testActSubjectHeader = "X-Test-Act-Subject"
-	testActSessionHeader = "X-Test-Act-Session"
+	testSubjectHeader = "X-Test-Subject"
+	testSourceHeader  = "X-Test-Source"
+	testChainHeader   = "X-Test-Chain"
 )
 
 // testOptions returns opts with a principal resolver that reads the tenant
 // from X-Lenny-Tenant-ID, the subject from X-Test-Subject (alice when the
-// header is absent), the bound session from X-Test-Session, and the acting
-// party from X-Test-Act-Subject and X-Test-Act-Session.
+// header is absent), the source from X-Test-Source (lenny when absent), and
+// the rotation chain from X-Test-Chain (`chain:` and the subject when
+// absent, so each subject has one chain by default).
 func testOptions(opts Options) Options {
 	opts.PrincipalFromRequest = func(r *http.Request) idempotency.Key {
 		subject := r.Header.Get(testSubjectHeader)
 		if subject == "" {
 			subject = "alice"
 		}
-		return idempotency.Key{
-			TenantID: r.Header.Get("X-Lenny-Tenant-ID"), Subject: subject,
-			SessionID:    r.Header.Get(testSessionHeader),
-			ActSubject:   r.Header.Get(testActSubjectHeader),
-			ActSessionID: r.Header.Get(testActSessionHeader),
+		source := r.Header.Get(testSourceHeader)
+		if source == "" {
+			source = "lenny"
 		}
+		chain := r.Header.Get(testChainHeader)
+		if chain == "" {
+			chain = "chain:" + subject
+		}
+		return idempotency.Key{TenantID: r.Header.Get("X-Lenny-Tenant-ID"), Subject: subject, Source: source, Chain: chain}
 	}
 	return opts
 }
 
-// aliceKey is the record key a request from alice in acme, bound to no
-// session, files key under.
+// aliceKey is the record key a POST /v1/sessions from alice's default chain
+// in acme files key under when the middleware has no route resolver.
 func aliceKey(key string) idempotency.Key {
-	return idempotency.Key{TenantID: "acme", Subject: "alice", Value: key}
+	return idempotency.Key{
+		TenantID: "acme", Subject: "alice", Source: "lenny", Chain: "chain:alice",
+		Method: http.MethodPost, Route: "/v1/sessions", Value: key,
+	}
 }
 
 // scopedRequest sends one keyed POST /v1/sessions with body to h as subject
-// in acme, bound to session when it is not empty, and returns the recorder.
-func scopedRequest(t *testing.T, h http.Handler, subject, session, key, body string) *httptest.ResponseRecorder {
+// in acme, under chain when it is not empty, and returns the recorder.
+func scopedRequest(t *testing.T, h http.Handler, subject, chain, key, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(body))
+	return scopedPost(t, h, "/v1/sessions", subject, chain, key, body)
+}
+
+// scopedPost is scopedRequest on path.
+func scopedPost(t *testing.T, h http.Handler, path, subject, chain, key, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	req.Header.Set(HeaderName, key)
 	req.Header.Set("X-Lenny-Tenant-ID", "acme")
 	req.Header.Set(testSubjectHeader, subject)
-	if session != "" {
-		req.Header.Set(testSessionHeader, session)
+	if chain != "" {
+		req.Header.Set(testChainHeader, chain)
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -120,36 +131,141 @@ func TestTwoSubjectsOfOneTenantEachRunTheOperationAndReplayTheirOwnResponse(t *t
 	}
 }
 
-// TestBearersOfOneSubjectBoundToDifferentSessionsDoNotShareARecord sends
-// one key and body from alice bound to s1, bound to s2, and bound to no
-// session: each runs the operation once, and each retry replays its own
-// scope's response.
+// TestCredentialsOfOneSubjectOnDifferentChainsDoNotShareARecord sends one
+// key and body from alice under the chains of her own token, a delegation
+// child, a sibling child, an impersonation bearer, a playground bearer, and
+// a token another caller narrowed for her: each runs the operation once, and
+// each retry replays its own chain's response. A chain is the only thing
+// that separates them, so removing it from the scope merges every row.
 //
 // spec: §11.5 (Idempotency)
-func TestBearersOfOneSubjectBoundToDifferentSessionsDoNotShareARecord(t *testing.T) {
+func TestCredentialsOfOneSubjectOnDifferentChainsDoNotShareARecord(t *testing.T) {
 	inner, calls := countingCreate()
 	h := Wrap(inner, NewMemoryStore(), testOptions(Options{}))
 	const body = `{"task":"child"}`
+	chains := []string{"chain:alice", "child-1", "child-2", "impersonation-1", "pg:abc", "narrowed-by-bob"}
 
 	first := map[string]string{}
-	for _, session := range []string{"s1", "s2", ""} {
-		rec := scopedRequest(t, h, "alice", session, "child-1", body)
+	for _, chain := range chains {
+		rec := scopedRequest(t, h, "alice", chain, "k1", body)
 		if rec.Code != http.StatusCreated {
-			t.Fatalf("session %q: status %d, want 201", session, rec.Code)
+			t.Fatalf("chain %q: status %d, want 201", chain, rec.Code)
 		}
-		first[session] = rec.Body.String()
+		first[chain] = rec.Body.String()
 	}
-	if got := calls.Load(); got != 3 {
-		t.Fatalf("operation ran %d times for three scopes, want 3", got)
+	if got := calls.Load(); got != int64(len(chains)) {
+		t.Fatalf("operation ran %d times for %d chains", got, len(chains))
 	}
-	for _, session := range []string{"s1", "s2", ""} {
-		rec := scopedRequest(t, h, "alice", session, "child-1", body)
-		if rec.Body.String() != first[session] {
-			t.Errorf("session %q retry = %s, want %s", session, rec.Body.String(), first[session])
+	for _, chain := range chains {
+		rec := scopedRequest(t, h, "alice", chain, "k1", body)
+		if rec.Body.String() != first[chain] {
+			t.Errorf("chain %q retry = %s, want %s", chain, rec.Body.String(), first[chain])
 		}
 	}
-	if got := calls.Load(); got != 3 {
-		t.Errorf("retries ran the operation again: %d calls, want 3", got)
+	if got := calls.Load(); got != int64(len(chains)) {
+		t.Errorf("retries ran the operation again: %d calls", got)
+	}
+}
+
+// TestAPendingRecordOfOneChainDoesNotBlockAnotherChain checks that a request
+// under a second chain, sent while the first chain's request with the same
+// key and body is still running, runs the operation rather than receiving
+// IDEMPOTENCY_KEY_IN_FLIGHT, and that a different body under the second
+// chain is not IDEMPOTENCY_KEY_REUSED.
+//
+// spec: §11.5 (Idempotency)
+func TestAPendingRecordOfOneChainDoesNotBlockAnotherChain(t *testing.T) {
+	release := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	var calls atomic.Int64
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			entered <- struct{}{}
+			<-release
+		}
+		w.WriteHeader(http.StatusCreated)
+	})
+	h := Wrap(inner, NewMemoryStore(), testOptions(Options{}))
+	done := make(chan int, 1)
+	go func() { done <- scopedRequest(t, h, "alice", "c1", "k1", `{}`).Code }()
+	<-entered
+	if rec := scopedRequest(t, h, "alice", "c2", "k1", `{}`); rec.Code != http.StatusCreated {
+		t.Errorf("second chain during the first's run: status %d, want 201", rec.Code)
+	}
+	if rec := scopedRequest(t, h, "alice", "c3", "k1", `{"other":true}`); rec.Code != http.StatusCreated {
+		t.Errorf("third chain with another body: status %d, want 201", rec.Code)
+	}
+	if rec := scopedRequest(t, h, "alice", "c1", "k1", `{}`); rec.Code != http.StatusConflict {
+		t.Errorf("first chain during its own run: status %d, want 409 in flight", rec.Code)
+	}
+	close(release)
+	if code := <-done; code != http.StatusCreated {
+		t.Errorf("first request: status %d, want 201", code)
+	}
+}
+
+// TestOneKeyOnTwoRoutesOrTwoSessionsRunsEachOperation checks that the route
+// and the path parameters are part of the scope: one key with an empty body
+// on POST /v1/sessions/A/finalize, on POST /v1/sessions/B/finalize, and on
+// POST /v1/sessions/A/start runs each operation, and a retry on each path
+// replays that path's response.
+//
+// spec: §11.5 (Idempotency)
+func TestOneKeyOnTwoRoutesOrTwoSessionsRunsEachOperation(t *testing.T) {
+	var calls atomic.Int64
+	op := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]any{"call": n, "path": r.URL.Path})
+	})
+	mux := http.NewServeMux()
+	mux.Handle("POST /v1/sessions/{id}/finalize", op)
+	mux.Handle("POST /v1/sessions/{id}/start", op)
+	h := Wrap(mux, NewMemoryStore(), testOptions(Options{Route: RouteOf(mux)}))
+	paths := []string{"/v1/sessions/A/finalize", "/v1/sessions/B/finalize", "/v1/sessions/A/start"}
+	first := map[string]string{}
+	for _, p := range paths {
+		first[p] = scopedPost(t, h, p, "alice", "", "k1", "").Body.String()
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("operation ran %d times for three paths, want 3", calls.Load())
+	}
+	for _, p := range paths {
+		if got := scopedPost(t, h, p, "alice", "", "k1", "").Body.String(); got != first[p] {
+			t.Errorf("%s retry = %s, want %s", p, got, first[p])
+		}
+	}
+	if calls.Load() != 3 {
+		t.Errorf("retries ran the operation again: %d calls", calls.Load())
+	}
+}
+
+// TestAKeyedRequestWithNoChainIsRefusedBeforeAnyClaim checks that a request
+// whose principal has a subject and no rotation chain receives
+// 401 UNAUTHORIZED with reason principal_chain_required, and that the store
+// sees no claim and the operation does not run.
+//
+// spec: §11.5 (Idempotency)
+func TestAKeyedRequestWithNoChainIsRefusedBeforeAnyClaim(t *testing.T) {
+	inner, calls := countingCreate()
+	store := &countingStore{inner: NewMemoryStore()}
+	h := Wrap(inner, store, Options{
+		PrincipalFromRequest: func(*http.Request) idempotency.Key {
+			return idempotency.Key{TenantID: "acme", Subject: "alice", Source: "dev"}
+		},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(`{}`))
+	req.Header.Set(HeaderName, "k1")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+	if code, reason := envelopeCodeAndReason(t, rec.Body); code != "UNAUTHORIZED" || reason != "principal_chain_required" {
+		t.Errorf("envelope = %s/%s, want UNAUTHORIZED/principal_chain_required", code, reason)
+	}
+	if calls.Load() != 0 || store.claims.Load() != 0 {
+		t.Errorf("operation ran %d times and the store saw %d claims, want 0 and 0", calls.Load(), store.claims.Load())
 	}
 }
 
@@ -164,7 +280,7 @@ func TestAKeyedRequestWithNoSubjectIsRefusedBeforeAnyClaim(t *testing.T) {
 	store := &countingStore{inner: NewMemoryStore()}
 	h := Wrap(inner, store, Options{
 		PrincipalFromRequest: func(*http.Request) idempotency.Key {
-			return idempotency.Key{TenantID: "acme", SessionID: "s1", ActSubject: "agent-7"}
+			return idempotency.Key{TenantID: "acme", Source: "lenny", Chain: "c1"}
 		},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(`{}`))
@@ -233,7 +349,7 @@ func TestWrapWithoutAResolverRefusesAKeyedRequestEvenWithATenantHeader(t *testin
 // TestTheCredentialWrapperPassesTheScopeThrough checks that a store wrapped
 // by WithCredentials files and finds records under the full scope: a record
 // put under alice's scope is found under it and not under bob's or under
-// alice bound to a session, and Claim and Release address the same scope.
+// another chain of alice's, and Claim and Release address the same scope.
 //
 // spec: §11.5 (Idempotency)
 func TestTheCredentialWrapperPassesTheScopeThrough(t *testing.T) {
@@ -241,8 +357,10 @@ func TestTheCredentialWrapperPassesTheScopeThrough(t *testing.T) {
 	inner := NewMemoryStore()
 	store := WithCredentials(inner, passthroughRedactor{})
 	alice := aliceKey("k1")
-	bob := idempotency.Key{TenantID: "acme", Subject: "bob", Value: "k1"}
-	aliceS1 := idempotency.Key{TenantID: "acme", Subject: "alice", SessionID: "s1", Value: "k1"}
+	bob := alice
+	bob.Subject = "bob"
+	aliceS1 := alice
+	aliceS1.Chain = "child-1"
 
 	if err := store.Put(ctx, idempotency.Record{Key: alice, BodyHash: "h", Response: idempotency.Response{StatusCode: 201, Body: []byte(`{}`)}}); err != nil {
 		t.Fatalf("Put: %v", err)
@@ -268,7 +386,7 @@ func TestTheCredentialWrapperPassesTheScopeThrough(t *testing.T) {
 		t.Error("releasing bob's record removed alice's")
 	}
 	if _, found, _ := inner.Get(ctx, aliceS1); !found {
-		t.Error("releasing bob's record removed alice's session-bound record")
+		t.Error("releasing bob's record removed the record of alice's other chain")
 	}
 }
 
@@ -279,7 +397,7 @@ func TestTheCredentialWrapperPassesTheScopeThrough(t *testing.T) {
 func TestTheMemoryStoreRefusesAKeyWithNoSubject(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryStore()
-	key := idempotency.Key{TenantID: "acme", Value: "k1"}
+	key := idempotency.Key{TenantID: "acme", Chain: "c1", Value: "k1"}
 	if _, _, err := store.Claim(ctx, key, "h", time.Now().UTC()); err == nil {
 		t.Error("Claim with no subject succeeded, want an error")
 	}
@@ -289,8 +407,8 @@ func TestTheMemoryStoreRefusesAKeyWithNoSubject(t *testing.T) {
 }
 
 // TestTheMemoryStoreDeletesOneUsersRecordsUnderEverySession checks that
-// DeleteByUser removes every record of one subject in one tenant, under
-// every bound session, and leaves the records of other subjects and other
+// DeleteByUser removes every record of one subject in one tenant, whatever
+// its chain and route, and leaves the records of other subjects and other
 // tenants; that DeleteByTenant removes one tenant's records; and that both
 // refuse an empty scope.
 //
@@ -299,10 +417,14 @@ func TestTheMemoryStoreDeletesOneUsersRecordsUnderEverySession(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryStore()
 	alice := aliceKey("k1")
-	aliceS1 := idempotency.Key{TenantID: "acme", Subject: "alice", SessionID: "s1", Value: "k1"}
-	aliceS2 := idempotency.Key{TenantID: "acme", Subject: "alice", SessionID: "s2", Value: "k2"}
-	bob := idempotency.Key{TenantID: "acme", Subject: "bob", Value: "k1"}
-	globexAlice := idempotency.Key{TenantID: "globex", Subject: "alice", Value: "k1"}
+	aliceS1 := alice
+	aliceS1.Chain = "child-1"
+	aliceS2 := alice
+	aliceS2.Route, aliceS2.PathParams, aliceS2.Value = "POST /v1/sessions/{id}/start", map[string]string{"id": "s2"}, "k2"
+	bob := alice
+	bob.Subject = "bob"
+	globexAlice := alice
+	globexAlice.TenantID = "globex"
 	for _, k := range []idempotency.Key{alice, aliceS1, aliceS2, bob, globexAlice} {
 		if err := store.Put(ctx, idempotency.Record{Key: k, BodyHash: "h", Response: idempotency.Response{StatusCode: 201}}); err != nil {
 			t.Fatalf("Put(%+v): %v", k, err)

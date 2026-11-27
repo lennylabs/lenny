@@ -36,9 +36,12 @@ import (
 // uses a Postgres-backed implementation; the in-memory store below
 // satisfies the same shape for tests and the minimal gateway.
 //
-// Every method addresses a record by its full idempotency.Key: the
-// principal's tenant, subject, and bound session, and the caller's key
-// string. A store never matches a record across scopes.
+// Every method addresses a record by its full idempotency.Key, the record
+// scope of the request: the principal's tenant, subject, source, and
+// rotation chain, the method, the route and its path parameters, the
+// effective audience, and the caller's key string. A store keys a record by
+// the tenant, the subject, and Key.Digest, and never matches a record across
+// scopes.
 type Store interface {
 	// Get returns the stored Record for key or the zero value when no
 	// record exists.
@@ -67,18 +70,18 @@ type Store interface {
 }
 
 // MemoryStore is an in-memory Store backing tests and the minimal
-// gateway. The map is keyed by the full idempotency.Key (tenant,
-// subject, bound session, and key string) and protected by an RWMutex.
+// gateway. The map is keyed by idempotency.Key.MapKey (the tenant, the
+// subject, and the scope digest) and protected by an RWMutex.
 type MemoryStore struct {
 	mu      sync.RWMutex
-	records map[idempotency.Key]idempotency.Record
+	records map[string]idempotency.Record
 	now     func() time.Time
 }
 
 // NewMemoryStore returns an empty in-memory Store.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		records: make(map[idempotency.Key]idempotency.Record),
+		records: make(map[string]idempotency.Record),
 		now:     func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -87,7 +90,7 @@ func NewMemoryStore() *MemoryStore {
 func (m *MemoryStore) Get(_ context.Context, key idempotency.Key) (idempotency.Record, bool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	rec, ok := m.records[key]
+	rec, ok := m.records[key.MapKey()]
 	if !ok {
 		return idempotency.Record{}, false, nil
 	}
@@ -110,7 +113,7 @@ func (m *MemoryStore) Put(_ context.Context, rec idempotency.Record) error {
 	if rec.StoredAt.IsZero() {
 		rec.StoredAt = m.now()
 	}
-	m.records[rec.Key] = rec
+	m.records[rec.Key.MapKey()] = rec
 	return nil
 }
 
@@ -127,10 +130,10 @@ func (m *MemoryStore) Claim(_ context.Context, key idempotency.Key, bodyHash str
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if rec, ok := m.records[key]; ok && !rec.IsExpired(now) {
+	if rec, ok := m.records[key.MapKey()]; ok && !rec.IsExpired(now) {
 		return rec, false, nil
 	}
-	m.records[key] = idempotency.Record{
+	m.records[key.MapKey()] = idempotency.Record{
 		Key:      key,
 		BodyHash: bodyHash,
 		Response: idempotency.Response{StatusCode: 0},
@@ -146,12 +149,12 @@ func (m *MemoryStore) Claim(_ context.Context, key idempotency.Key, bodyHash str
 func (m *MemoryStore) Release(_ context.Context, key idempotency.Key) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.records, key)
+	delete(m.records, key.MapKey())
 	return nil
 }
 
-// DeleteByUser deletes every record of one user in one tenant, under every
-// bound session, and returns the number deleted. User erasure runs it as
+// DeleteByUser deletes every record of one user in one tenant, whatever its
+// scope digest, and returns the number deleted. User erasure runs it as
 // its idempotency-records step.
 //
 // spec: §12.8 (Compliance Interfaces)
@@ -180,8 +183,8 @@ func (m *MemoryStore) deleteWhere(match func(idempotency.Key) bool) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := 0
-	for k := range m.records {
-		if match(k) {
+	for k, rec := range m.records {
+		if match(rec.Key) {
 			delete(m.records, k)
 			n++
 		}
@@ -215,15 +218,21 @@ type Metrics interface {
 
 // Options configures a Middleware.
 type Options struct {
-	// PrincipalFromRequest returns the scope of the request's
-	// authenticated principal as an idempotency.Key whose Value the
-	// middleware ignores: its tenant, its subject, the session its bearer
-	// is bound to (empty for a bearer bound to none), and the sub and the
-	// session_id of the bearer's act claim (empty for a bearer with no act
-	// claim). The gateway wires it to the principal the auth middleware
-	// attaches to the request context. There is no default: a nil resolver
-	// resolves no tenant, and the middleware refuses every keyed request.
+	// PrincipalFromRequest returns the request's authenticated principal
+	// as an idempotency.Key: its tenant, its subject, its source, and its
+	// rotation chain. The middleware fills the method, the route, the path
+	// parameters, and the key itself. The gateway wires it to the principal
+	// the auth middleware attaches to the request context. There is no
+	// default: a nil resolver resolves no tenant, and the middleware refuses
+	// every keyed request.
 	PrincipalFromRequest func(*http.Request) idempotency.Key
+
+	// Route returns the pattern of the route the request router matches
+	// for the request, with every wildcard it registered, and the values
+	// the wildcards match. The gateway wires RouteOf over its client mux.
+	// Nil scopes each request by its literal path, which never merges two
+	// paths into one route.
+	Route func(*http.Request) (string, map[string]string)
 
 	// MaxBodyBytes caps the body the middleware buffers in memory
 	// before hashing. Required because the middleware must read the
@@ -767,15 +776,18 @@ func writeError(w http.ResponseWriter, status int, code, message string, details
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": body})
 }
 
-// resolveKey files the request's key under the scope of its authenticated
-// principal, the acting party of its bearer's act claim included. It writes
-// the refusal and returns false when the scope is incomplete: a request
-// with no tenant reached the middleware outside the auth chain, which is a wiring defect (500, reason tenant_required), and a
-// request with no subject has no owner to file the record under
-// (401 UNAUTHORIZED, reason principal_subject_required, the envelope the
-// session surfaces write for a create with no subject). Neither refusal
-// claims the key, so no record is ever filed under an empty tenant or an
-// empty subject.
+// resolveKey files the request's key under its record scope: the
+// principal's tenant, subject, source, and rotation chain, the request's
+// method, its route and path parameters, and the key. It writes the refusal
+// and returns false when the principal is incomplete: a request with no
+// tenant reached the middleware outside the auth chain, which is a wiring
+// defect (500, reason tenant_required); a request with no subject has no
+// owner to file the record under (401 UNAUTHORIZED, reason
+// principal_subject_required, the envelope the session surfaces write for a
+// create with no subject); and a request whose principal has no rotation
+// chain is refused with 401 UNAUTHORIZED, reason principal_chain_required.
+// No refusal claims the key, so no record is ever filed under an empty
+// tenant, subject, or chain.
 //
 // spec: §11.5 (Idempotency)
 func (m *middleware) resolveKey(w http.ResponseWriter, r *http.Request, key string) (idempotency.Key, bool) {
@@ -794,6 +806,18 @@ func (m *middleware) resolveKey(w http.ResponseWriter, r *http.Request, key stri
 			"request requires an authenticated principal with a subject",
 			map[string]any{"reason": "principal_subject_required"})
 		return idempotency.Key{}, false
+	}
+	if scope.Chain == "" {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED",
+			"an idempotency key requires a credential with a rotation chain",
+			map[string]any{"reason": "principal_chain_required"})
+		return idempotency.Key{}, false
+	}
+	scope.Method = r.Method
+	if m.opts.Route != nil {
+		scope.Route, scope.PathParams = m.opts.Route(r)
+	} else {
+		scope.Route = r.URL.Path
 	}
 	scope.Value = key
 	return scope, true

@@ -60,16 +60,16 @@ func (w *gatewayWiring) idempotencyTenantEraser() namedTenantEraser {
 	return namedTenantEraser{idempotencyRecordName, w.idempotencyStore().DeleteByTenant}
 }
 
-// idempotencyPrincipal returns the record scope of a request that carries
-// an idempotency key: the tenant, the subject, the bound session, and the
-// acting party of the bearer's act claim of the caller the API front
-// resolves from the principal the auth middleware
-// attached (GWSEAM-RequestCaller). The REST idempotency middleware reads
-// the scope through it, and the MCP idempotency hook through the same
+// idempotencyPrincipal returns the principal part of the record scope of a
+// request that carries an idempotency key: the tenant, the subject, the
+// principal source, and the rotation chain of the caller the API front
+// resolves from the principal the auth middleware attached
+// (GWSEAM-RequestCaller). The REST idempotency middleware reads the scope
+// through it, and the MCP idempotency hook through the same
 // pipeline.Callers, so a key sent over either path is filed under one
-// scope. The subject is the principal's Subject, which is the owner the
-// session surfaces give a session the request creates. A request with no
-// principal resolves to an empty scope, which both paths refuse.
+// principal. The middleware adds the method, the route, and the path
+// parameters. A request with no principal resolves to an empty scope, which
+// both paths refuse.
 //
 // spec: §11.5 (Idempotency)
 func idempotencyPrincipal(r *http.Request) idempotency.Key {
@@ -77,8 +77,5 @@ func idempotencyPrincipal(r *http.Request) idempotency.Key {
 	if !ok {
 		return idempotency.Key{}
 	}
-	return idempotency.Key{
-		TenantID: c.TenantID, Subject: c.Subject, SessionID: c.SessionID,
-		ActSubject: c.ActSubject, ActSessionID: c.ActSessionID,
-	}
+	return idempotency.Key{TenantID: c.TenantID, Subject: c.Subject, Source: c.Source, Chain: c.Chain}
 }

@@ -30,7 +30,7 @@ func FuzzKeyValidate(f *testing.F) {
 	f.Add("acme", "alice", "日本語")
 
 	f.Fuzz(func(t *testing.T, tenant, subject, value string) {
-		key := Key{TenantID: tenant, Subject: subject, Value: value}
+		key := Key{TenantID: tenant, Subject: subject, Chain: "c1", Value: value}
 		err := key.Validate()
 		switch {
 		case tenant == "":

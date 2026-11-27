@@ -38,13 +38,6 @@ type Caller struct {
 	// WebSocket transport's revocation watch keys on both.
 	JTI    string
 	Origin string
-	// ActSubject and ActSessionID copy the act claim's sub and session_id
-	// from the bearer the caller presented. The claim names the party
-	// acting for the subject, such as the delegating caller of an
-	// a2a_delegation child token. Both are empty for a bearer with no act
-	// claim. The idempotency record scope reads them.
-	ActSubject   string
-	ActSessionID string
 	// Source is the principal source of the caller, the verifier path that
 	// authenticated it (`lenny`, `idp`, `agent`, `service`, or `dev`), and
 	// Chain is its rotation chain under that source, empty when the source

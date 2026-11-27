@@ -33,8 +33,7 @@ type IdempotencyConfig struct {
 	Store idempotencymw.Store
 	// Callers resolves the request's authenticated caller through
 	// GWSEAM-RequestCaller. The record scope is the caller's tenant, its
-	// subject, and the session its bearer is bound to (empty for a bearer
-	// bound to none). The gateway wires the same caller resolution the
+	// subject, its source, and its rotation chain, with the tool's route. The gateway wires the same caller resolution the
 	// REST idempotency middleware's resolver reads, so the REST and MCP
 	// paths file records under one scope. A nil Callers resolves no
 	// caller, and every keyed call is refused.
@@ -56,14 +55,16 @@ func (c IdempotencyConfig) now() time.Time {
 }
 
 // scope resolves the record scope of a keyed tool call from the request's
-// principal: its tenant, its subject, its bound session, and the acting
-// party of its bearer's act claim. A call with no tenant reached the MCP
-// server outside the auth chain and is refused; a call with no subject is
-// refused with UNAUTHORIZED, reason principal_subject_required, as the
-// REST middleware refuses it. Neither refusal claims the key.
+// principal: its tenant, its subject, its source, and its rotation chain,
+// with the method POST and the route mcp:<tool>, so a key sent to two tools
+// files two records. A call with no tenant reached the MCP server outside
+// the auth chain and is refused; a call with no subject is refused with
+// UNAUTHORIZED, reason principal_subject_required, and one with no chain
+// with UNAUTHORIZED, reason principal_chain_required, as the REST middleware
+// refuses them. No refusal claims the key.
 //
 // spec: §11.5 (Idempotency)
-func (c IdempotencyConfig) scope(r *http.Request) (idempotency.Key, *ToolError) {
+func (c IdempotencyConfig) scope(r *http.Request, tool string) (idempotency.Key, *ToolError) {
 	var caller seam.Caller
 	if c.Callers != nil {
 		caller, _ = c.Callers.RequestCaller(r.Context())
@@ -77,9 +78,14 @@ func (c IdempotencyConfig) scope(r *http.Request) (idempotency.Key, *ToolError) 
 			"request requires an authenticated principal with a subject",
 			map[string]any{"reason": "principal_subject_required"})
 	}
+	if caller.Chain == "" {
+		return idempotency.Key{}, NewToolError("UNAUTHORIZED",
+			"an idempotency key requires a credential with a rotation chain",
+			map[string]any{"reason": "principal_chain_required"})
+	}
 	return idempotency.Key{
-		TenantID: caller.TenantID, Subject: caller.Subject, SessionID: caller.SessionID,
-		ActSubject: caller.ActSubject, ActSessionID: caller.ActSessionID,
+		TenantID: caller.TenantID, Subject: caller.Subject, Source: caller.Source, Chain: caller.Chain,
+		Method: http.MethodPost, Route: mcpRoute(tool),
 	}, nil
 }
 
@@ -108,11 +114,13 @@ func extractIdempotencyKey(arguments json.RawMessage) string {
 	return strings.TrimSpace(probe.Key)
 }
 
-// mcpKey namespaces caller keys per tool so REST and MCP do not share
-// rows whose response payload shapes differ. spec: §11.5;
-// F-11.5.1.
-func mcpKey(tool, caller string) string {
-	return "mcp/" + tool + "/" + caller
+// mcpRoute is the route of a tool call in the record scope. The REST and
+// MCP paths never share a record, because no REST route pattern has this
+// form, and two tools never share one, because the route names the tool.
+//
+// spec: §11.5 (Idempotency)
+func mcpRoute(tool string) string {
+	return "mcp:" + tool
 }
 
 // dispatchIdempotent runs the tool's normal handler under the §11.5
@@ -120,16 +128,15 @@ func mcpKey(tool, caller string) string {
 // ToolResult directly to the client; the in-flight path returns a
 // transient IDEMPOTENCY_KEY_IN_FLIGHT ToolError. The contract caps the
 // stored payload at the configured Tools allow-list and namespaces
-// keys per tool. The record is filed under scope, the principal's tenant,
-// subject, and bound session, so a caller never replays another
-// principal's result, or a result stored for another session of the same
-// subject. spec: §11.5; F-11.5.1, F-11.5.2, F-11.5.6.
+// keys per tool. The record is filed under scope, the record scope of the
+// call, so a caller never replays a result stored for another principal or
+// another rotation chain. spec: §11.5; F-11.5.1, F-11.5.2, F-11.5.6.
 func (s *Server) dispatchIdempotent(ctx context.Context, scope idempotency.Key, tool, callerKey string, arguments json.RawMessage, run func(context.Context, json.RawMessage) (ToolResult, error)) (ToolResult, bool, error) {
 	if s.idem.Store == nil || tool == "" || callerKey == "" {
 		return ToolResult{}, false, nil
 	}
 	key := scope
-	key.Value = mcpKey(tool, callerKey)
+	key.Value = callerKey
 	if err := key.Validate(); err != nil {
 		return ToolResult{}, true, NewToolError("INVALID_IDEMPOTENCY_KEY", err.Error(), nil)
 	}

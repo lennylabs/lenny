@@ -417,7 +417,7 @@ func (s *Server) handleToolCall(w http.ResponseWriter, r *http.Request, req json
 	if s.idem.Store != nil && s.idem.Tools[params.Name] {
 		callerKey := extractIdempotencyKey(params.Arguments)
 		if callerKey != "" {
-			scope, te := s.idem.scope(r)
+			scope, te := s.idem.scope(r, params.Name)
 			if te != nil {
 				s.WriteLennyError(w, req.ID, errInvalidRequest, te.Code, te.Msg, te.Details)
 				return

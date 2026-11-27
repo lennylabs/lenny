@@ -13,6 +13,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/lennylabs/lenny/pkg/auth"
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
 	"github.com/lennylabs/lenny/pkg/gateway/api/pipeline"
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
@@ -26,10 +27,16 @@ const Alice = "alice@acme.com"
 
 // Context returns ctx carrying a principal whose Subject is subject and
 // whose tenant is empty, so the tenant still resolves from the caller's
-// service tenant or the X-Lenny-Tenant-ID dev header.
+// service tenant or the X-Lenny-Tenant-ID dev header. The principal stands
+// for a Lenny bearer of the subject: its source is lenny and its rotation
+// chain is Chain(subject), so a suite that keys requests sees one chain per
+// subject.
 func Context(ctx context.Context, subject string) context.Context {
-	return authmw.WithPrincipal(ctx, authmw.Principal{Subject: subject})
+	return authmw.WithPrincipal(ctx, authmw.Principal{Subject: subject, Source: auth.SourceLenny, Chain: Chain(subject)})
 }
+
+// Chain is the rotation chain of the bearer Context stands in for.
+func Chain(subject string) string { return "chain:" + subject }
 
 // Subject returns the Subject of the principal on ctx, or "" when ctx
 // carries none. A fake session binder stamps it as the created row's owner,
@@ -54,23 +61,33 @@ func Wrap(h http.Handler, subject string) http.Handler {
 	})
 }
 
-// Scope is the idempotency record scope resolver for a suite that mounts the
+// Scope is the idempotency principal resolver for a suite that mounts the
 // idempotency middleware or the MCP idempotency hook. It reads the caller
 // through the API front's caller resolution (pipeline.Callers), as the
-// gateway's resolver does: the subject, the bound session, and the acting
-// party of the act claim of the principal on the request context. The
-// tenant is the principal's tenant, or the X-Lenny-Tenant-ID dev header
-// when the principal carries none, because Context leaves the tenant empty.
-// Mount the idempotency middleware inside Wrap or the auth middleware so
-// the principal is on the context.
+// gateway's resolver does: the subject, the principal source, and the
+// rotation chain of the principal on the request context. The tenant is the
+// principal's tenant, or the X-Lenny-Tenant-ID dev header when the principal
+// carries none, because Context leaves the tenant empty. Mount the
+// idempotency middleware inside Wrap or the auth middleware so the principal
+// is on the context.
 func Scope(r *http.Request) idempotency.Key {
 	c, _ := pipeline.Callers{}.RequestCaller(r.Context())
-	k := idempotency.Key{
-		TenantID: c.TenantID, Subject: c.Subject, SessionID: c.SessionID,
-		ActSubject: c.ActSubject, ActSessionID: c.ActSessionID,
-	}
+	k := idempotency.Key{TenantID: c.TenantID, Subject: c.Subject, Source: c.Source, Chain: c.Chain}
 	if k.TenantID == "" {
 		k.TenantID = r.Header.Get("X-Lenny-Tenant-ID")
+	}
+	return k
+}
+
+// DevScope is Scope for a suite that authenticates through the auth
+// middleware's dev-header path, whose principal carries no rotation chain
+// (open decision O9 of change 0178): it gives such a principal the chain
+// Chain(subject), so the suite's keyed requests are filed rather than
+// refused.
+func DevScope(r *http.Request) idempotency.Key {
+	k := Scope(r)
+	if k.Chain == "" && k.Subject != "" {
+		k.Chain = Chain(k.Subject)
 	}
 	return k
 }

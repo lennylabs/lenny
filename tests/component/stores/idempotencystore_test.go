@@ -36,7 +36,7 @@ func TestIdempotencyStoreContract(t *testing.T) {
 	t.Run("put and get round-trip", func(t *testing.T) {
 		tenant := freshTenant(t, ctx, pg)
 		rec := idempotency.Record{
-			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Value: "create-session-1"},
+			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Chain: "c1", Value: "create-session-1"},
 			BodyHash: idempotency.HashBody([]byte(`{"runtime":"echo"}`)),
 			Response: idempotency.Response{
 				StatusCode: 201,
@@ -94,7 +94,7 @@ func TestIdempotencyStoreContract(t *testing.T) {
 
 	t.Run("put replaces the record on key conflict", func(t *testing.T) {
 		tenant := freshTenant(t, ctx, pg)
-		key := idempotency.Key{TenantID: tenant, Subject: "alice", Value: "resume-1"}
+		key := idempotency.Key{TenantID: tenant, Subject: "alice", Chain: "c1", Value: "resume-1"}
 		first := idempotency.Record{
 			Key: key, BodyHash: "hash-a",
 			Response: idempotency.Response{StatusCode: 200, Body: []byte("first")},
@@ -124,7 +124,7 @@ func TestIdempotencyStoreContract(t *testing.T) {
 		tenantA := freshTenant(t, ctx, pg)
 		tenantB := freshTenant(t, ctx, pg)
 		rec := idempotency.Record{
-			Key:      idempotency.Key{TenantID: tenantA, Subject: "alice", Value: "shared-key"},
+			Key:      idempotency.Key{TenantID: tenantA, Subject: "alice", Chain: "c1", Value: "shared-key"},
 			BodyHash: "hash", Response: idempotency.Response{StatusCode: 200},
 			StoredAt: time.Now().UTC(),
 		}
@@ -142,7 +142,7 @@ func TestIdempotencyStoreContract(t *testing.T) {
 	t.Run("a record past the TTL reads as absent", func(t *testing.T) {
 		tenant := freshTenant(t, ctx, pg)
 		rec := idempotency.Record{
-			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Value: "stale-key"},
+			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Chain: "c1", Value: "stale-key"},
 			BodyHash: "hash", Response: idempotency.Response{StatusCode: 200},
 			StoredAt: time.Now().Add(-idempotency.TTL - time.Hour),
 		}
@@ -157,12 +157,12 @@ func TestIdempotencyStoreContract(t *testing.T) {
 	t.Run("DeleteExpired reclaims only rows past the TTL", func(t *testing.T) {
 		tenant := freshTenant(t, ctx, pg)
 		stale := idempotency.Record{
-			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Value: "gc-stale"},
+			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Chain: "c1", Value: "gc-stale"},
 			BodyHash: "hash", Response: idempotency.Response{StatusCode: 200},
 			StoredAt: time.Now().Add(-idempotency.TTL - time.Hour),
 		}
 		fresh := idempotency.Record{
-			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Value: "gc-fresh"},
+			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Chain: "c1", Value: "gc-fresh"},
 			BodyHash: "hash", Response: idempotency.Response{StatusCode: 200},
 			StoredAt: time.Now().UTC(),
 		}
@@ -199,7 +199,7 @@ func TestIdempotencyStoreContract(t *testing.T) {
 			long[i] = 'k'
 		}
 		rec := idempotency.Record{
-			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Value: string(long)},
+			Key:      idempotency.Key{TenantID: tenant, Subject: "alice", Chain: "c1", Value: string(long)},
 			BodyHash: "hash", Response: idempotency.Response{StatusCode: 200},
 			StoredAt: time.Now().UTC(),
 		}
@@ -211,19 +211,23 @@ func TestIdempotencyStoreContract(t *testing.T) {
 	})
 }
 
-// aliceRecord is the key alice, bound to no session, files value under in
-// tenant.
+// aliceRecord is the key alice's default chain files value under in tenant
+// on POST /v1/sessions.
 func aliceRecord(tenant, value string) idempotency.Key {
-	return idempotency.Key{TenantID: tenant, Subject: "alice", Value: value}
+	return idempotency.Key{
+		TenantID: tenant, Subject: "alice", Source: "lenny", Chain: "c1",
+		Method: "POST", Route: "POST /v1/sessions", Value: value,
+	}
 }
 
 // spec: §11.5 (Idempotency)
 // diagnosis: the Postgres idempotency store matched a record across
-// subjects or across bound sessions, or refused a claim under a scope that
-// holds no record. Every query of pkg/idempotency/idempotencymw/pgstore
-// must name tenant_id, subject, session_id, and idempotency_key, and the
-// ON CONFLICT target must be the four-column primary key of migration 0206.
-func TestThePostgresIdempotencyStoreKeysRecordsByTenantSubjectSessionAndKey(t *testing.T) {
+// subjects, rotation chains, sources, routes, or path parameters, or
+// refused a claim under a scope that holds no record. Every query of
+// pkg/idempotency/idempotencymw/pgstore must name tenant_id, subject, and
+// scope_digest, and the ON CONFLICT target must be the primary key of
+// migration 0207.
+func TestThePostgresIdempotencyStoreKeysRecordsByScopeDigest(t *testing.T) {
 	t.Parallel()
 	_, pg := startStore(t)
 	store := idempgstore.New(pg.Pool)
@@ -232,11 +236,21 @@ func TestThePostgresIdempotencyStoreKeysRecordsByTenantSubjectSessionAndKey(t *t
 	now := time.Now().UTC()
 
 	alice := aliceRecord(tenant, "k1")
-	bob := idempotency.Key{TenantID: tenant, Subject: "bob", Value: "k1"}
-	aliceS1 := idempotency.Key{TenantID: tenant, Subject: "alice", SessionID: "s1", Value: "k1"}
-	aliceS2 := idempotency.Key{TenantID: tenant, Subject: "alice", SessionID: "s2", Value: "k1"}
+	bob := alice
+	bob.Subject = "bob"
+	child := alice
+	child.Chain = "child-1"
+	idp := alice
+	idp.Source = "idp"
+	finalizeA := alice
+	finalizeA.Route, finalizeA.PathParams = "POST /v1/sessions/{id}/finalize", map[string]string{"id": "A"}
+	finalizeB := finalizeA
+	finalizeB.PathParams = map[string]string{"id": "B"}
+	tool := alice
+	tool.Route = "mcp:lenny/create_session"
+	keys := []idempotency.Key{alice, bob, child, idp, finalizeA, finalizeB, tool}
 
-	for i, key := range []idempotency.Key{alice, bob, aliceS1, aliceS2} {
+	for i, key := range keys {
 		if _, claimed, err := store.Claim(ctx, key, "h", now); err != nil || !claimed {
 			t.Fatalf("Claim(%+v): claimed=%v err=%v, want each scope to claim its own slot", key, claimed, err)
 		}
@@ -245,12 +259,12 @@ func TestThePostgresIdempotencyStoreKeysRecordsByTenantSubjectSessionAndKey(t *t
 			t.Fatalf("Put(%+v): %v", key, err)
 		}
 	}
-	for i, key := range []idempotency.Key{alice, bob, aliceS1, aliceS2} {
+	for i, key := range keys {
 		got, found, err := store.Get(ctx, key)
 		if err != nil || !found {
 			t.Fatalf("Get(%+v): found=%v err=%v", key, found, err)
 		}
-		if got.Response.StatusCode != 201+i || got.Key != key {
+		if got.Response.StatusCode != 201+i || got.Key.MapKey() != key.MapKey() || got.Key.Value != key.Value {
 			t.Errorf("Get(%+v) = status %d key %+v, want status %d under the same key", key, got.Response.StatusCode, got.Key, 201+i)
 		}
 		existing, claimed, err := store.Claim(ctx, key, "h", now)
@@ -259,30 +273,33 @@ func TestThePostgresIdempotencyStoreKeysRecordsByTenantSubjectSessionAndKey(t *t
 		}
 	}
 
-	if err := store.Release(ctx, aliceS1); err != nil {
+	if err := store.Release(ctx, child); err != nil {
 		t.Fatalf("Release: %v", err)
 	}
-	if _, found, _ := store.Get(ctx, aliceS1); found {
+	if _, found, _ := store.Get(ctx, child); found {
 		t.Error("Release left the released record in place")
 	}
-	for _, key := range []idempotency.Key{alice, bob, aliceS2} {
+	for _, key := range []idempotency.Key{alice, bob, idp, finalizeA} {
 		if _, found, _ := store.Get(ctx, key); !found {
-			t.Errorf("Release of alice's s1 record removed %+v", key)
+			t.Errorf("Release of the child chain's record removed %+v", key)
 		}
 	}
 
-	if _, _, err := store.Claim(ctx, idempotency.Key{TenantID: tenant, Value: "k2"}, "h", now); !errors.Is(err, idempotency.ErrSubjectRequired) {
+	if _, _, err := store.Claim(ctx, idempotency.Key{TenantID: tenant, Chain: "c1", Value: "k2"}, "h", now); !errors.Is(err, idempotency.ErrSubjectRequired) {
 		t.Errorf("Claim with no subject: err = %v, want ErrSubjectRequired", err)
+	}
+	if _, _, err := store.Claim(ctx, idempotency.Key{TenantID: tenant, Subject: "alice", Value: "k2"}, "h", now); !errors.Is(err, idempotency.ErrChainRequired) {
+		t.Errorf("Claim with no chain: err = %v, want ErrChainRequired", err)
 	}
 }
 
 // spec: §12.8 (Compliance Interfaces)
 // diagnosis: the Postgres idempotency store's DeleteByUser left a record
-// of the erased subject under some session_id or acting party, deleted a record of another
-// subject or another tenant, or DeleteByTenant crossed tenants. User
-// erasure and tenant deletion Phase 4 call these through the gateway's
-// idempotency_records erasers; a surviving row is personal data the
-// erasure receipt claims is gone.
+// of the erased subject under some scope digest, deleted a record of
+// another subject or another tenant, or DeleteByTenant crossed tenants.
+// User erasure and tenant deletion Phase 4 call these through the
+// gateway's idempotency_records erasers; a surviving row is personal data
+// the erasure receipt claims is gone.
 func TestThePostgresIdempotencyStoreDeletesByUserAndByTenant(t *testing.T) {
 	t.Parallel()
 	_, pg := startStore(t)
@@ -292,13 +309,14 @@ func TestThePostgresIdempotencyStoreDeletesByUserAndByTenant(t *testing.T) {
 	globex := freshTenant(t, ctx, pg)
 	now := time.Now().UTC()
 
-	aliceKeys := []idempotency.Key{
-		aliceRecord(acme, "k1"),
-		{TenantID: acme, Subject: "alice", SessionID: "s1", Value: "k1"},
-		{TenantID: acme, Subject: "alice", SessionID: "s2", Value: "child-1"},
-		{TenantID: acme, Subject: "alice", SessionID: "s3", ActSubject: "agent-7", ActSessionID: "s2", Value: "k1"},
-	}
-	bob := idempotency.Key{TenantID: acme, Subject: "bob", Value: "k1"}
+	k1 := aliceRecord(acme, "k1")
+	child := k1
+	child.Chain = "child-1"
+	finalize := aliceRecord(acme, "child-1")
+	finalize.Route, finalize.PathParams = "POST /v1/sessions/{id}/finalize", map[string]string{"id": "s2"}
+	aliceKeys := []idempotency.Key{k1, child, finalize}
+	bob := aliceRecord(acme, "k1")
+	bob.Subject = "bob"
 	globexAlice := aliceRecord(globex, "k1")
 	for _, k := range append(append([]idempotency.Key{}, aliceKeys...), bob, globexAlice) {
 		if err := store.Put(ctx, idempotency.Record{Key: k, BodyHash: "h", Response: idempotency.Response{StatusCode: 201}, StoredAt: now}); err != nil {
@@ -335,58 +353,5 @@ func TestThePostgresIdempotencyStoreDeletesByUserAndByTenant(t *testing.T) {
 	}
 	if _, err := store.DeleteByTenant(ctx, ""); err == nil {
 		t.Error("DeleteByTenant with no tenant succeeded, want an error")
-	}
-}
-
-// spec: §11.5 (Idempotency)
-// diagnosis: the Postgres idempotency store matched a record across acting
-// parties: a bearer whose act claim names a delegating caller read, claimed,
-// or released the record of the subject's own bearer, or of another acting
-// party, under the same tenant, subject, session, and key. Every query of
-// pkg/idempotency/idempotencymw/pgstore must name act_sub and
-// act_session_id, and the ON CONFLICT target must be the six-column primary
-// key of migration 0207.
-func TestThePostgresIdempotencyStoreKeysRecordsByActingParty(t *testing.T) {
-	t.Parallel()
-	_, pg := startStore(t)
-	store := idempgstore.New(pg.Pool)
-	ctx := context.Background()
-	tenant := freshTenant(t, ctx, pg)
-	now := time.Now().UTC()
-
-	own := aliceRecord(tenant, "k1")
-	delegate := idempotency.Key{TenantID: tenant, Subject: "alice", ActSubject: "agent-7", ActSessionID: "s-parent", Value: "k1"}
-	otherParentSession := idempotency.Key{TenantID: tenant, Subject: "alice", ActSubject: "agent-7", ActSessionID: "s-other", Value: "k1"}
-	otherActor := idempotency.Key{TenantID: tenant, Subject: "alice", ActSubject: "agent-9", ActSessionID: "s-parent", Value: "k1"}
-	actorNoSession := idempotency.Key{TenantID: tenant, Subject: "alice", ActSubject: "agent-7", Value: "k1"}
-	keys := []idempotency.Key{own, delegate, otherParentSession, otherActor, actorNoSession}
-
-	for i, key := range keys {
-		if _, claimed, err := store.Claim(ctx, key, "h", now); err != nil || !claimed {
-			t.Fatalf("Claim(%+v): claimed=%v err=%v, want each acting party to claim its own slot", key, claimed, err)
-		}
-		rec := idempotency.Record{Key: key, BodyHash: "h", Response: idempotency.Response{StatusCode: 201 + i}, StoredAt: now}
-		if err := store.Put(ctx, rec); err != nil {
-			t.Fatalf("Put(%+v): %v", key, err)
-		}
-	}
-	for i, key := range keys {
-		got, found, err := store.Get(ctx, key)
-		if err != nil || !found {
-			t.Fatalf("Get(%+v): found=%v err=%v", key, found, err)
-		}
-		if got.Response.StatusCode != 201+i || got.Key != key {
-			t.Errorf("Get(%+v) = status %d key %+v, want status %d under the same key", key, got.Response.StatusCode, got.Key, 201+i)
-		}
-	}
-
-	if err := store.Release(ctx, delegate); err != nil {
-		t.Fatalf("Release: %v", err)
-	}
-	if _, found, _ := store.Get(ctx, delegate); found {
-		t.Error("Release left the delegate's record in place")
-	}
-	if got, found, _ := store.Get(ctx, own); !found || got.Response.StatusCode != 201 {
-		t.Errorf("Release of the delegate's record changed the subject's own record: found=%v status=%d", found, got.Response.StatusCode)
 	}
 }
