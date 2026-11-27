@@ -180,7 +180,7 @@ packages:
     - package: pkg/auth/introspection
       count: 7
     - package: pkg/auth/jwt
-      count: 107
+      count: 108
     - package: pkg/auth/satoken
       count: 2
     - package: pkg/billing/billingcheckpoint
@@ -566,7 +566,7 @@ packages:
     - package: pkg/gateway/platformtools/treerecovery
       count: 16
     - package: pkg/gateway/playground
-      count: 127
+      count: 129
     - package: pkg/gateway/replica/devmode
       count: 4
     - package: pkg/gateway/replica/gatewayleader

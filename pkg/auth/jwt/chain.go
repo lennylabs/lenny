@@ -46,8 +46,8 @@ func ChainOf(c Claims, src auth.PrincipalSource) string {
 func idpChain(c Claims) string {
 	var parts []string
 	switch {
-	case c.ClientIDClaim != "" && c.ClaimString(c.ClientIDClaim) != "":
-		parts = []string{c.Issuer, c.ClientIDClaim, c.ClaimString(c.ClientIDClaim)}
+	case rawClaimString(c, c.ClientIDClaim) != "":
+		parts = []string{c.Issuer, c.ClientIDClaim, rawClaimString(c, c.ClientIDClaim)}
 	case c.ClaimString("azp") != "":
 		parts = []string{c.Issuer, "azp", c.ClaimString("azp")}
 	case c.ClaimString("client_id") != "":
@@ -63,4 +63,29 @@ func idpChain(c Claims) string {
 		return ""
 	}
 	return string(out)
+}
+
+// rawClaimString returns the string value of the claim named name in the
+// token's payload as the identity provider signed it, or the empty string
+// when name is empty, the payload lacks the claim, or its value is not a
+// string. It reads the raw payload rather than ClaimString, whose typed fields
+// hold values the verifier wrappers rewrite (the tenant that
+// TenantClaimVerifier resolves from auth.tenantIdClaim, the claims the
+// boundary normalization clears), so the configured client claim names the
+// value the token carries.
+//
+// spec: §10.2 (Authentication) "Client claim of an identity-provider token."
+func rawClaimString(c Claims, name string) string {
+	if name == "" {
+		return ""
+	}
+	raw, ok := c.Extras[name]
+	if !ok {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return ""
+	}
+	return s
 }

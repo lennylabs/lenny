@@ -149,3 +149,27 @@ func TestDevModeEachMintStartsANewChain(t *testing.T) {
 		t.Errorf("chains %q, %q with jtis %q, %q; want each mint's own jti", a, b, jtiA, jtiB)
 	}
 }
+
+// TestAPIKeyModeChainOfAnIdPTokenReadsTheConfiguredClientClaim checks that
+// the apiKey-mode chain of a pasted identity-provider token digests the chain
+// the auth middleware computes for it, so the client claim the IdP member
+// recorded separates two client applications of one user here too.
+//
+// spec: §27.3.1 (OIDC cookie-to-MCP-bearer exchange); §10.2 (Authentication) "Client claim of an identity-provider token."
+func TestAPIKeyModeChainOfAnIdPTokenReadsTheConfiguredClientClaim(t *testing.T) {
+	pasted := func(client string) jwt.Claims {
+		raw, _ := json.Marshal(client)
+		return jwt.Claims{
+			Issuer: "https://idp.example", Subject: "alice", Audience: []string{"lenny-gateway"},
+			Extras: map[string]json.RawMessage{"cid": raw}, ClientIDClaim: "cid",
+		}
+	}
+	a, b := apiKeyChain(pasted("app-a"), auth.SourceIdP), apiKeyChain(pasted("app-b"), auth.SourceIdP)
+	if a == b {
+		t.Errorf("two client applications share the playground chain %q", a)
+	}
+	sum := sha256.Sum256([]byte(jwt.ChainOf(pasted("app-a"), auth.SourceIdP)))
+	if want := "pg:" + hex.EncodeToString(sum[:]); a != want {
+		t.Errorf("chain %q, want %q", a, want)
+	}
+}

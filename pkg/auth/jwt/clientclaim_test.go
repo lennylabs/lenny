@@ -40,6 +40,16 @@ func TestChainOfReadsTheConfiguredClientClaimFirst(t *testing.T) {
 		{"absent claim falls back to aud", idp(nil), auth.SourceIdP, `["https://idp.example","aud","a-app","b-app"]`},
 		{"empty claim falls back", idp(map[string]any{"cid": "", "azp": "cli"}), auth.SourceIdP, `["https://idp.example","azp","cli"]`},
 		{"non-string claim falls back", idp(map[string]any{"cid": []string{"x"}, "azp": "cli"}), auth.SourceIdP, `["https://idp.example","azp","cli"]`},
+		{"claim read from the payload, not the rewritten tenant", func() jwt.Claims {
+			c := idp(map[string]any{"tenant_id": "from-token"})
+			c.ClientIDClaim, c.TenantID = "tenant_id", "rewritten"
+			return c
+		}(), auth.SourceIdP, `["https://idp.example","tenant_id","from-token"]`},
+		{"typed field without a payload claim falls back", func() jwt.Claims {
+			c := idp(map[string]any{"azp": "cli"})
+			c.ClientIDClaim, c.Scope = "scope", "set-by-typed-field"
+			return c
+		}(), auth.SourceIdP, `["https://idp.example","azp","cli"]`},
 		{"lenny token ignores the claim", jwt.Claims{JWTID: "j1", RotationChain: "c1", ClientIDClaim: "cid"}, auth.SourceLenny, "c1"},
 	}
 	for _, c := range cases {
