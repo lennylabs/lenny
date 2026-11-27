@@ -42,7 +42,7 @@ packages:
     - package: cmd/lenny-egress-capture
       count: 1
     - package: cmd/lenny-gateway
-      count: 1539
+      count: 1548
     - package: cmd/lenny-migrate
       count: 4
     - package: cmd/lenny-ocsf-mapping-gen
@@ -180,7 +180,7 @@ packages:
     - package: pkg/auth/introspection
       count: 7
     - package: pkg/auth/jwt
-      count: 103
+      count: 107
     - package: pkg/auth/satoken
       count: 2
     - package: pkg/billing/billingcheckpoint
@@ -354,7 +354,7 @@ packages:
     - package: pkg/experiment
       count: 10
     - package: pkg/gateway/api/admin
-      count: 1321
+      count: 1326
     - package: pkg/gateway/api/admintoken
       count: 28
     - package: pkg/gateway/api/admintoken/k8ssecret
@@ -454,7 +454,7 @@ packages:
     - package: pkg/gateway/core/session/sessioninbox
       count: 73
     - package: pkg/gateway/core/session/sessionserver
-      count: 2998
+      count: 3004
     - package: pkg/gateway/core/session/slotcounter
       count: 125
     - package: pkg/gateway/core/session/slothealth
@@ -462,7 +462,7 @@ packages:
     - package: pkg/gateway/core/session/slotreaper
       count: 20
     - package: pkg/gateway/core/session/watchdog
-      count: 215
+      count: 216
     - package: pkg/gateway/credentials/credassign
       count: 81
     - package: pkg/gateway/credentials/credfallback
@@ -1184,7 +1184,7 @@ packages:
     - package: tests/contract/rest_circuitbreaker
       count: 6
     - package: tests/contract/rest_idempotency
-      count: 15
+      count: 21
     - package: tests/contract/rest_mcp_consistency
       count: 76
     - package: tests/contract/rest_openai_chat
