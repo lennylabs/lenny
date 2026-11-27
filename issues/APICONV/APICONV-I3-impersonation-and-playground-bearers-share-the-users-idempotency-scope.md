@@ -10,7 +10,7 @@ requirements: []
 
 ## Specification
 
-[§11.5](../../spec/11_policy-and-controls.md#115-idempotency) (Idempotency), **Mechanism.**, scopes an idempotency record by the tenant, the subject, the bound session, and the acting party that the bearer's `act` claim names, each empty when absent. Decision 5 of change [0178](../../changes/0178-idempotency-keys-by-principal/decisions.md) intends a bearer that another party holds to file its records apart from the user's, and leaves open how the platform-admin impersonation bearer and the playground session-capability bearer are scoped apart. [§13.3](../../spec/13_security-model.md#133-credential-flow) **Platform-admin impersonation.** rule 1 (b) mints the impersonation bearer with no `act` claim.
+[§11.5](../../spec/11_policy-and-controls.md#115-idempotency) (Idempotency), **Mechanism.**, scopes an idempotency record by the tenant, the subject, the bound session, and the acting party that the bearer's `act` claim names, each empty when absent. Decision 5 of change [0178](../../changes/0178-idempotency-keys-by-principal/decisions.md) intends a bearer that another party holds to file its records apart from the user's, and leaves open how the platform-admin impersonation bearer and the playground session-capability bearer are scoped apart. [§13.3](../../spec/13_security-model.md#133-credential-flow) **Platform-admin impersonation.** rule 1 (b) lists the claims of the impersonation bearer and names no `act` claim.
 
 ## Evidence
 

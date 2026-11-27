@@ -1,6 +1,6 @@
 # Idempotency keys scoped by principal
 
-Status: `In progress`, revision 5, 2026-11-26.
+Status: `In progress`, revision 6, 2026-11-26.
 
 ## Problem
 
@@ -22,7 +22,7 @@ User erasure does not delete the user's idempotency records ([ERASE-I2](../../is
 
 ## Scope
 
-The change covers the idempotency records of the §11.5 critical operations on the REST `Idempotency-Key` path and the MCP `idempotencyKey` path: the store's key, the table's primary key, the principal the middleware and the MCP hook resolve, and §11.5. It also covers the deletion of a user's records by user erasure, in §12.8 and in the erasure job.
+The change covers the idempotency records of the §11.5 critical operations on the REST `Idempotency-Key` path and the MCP `idempotencyKey` path: the store's key, the table's primary key, the principal the middleware and the MCP hook resolve, including the bound session (decision 3) and the acting party of the bearer's `act` claim (decision 5), and §11.5. It also covers the deletion of a user's records by user erasure, in §12.8 and in the erasure job.
 
 It leaves out:
 
@@ -42,7 +42,7 @@ It leaves out:
 
 ## High-level design
 
-The gateway files each idempotency record under the caller's tenant and the caller's subject, the same subject that becomes the owner of a session the request creates. When the caller's bearer is bound to a session, such as a session-capability bearer or the bearer of a delegated child, the record is also filed under that session, so one session's stored result does not reach another session of the same user. A retry by the same user, from the same session when the bearer is bound to one, finds the record. The same key from another user of the tenant finds nothing and runs the operation. A request that carries a key and no subject is refused rather than filed under an empty subject.
+The gateway files each idempotency record under the caller's tenant and the caller's subject, the same subject that becomes the owner of a session the request creates. When the caller's bearer is bound to a session, such as a session-capability bearer or the bearer of a delegated child, the record is also filed under that session, so one session's stored result does not reach another session of the same user. When the bearer's `act` claim names a party acting for the user, such as the delegating session of a delegation token, the record is also filed under that party, so a delegate's stored result does not reach the user's own bearer and the reverse. A retry by the same user, from the same session when the bearer is bound to one, finds the record. The same key from another user of the tenant finds nothing and runs the operation. A request that carries a key and no subject is refused rather than filed under an empty subject.
 
 ## Requirements
 
@@ -60,7 +60,7 @@ As "Problem" states, on `main` at `6bc1c2859`. The auth middleware wraps the ide
 
 ### IP-2 Resolving the principal
 
-`idempotencymw.Options.TenantFromRequest` is replaced by `PrincipalFromRequest func(*http.Request) (tenantID, subject, sessionID string)`, and `mcp.IdempotencyConfig.TenantFromRequest` by the same field. `cmd/lenny-gateway` wires both to one function that reads `authmw.FromContext`, so the REST and MCP paths resolve one scope, and the MCP package receives the values without importing the auth middleware. The resolver has no default that reads a header. A request with an idempotency key whose principal has an empty tenant is refused as today. A request with an idempotency key whose principal has an empty subject is refused with `401 UNAUTHORIZED`, reason `principal_subject_required`, the envelope the session surfaces already write, before any claim.
+`idempotencymw.Options.TenantFromRequest` is replaced by `PrincipalFromRequest func(*http.Request) (tenantID, subject, sessionID string)`, which IP-6 changes to return an `idempotency.Key`, and `mcp.IdempotencyConfig.TenantFromRequest` by the same field. `cmd/lenny-gateway` wires both to one function that reads `authmw.FromContext`, so the REST and MCP paths resolve one scope, and the MCP package receives the values without importing the auth middleware. The resolver has no default that reads a header. A request with an idempotency key whose principal has an empty tenant is refused as today. A request with an idempotency key whose principal has an empty subject is refused with `401 UNAUTHORIZED`, reason `principal_subject_required`, the envelope the session surfaces already write, before any claim.
 
 ### IP-3 The table
 
@@ -70,12 +70,6 @@ A new migration deletes every row of `idempotency_keys`, adds `subject TEXT NOT 
 
 §11.5 **Mechanism.** states that the table is keyed by `(tenant_id, subject, session_id, idempotency_key)`, that the subject is the authenticated principal's subject, which is the session owner of [§10.2](../../spec/10_gateway-internals.md#102-authentication), that the session id is the session a bearer is bound to and empty for a bearer bound to none, and that the same key string from different principals, or from different sessions of one principal, is treated independently, within a tenant and across tenants. It states the refusal of a key with no subject.
 
-### IP-6 The acting party
-
-Decision 5 adds the acting party to the record scope. `idempotency.Key` gains `ActSubject` and `ActSessionID`, the `sub` and the `session_id` of the principal's `act` claim, each empty when the bearer carries no `act` claim. `idempotencymw.Options.PrincipalFromRequest` returns an `idempotency.Key` whose value the middleware ignores, and `seam.Caller` (GWSEAM-RequestCaller) gains the two fields, which the API front fills from `authmw.Principal.Act`, so the REST middleware and the MCP hook resolve one scope. Migration 0207 truncates `idempotency_keys`, adds `act_sub TEXT NOT NULL DEFAULT ''` and `act_session_id TEXT NOT NULL DEFAULT ''`, and makes the primary key `(tenant_id, subject, session_id, act_sub, act_session_id, idempotency_key)`. §11.5 **Mechanism.** names the two columns. User erasure deletes a user's records whatever acting party they name, because it finds them by subject.
-
-The impersonation bearer and the playground session-capability bearer carry no `act` claim, so they share the user's own scope. Open decision O4 asks how each is scoped apart, and open decision O5 asks whether erasure also deletes the records that name the erased user only as the acting party.
-
 ### IP-5 Erasure of a user's records
 
 §12.8 **Storage backends in erasure scope:** gains a row for idempotency records in Postgres, whose erased data is the user's records, found by `(tenant_id, subject)` with the subject equal to the erased user's id, whatever their session id. The **`DeleteByUser` dependency-ordered deletion sequence** gains a step that deletes them. The records hold no foreign key to any other store and no store refers to them, so the step's position is free; it runs before `SessionStore`, with the other stores that hold data about the user's sessions.
@@ -84,13 +78,19 @@ The Postgres store gains `DeleteByUser(ctx, tenantID, subject)`, and `MemoryStor
 
 The §12.9 row for idempotency records is unchanged: the records stay T3, and the erasure deadline of T3 data applies to them.
 
+### IP-6 The acting party
+
+Decision 5 adds the acting party to the record scope. `idempotency.Key` gains `ActSubject` and `ActSessionID`, the `sub` and the `session_id` of the principal's `act` claim, each empty when the bearer carries no `act` claim. `idempotencymw.Options.PrincipalFromRequest` returns an `idempotency.Key` whose value the middleware ignores, and `seam.Caller` (GWSEAM-RequestCaller) gains the two fields, which the API front fills from `authmw.Principal.Act`, so the REST middleware and the MCP hook resolve one scope. Migration 0207 truncates `idempotency_keys`, adds `act_sub TEXT NOT NULL DEFAULT ''` and `act_session_id TEXT NOT NULL DEFAULT ''`, and makes the primary key `(tenant_id, subject, session_id, act_sub, act_session_id, idempotency_key)`. §11.5 **Mechanism.** names the two columns. User erasure deletes a user's records whatever acting party they name, because it finds them by subject.
+
+The impersonation bearer and the playground session-capability bearer carry no `act` claim, so they share the user's own scope. Open decision O4 asks how each is scoped apart, and open decision O5 asks whether erasure also deletes the records that name the erased user only as the acting party.
+
 ## Worked example
 
-`alice` and `bob`, two users of tenant `acme`, each send `POST /v1/sessions` with `Idempotency-Key: k1` and the same body. Today `bob` receives the 201 response stored for `alice`, with alice's session id and her upload token. After this change, their user tokens are bound to no session. `alice`'s request is filed under `(acme, alice, "", k1)` and `bob`'s under `(acme, bob, "", k1)`, so `bob`'s request creates his own session. When `alice` retries with `k1`, she receives her stored response. `alice`'s session `s1`, whose bearer is bound to `s1`, calls `lenny/delegate_task` with `idempotencyKey: "child-1"`, and the record is filed under `(acme, alice, s1, child-1)`. The same call with the same key and arguments from her session `s2` finds nothing and creates its own child. An hour later a tenant admin erases `alice`. The erasure job deletes every record filed under `(acme, alice, ...)`, including `k1` and `child-1`, and leaves `bob`'s record in place.
+`alice` and `bob`, two users of tenant `acme`, each send `POST /v1/sessions` with `Idempotency-Key: k1` and the same body. Today `bob` receives the 201 response stored for `alice`, with alice's session id and her upload token. After this change, their user tokens are bound to no session. `alice`'s request is filed under `(acme, alice, "", k1)` and `bob`'s under `(acme, bob, "", k1)`, so `bob`'s request creates his own session. When `alice` retries with `k1`, she receives her stored response. `alice`'s session `s1`, whose bearer is bound to `s1`, calls `lenny/delegate_task` with `idempotencyKey: "child-1"`, and the record is filed under `(acme, alice, s1, child-1)`. The same call with the same key and arguments from her session `s2` finds nothing and creates its own child. A delegation token for `alice` whose `act` claim names her session `s1` sends `POST /v1/sessions` with `k1` and the same body, and the record is filed under `(acme, alice, "", alice, s1, k1)`, so it creates its own session rather than receiving `alice`'s. An hour later a tenant admin erases `alice`. The erasure job deletes every record filed under `(acme, alice, ...)`, including `k1` and `child-1`, and leaves `bob`'s record in place.
 
 ## Limits, and alternatives rejected
 
-- The scope follows the bearer's subject and, for a bearer bound to a session, that session. Two bearers with the same subject and the same session, or two bearers with the same subject that are bound to no session, share records, whatever else differs between them.
+- The scope follows the bearer's subject, the session the bearer is bound to, and the acting party its `act` claim names. Two bearers with the same subject, the same bound session or none, and the same acting party or none share records, whatever else differs between them: the impersonation and playground bearers share the user's records (open decision O4), and two delegation tokens that name the same acting party share theirs (open decision O6).
 - Option (b) of decision 3, keeping the scope at the tenant and the subject for a bearer bound to a session, was not taken.
 - Option (b) of decision 1, keeping per-tenant scoping and documenting it, was not taken.
 
