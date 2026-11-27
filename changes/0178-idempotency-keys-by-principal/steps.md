@@ -37,3 +37,11 @@ Decision 8, except replay admission and the refusals that are not stored, which 
 - closes: [APICONV-I6, APICONV-I8]
 
 Decision 8, replay admission and the refusals that are not stored. §11.5 states the closed list of checks a replay runs and the responses that are not stored. Then a per-route admit hook keyed by the mux pattern, and the MCP hook, run the creating-caller check on the session-creating routes and tools, the §11.4 gate and the Article 18 restriction where the handler runs them, and R5's operation check for a narrowed request; a refused replay is not stored and leaves the record in place, and a creating-caller refusal at replay writes an audit row with its own `exchange_type`; and the gate's `403` refusals, `OPERATION_NOT_PERMITTED_FOR_RESOURCE`, and `429 QUOTA_EXCEEDED` are not stored. The tests: an invalidated, restricted, or refused bearer's replay of a stored create is refused, a retry after quota recovers runs, and a replay that is admitted still returns the stored response, at the unit, contract, and security tiers.
+
+### 0178.S5 Self-rotation in the client SDK and CLI
+- status: Planned
+- lanes: [code, documentation]
+- depends-on: [0178.S3]
+- closes: []
+
+Decision 9. The Go SDK's token source (`sdks/client/go/lenny/auth.go`), every other client SDK under `sdks/`, and the CLI refresh a Lenny-issued token by self-rotation, an exchange of the token for itself with its full `audience` and `scope`, so a retry keeps its rotation chain and replays its stored result. The tests: a refresh issues a token of the same chain, a retry after a refresh replays the stored response, and a refresh after `exp` or at the lineage depth limit fails with the error the client reports. Then `docs/client-guide/authentication.md` states the refresh and its limits: before `exp` only, at most `auth.tokenLineageMaxDepth` links (TOKX-I26), and the revocation of the replaced token, so a token shared between processes cannot be rotated by one of them alone.
