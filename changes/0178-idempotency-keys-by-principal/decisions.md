@@ -2,7 +2,11 @@
 
 ## Open decisions
 
-None.
+- **O9. The chain of the service identity and of the development header path.** Decision 8 states that "The service identity and the dev-header path have defined values or refuse an idempotency key" and does not say which. The service identity is a platform service account, such as `lenny-ops-sa`, that presents a projected Kubernetes ServiceAccount token, which the kubelet refreshes; the development header path (`--dev-mode`) authenticates nothing and takes the subject from `X-Lenny-User-ID`. Step 0178.S3 builds the source tags `service` and `dev` and, until this decision is answered, gives both principals no chain, so a keyed request on either path is refused with `401 UNAUTHORIZED`, reason `principal_chain_required`, under decision 8's rule that nothing is filed under an empty value. The integration tests that send `Idempotency-Key` on the development header path (`tests/integration/idempotency_test.go`, `tests/integration/erasure_job_test.go`, and `tests/integration/delegate_task_recovery_residual_test.go`) and local `lenny up` clients that send the header fail until the answer.
+  - (a) Defined values: the service identity's chain is `svc:` followed by the service-account username, so every token of one account shares a scope and a retry across a token refresh replays; the development header path's chain is the fixed value `dev`, so every development request of one subject shares a scope, which adds no separation the unauthenticated path could not bypass by naming another subject.
+  - (b) Both paths refuse a keyed request with `principal_chain_required`, which is what the branch does now. `lenny-ops` sends no `Idempotency-Key` to the gateway today, and the development integration tests and local clients move to Lenny bearers.
+  - (c) The service identity takes the value of (a), and the development header path refuses as in (b).
+  - Recommendation: (a). The service identity is one workload whose token the platform refreshes, so a scope per account is the scope per chain that decision 8 gives an IdP client, and the development header path is unauthenticated, so a chain there separates nothing and its refusal only removes idempotency from local development.
 
 ## Decisions
 

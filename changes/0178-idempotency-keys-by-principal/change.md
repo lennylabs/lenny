@@ -1,33 +1,31 @@
 # Idempotency keys scoped by principal
 
-Status: `In progress`, revision 7, 2026-11-26.
+Status: `In progress`, revision 8, 2026-11-26.
 
 ## Problem
 
-The gateway keys each stored idempotent response by tenant and key alone, so a second user of the same tenant who sends the same key with the same body receives the first user's stored response. That response can hold the first user's session id and, since change [0173](../archive/2026-11-25-0173-idempotency-stored-credentials/change.md), an upload token that the replay rebuilds from its redaction reference.
+The gateway keyed each stored idempotent response by tenant and key alone, so a second user of the same tenant who sent the same key with the same body received the first user's stored response. That response can hold the first user's session id and, since change [0173](../archive/2026-11-25-0173-idempotency-stored-credentials/change.md), an upload token that the replay rebuilds from its redaction reference.
 
-[§11.5](../../spec/11_policy-and-controls.md#115-idempotency) states the scope: the table `idempotency_keys` is "keyed by `(tenant_id, idempotency_key)`", and keys "are scoped per tenant". The code follows it:
+Steps 0178.S1 and 0178.S2 landed the scope by tenant, subject, and bound session, and the deletion of a user's records by user erasure. The reviews of open decisions O4 and O8 then found that a scope built from claims a bearer carries leaves bearers that other parties hold inside the user's scope:
 
-- `migrations/0005_idempotency_keys.up.sql`: the primary key is `(tenant_id, idempotency_key)`.
-- `pkg/idempotency/idempotencymw/idempotency.go`: the `Store` interface's `Get`, `Claim`, and `Release` take `(tenantID, key)`, and the middleware resolves the tenant through `Options.TenantFromRequest`, which reads the `X-Lenny-Tenant-ID` header that the auth middleware sets.
-- `pkg/idempotency/idempotency.go`: `idempotency.Key` holds `TenantID` and `Value`.
-- `pkg/gateway/platformtools/mcp/idempotency.go`: the MCP hook resolves the tenant through `IdempotencyConfig.TenantFromRequest`, which `cmd/lenny-gateway/httpsurface.go` wires to the same header, and claims under the tool-namespaced key `mcp/<tool>/<key>`.
-- `pkg/idempotency/idempotencymw/credentials.go`: the 0173 wrapper passes `(tenantID, key)` through.
+- The platform-admin impersonation bearer and the playground bearer carry no `act` claim and no `session_id` claim, so they share the user's records ([APICONV-I3](../../issues/APICONV/APICONV-I3-impersonation-and-playground-bearers-share-the-users-idempotency-scope.md)).
+- A token that another caller narrows for the user carries nothing the scope separates ([APICONV-I7](../../issues/APICONV/APICONV-I7-token-narrowed-by-another-caller-shares-the-subjects-idempotency-scope.md)).
+- Two delegation tokens that name the same acting party share a scope, including a child whose holder relabels itself as the actor (open decision O6).
+- An IdP token keeps its `act` claim through normalization, so an IdP can name an acting party that no Lenny mint wrote ([AUTHN-I2](../../issues/AUTHN/AUTHN-I2-idp-act-claim-survives-normalization.md)).
+- The REST key ignores the route, so one key with equal bodies on two routes or two sessions replays one operation's response for the other ([APICONV-I5](../../issues/APICONV/APICONV-I5-rest-idempotency-key-ignores-the-route.md)).
+- A replay returns a stored response without the checks the operation runs before it executes ([APICONV-I6](../../issues/APICONV/APICONV-I6-idempotency-replay-skips-the-handler-gates.md)), and the middleware stores refusals whose condition can clear ([APICONV-I8](../../issues/APICONV/APICONV-I8-idempotency-stores-refusals-that-can-clear.md)).
+- The playground bearers of the `apiKey` and `dev` modes have no stable identity across re-mints ([PLAY-I5](../../issues/PLAY/PLAY-I5-playground-bearers-have-no-stable-identity-across-re-mints.md)).
 
-The body hash guards against a different request with the same key (`422 IDEMPOTENCY_KEY_REUSED`), and it does not guard against the same request from a different user. A request body for `POST /v1/sessions` names a runtime and options that two users of one tenant can send identically, and a client library that derives keys deterministically makes a collision likely. The review of 0173 found the gap.
-
-The owner settled the remedy as decision 1: keys are scoped by principal, the tenant together with the user, through a small change to §11.5 and the store. The owner then settled that a bearer bound to a session narrows the scope to that session (decision 3). [APICONV-I1](../../issues/closed/APICONV/APICONV-I1-idempotency-key-scoped-per-tenant-only.md) records the gap.
-
-User erasure does not delete the user's idempotency records ([ERASE-I2](../../issues/closed/ERASE/ERASE-I2-user-erasure-leaves-idempotency-records.md)). The [§12.8](../../spec/12_storage-architecture.md#128-compliance-interfaces) table **Storage backends in erasure scope:** has no row for them, `canonicalRank` in `pkg/storage/erasure/order.go` names no idempotency store, and the records hold stored responses for 24 hours, which [§12.9](../../spec/12_storage-architecture.md#129-data-classification) classifies as T3, Confidential. A record names no user today, so it cannot be found by user. The subject this change adds makes the deletion possible, and the owner directed that it be added as the next step (decision 2).
+The owner settled the remedy as decision 8: a record is scoped by the rotation chain of the bearer, a value that only the bearer's own self-rotation carries forward, with the route, its path parameters, and the effective audience in the scope, a closed list of checks before a replay, and no storage of refusals that can clear.
 
 ## Scope
 
-The change covers the idempotency records of the §11.5 critical operations on the REST `Idempotency-Key` path and the MCP `idempotencyKey` path: the store's key, the table's primary key, the principal the middleware and the MCP hook resolve, including the bound session (decision 3) and the acting party of the bearer's `act` claim (decision 5), and §11.5. It also covers the deletion of a user's records by user erasure, in §12.8 and in the erasure job.
+The change covers the idempotency records of the §11.5 critical operations on the REST `Idempotency-Key` path and the MCP `idempotencyKey` path: the store's key and the table, the scope the middleware and the MCP hook resolve, the rotation chain claim that every Lenny mint writes, the source of the principal that the verifier records, the playground chain per mode, the replay admission, and the responses that are not stored. It also covers the deletion of a user's records by user erasure (steps 0178.S1 and 0178.S2).
 
 It leaves out:
 
 - The `lenny-ops` idempotency records of [§25.4](../../spec/25_agent-operability.md#254-the-lenny-ops-service) (`ops_idempotency_keys`, `pkg/ops/opsidem`).
-- The rest of the scope that R5 of [0138](../0138-rest-only-client-api/change.md) states: the effective audience, the token's `azp` or `client_id`, the method, the route template, and the path parameters. Step 0138.S1 adds them to the key that this change lands.
+- The effective audience and the operation check of 0138's narrowing ("RO-4" of [0138](../0138-rest-only-client-api/change.md)), which do not exist in the tree. The scope carries an effective audience that is empty for a request that is not narrowed, and the replay admission has a hook for the operation check, so step 0138.S2 fills both without changing the record scope's layout.
 - The metrics of the middleware, which keep the tenant as their only identity label.
 
 ## Terms
@@ -35,96 +33,152 @@ It leaves out:
 | Term | Meaning |
 | :-- | :-- |
 | Idempotency record | A row of `idempotency_keys`, or an entry of the in-memory store: the scope, the key, the request hash, and the stored response ([§11.5](../../spec/11_policy-and-controls.md#115-idempotency)). |
-| Principal | The authenticated caller the auth middleware attaches to the request (`authmw.Principal`): its `TenantID`, its `Subject` (the bearer's `sub` claim, or `X-Lenny-User-ID` on the development header path), and, for a bearer bound to a session, its `SessionID`. |
-| Session owner | The user a new session belongs to: the principal's subject, under [§10.2](../../spec/10_gateway-internals.md#102-authentication) **Session ownership.** rule 1 (`ownerFromPrincipal` in `pkg/gateway/core/session/sessionserver/request_identity.go`). |
-| Acting party | The party a bearer's `act` claim names as acting for the subject ([§13.3](../../spec/13_security-model.md#133-credential-flow) **Lenny JWT claim structure**), such as the delegating caller of an `a2a_delegation` child token: the claim's `sub` and `session_id`, each empty when absent (`authmw.Principal.Act`). |
-| Record scope | The values that, with the key, identify an idempotency record. Today the tenant; after this change the tenant, the subject, the principal's session id, which is empty for a bearer not bound to a session (decision 3), and the acting party, which is empty for a bearer with no `act` claim (decision 5). |
+| Principal | The authenticated caller the auth middleware attaches to the request (`authmw.Principal`): its tenant, its subject, its source, and its rotation chain. |
+| Principal source | The verifier path that authenticated the principal: `lenny` (a token the Lenny key set verified), `idp` (a token the upstream IdP's keys verified), `agent` (a platform tool call from a session's pod over `LNK-GWCONTROL`), `service` (a platform service account's token), or `dev` (the development header path). The verifier member that accepted the token sets it. |
+| Rotation chain | The value that identifies a bearer and its self-rotations. A Lenny-signed token carries it in its `rch` claim. A self-rotation copies the subject's chain, and every other mint starts a new one. It differs from the `parent_jti` lineage of [§13.3](../../spec/13_security-model.md#133-credential-flow) **Lineage of derived tokens.**: a child and a narrowing are lineage descendants of their parent and start their own chain. |
+| Record scope | The values that identify an idempotency record: the tenant, the subject, the principal source and the chain, the method, the mux route pattern, the path parameters, the effective audience, and the key. |
+| Scope digest | The SHA-256 digest of the canonical encoding of the record scope without the tenant and the subject. The table keys a row by the tenant, the subject, and the digest. |
+| Replay admission | The closed list of checks the gateway runs before it returns a stored response. |
 
 ## High-level design
 
-The gateway files each idempotency record under the caller's tenant and the caller's subject, the same subject that becomes the owner of a session the request creates. When the caller's bearer is bound to a session, such as a session-capability bearer or the bearer of a delegated child, the record is also filed under that session, so one session's stored result does not reach another session of the same user. When the bearer's `act` claim names a party acting for the user, such as the delegating session of a delegation token, the record is also filed under that party, so a delegate's stored result does not reach the user's own bearer and the reverse. A retry by the same user, from the same session when the bearer is bound to one, finds the record. The same key from another user of the tenant finds nothing and runs the operation. A request that carries a key and no subject is refused rather than filed under an empty subject.
+The gateway files each idempotency record under the caller's tenant and subject, and under the rotation chain of the credential that sent the request, the operation's route with its path parameters, and the key. A credential replays a stored response only when it belongs to the chain that stored it: the same token, or a token the holder obtained by rotating it with the same scope and audience. Any other credential of the same user, such as a delegated child, a narrowed token, an impersonation bearer, a playground bearer, or a new login, runs the operation and receives its own response. A key reused on another route or for another session runs that operation. Before a replay, the gateway runs the checks of a closed list again, such as the creating-caller check, so a credential the operation would refuse receives the refusal. Refusals that can clear, such as a quota refusal, are not stored, so a retry after the condition clears runs the operation.
 
 ## Requirements
 
-None by identifier. §11.5 is content of the placeholder page APICONV.
+None by identifier. §11.5 is content of the placeholder page APICONV, and §13.3, §10.2, and §27 are numbered sections.
 
 ## Current state
 
-As "Problem" states, on `main` at `6bc1c2859`. The auth middleware wraps the idempotency middleware (`cmd/lenny-gateway/httpsurface.go`: `idempotencymw.Wrap` is applied before `authmw.Wrap`, so it runs inside it), so the principal is in the request context when the idempotency middleware and the MCP hook run. The session handlers already refuse a create from a principal with no subject with `401 UNAUTHORIZED`, reason `principal_subject_required` (`writeNoPrincipalSubject`).
+As "Problem" states, on `main` at `1e274ac5e`. Steps 0178.S1 and 0178.S2 landed migration 0206, which keys `idempotency_keys` by `(tenant_id, subject, session_id, idempotency_key)`. The branch's earlier build of decision 5 added migration 0207 with the acting-party columns; 0207 never merged, so this revision rewrites it in place.
+
+The auth middleware wraps the idempotency middleware (`cmd/lenny-gateway/httpsurface.go`), so the principal is on the request context when the idempotency middleware and the MCP hook run. The idempotency middleware wraps the client listener's mux, whose session paths the request pipeline's own mux serves (`pkg/gateway/api/pipeline`), so the route pattern of a session route is the pattern of the inner mux.
 
 ## Detailed design
 
 ### IP-1 The record scope
 
-`idempotency.Key` gains `Subject` and `SessionID`, and `Validate` refuses an empty subject as it refuses an empty tenant. `SessionID` is the principal's `SessionID` when the bearer carries one, and empty for an ordinary user token (decision 3). The `Store` methods `Get`, `Claim`, and `Release` take an `idempotency.Key` in place of `(tenantID, key)`, and `Put` reads the key from the record as it does today. `MemoryStore`, the Postgres store, and the 0173 credential wrapper follow. The subject is the principal's `Subject`, the value `ownerFromPrincipal` returns, so the scope of a create record is the owner of the session it creates.
+`idempotency.Key` holds the tenant, the subject, the source, the chain, the method, the route, the path parameters, the effective audience, and the key string. `Validate` refuses an empty tenant, subject, chain, or key. `Digest` returns the SHA-256 digest of the length-prefixed encoding of the source, the chain, the method, the route, the path parameters sorted by name, the audience, and the key. The `Store` methods take an `idempotency.Key`, and the stores key a record by the tenant, the subject, and the digest.
 
-### IP-2 Resolving the principal
+### IP-2 Resolving the scope
 
-`idempotencymw.Options.TenantFromRequest` is replaced by `PrincipalFromRequest func(*http.Request) (tenantID, subject, sessionID string)`, which IP-6 changes to return an `idempotency.Key`, and `mcp.IdempotencyConfig.TenantFromRequest` by the same field. `cmd/lenny-gateway` wires both to one function that reads `authmw.FromContext`, so the REST and MCP paths resolve one scope, and the MCP package receives the values without importing the auth middleware. The resolver has no default that reads a header. A request with an idempotency key whose principal has an empty tenant is refused as today. A request with an idempotency key whose principal has an empty subject is refused with `401 UNAUTHORIZED`, reason `principal_subject_required`, the envelope the session surfaces already write, before any claim.
+`idempotencymw.Options.PrincipalFromRequest` returns the tenant, subject, source, and chain of the request's principal, which `cmd/lenny-gateway` reads from `authmw.FromContext` through GWSEAM-RequestCaller, and `Options.Route` returns the request's mux route pattern and path parameters. The gateway resolves the route from `mux.Handler(r)` and, for a handler that exposes its own mux, such as the request pipeline's handler of the session paths, from that mux, so the pattern keeps every wildcard of the registered route. The path parameters are the values the pattern's wildcards match. The MCP hook resolves the same principal through GWSEAM-RequestCaller and maps a tool call to the method `POST` and the route `mcp:<tool>`, with no path parameters. A keyed request whose principal has no subject is refused with `401 UNAUTHORIZED`, reason `principal_subject_required`, and one whose principal has no chain with `401 UNAUTHORIZED`, reason `principal_chain_required`, before any claim.
 
 ### IP-3 The table
 
-A new migration deletes every row of `idempotency_keys`, adds `subject TEXT NOT NULL` and `session_id TEXT NOT NULL DEFAULT ''`, and replaces the primary key with `(tenant_id, subject, session_id, idempotency_key)`. The session column holds the empty string for an ordinary user token, because a primary-key column cannot be NULL (decision 3). The rows are a 24-hour cache and no deployment exists, so the migration discards them rather than backfilling a subject, and it keeps no compatibility path for the old key. The tenant guard trigger, the row-level security policy, and the `(tenant_id, stored_at)` index of migration 0082 are unchanged. The Postgres store's queries name the subject and the session id.
+Migration 0207 empties `idempotency_keys`, drops `session_id`, adds `scope_digest BYTEA NOT NULL DEFAULT '\x'`, and makes the primary key `(tenant_id, subject, scope_digest)`. The `idempotency_key` column stays as data. The rows are a 24-hour cache and no deployment exists, so the migration discards them. Its down migration restores the key of migration 0206. The tenant guard trigger, the row-level security policy, and the `(tenant_id, stored_at)` index of migration 0082 are unchanged.
 
 ### IP-4 The specification
 
-§11.5 **Mechanism.** states that the table is keyed by `(tenant_id, subject, session_id, idempotency_key)`, that the subject is the authenticated principal's subject, which is the session owner of [§10.2](../../spec/10_gateway-internals.md#102-authentication), that the session id is the session a bearer is bound to and empty for a bearer bound to none, and that the same key string from different principals, or from different sessions of one principal, is treated independently, within a tenant and across tenants. It states the refusal of a key with no subject.
+- §11.5 **Mechanism.** states the record scope, the chain of each principal source, the refusal of a key with no subject or no chain, the MCP mapping, the table key, and the retry cost.
+- §13.3 defines the rotation chain under the bold label **Rotation chain.** and adds the `rch` row to the claim table.
+- §10.2 states that boundary normalization of an IdP token clears `rch` and `act`.
+- §27.3.1 states the playground chain per mode.
+- §12.8 keeps the deletion of idempotency records by `(tenant_id, subject)`, whatever their scope digest.
+- `GWSEAM-RequestCaller` names the chain and its source.
 
 ### IP-5 Erasure of a user's records
 
-§12.8 **Storage backends in erasure scope:** gains a row for idempotency records in Postgres, whose erased data is the user's records, found by `(tenant_id, subject)` with the subject equal to the erased user's id, whatever their session id. The **`DeleteByUser` dependency-ordered deletion sequence** gains a step that deletes them. The records hold no foreign key to any other store and no store refers to them, so the step's position is free; it runs before `SessionStore`, with the other stores that hold data about the user's sessions.
+§12.8 **Storage backends in erasure scope:** has a row for idempotency records in Postgres, whose erased data is the user's records, found by `(tenant_id, subject)` with the subject equal to the erased user's id. The **`DeleteByUser` dependency-ordered deletion sequence** has a step that deletes them, and tenant deletion Phase 4 deletes the tenant's records by `tenant_id`. The Postgres store and `MemoryStore` carry `DeleteByUser(ctx, tenantID, subject)` and `DeleteByTenant(ctx, tenantID)`, which the erasure wiring in `cmd/lenny-gateway` registers under the `IdempotencyStore` name of `pkg/storage/erasure/order.go`. The 24-hour garbage-collection sweep stays. Under decision 8 a record names only its own subject, so erasure deletes every record that holds the erased user's identity.
 
-The Postgres store gains `DeleteByUser(ctx, tenantID, subject)`, and `MemoryStore` the same method. The erasure wiring in `cmd/lenny-gateway` registers an eraser under a new `canonicalRank` name in `pkg/storage/erasure/order.go`. The validators refuse a name that a path neither wires nor exempts, so tenant deletion Phase 4 wires the same store to delete the tenant's records by `tenant_id`, which §12.8 Phase 4 states in the same edit. The 24-hour garbage-collection sweep stays, and the eraser removes a user's records before the sweep reaches them.
+### IP-6 The rotation chain and the principal source
 
-The §12.9 row for idempotency records is unchanged: the records stay T3, and the erasure deadline of T3 data applies to them.
+Every Lenny mint writes the `rch` claim:
 
-### IP-6 The acting party
+- The Token Service decides before it signs whether the exchange is a self-rotation, the decision that sets the claim, the audit `exchange_type` `admin_rotation`, and the revocation of the replaced token. A self-rotation copies the subject's chain, which is the subject's `rch` claim, or its `jti` when the claim is absent. Every other exchange starts a new chain, whose value is the issued token's `jti`.
+- The bootstrap admin-credential rotation copies the chain of the token in the `lenny-admin-token` Secret, and the first bootstrap mint starts a new chain.
+- An impersonation bearer starts a new chain.
+- A playground bearer carries the chain of its mode (IP-7).
 
-Decision 5 adds the acting party to the record scope. `idempotency.Key` gains `ActSubject` and `ActSessionID`, the `sub` and the `session_id` of the principal's `act` claim, each empty when the bearer carries no `act` claim. `idempotencymw.Options.PrincipalFromRequest` returns an `idempotency.Key` whose value the middleware ignores, and `seam.Caller` (GWSEAM-RequestCaller) gains the two fields, which the API front fills from `authmw.Principal.Act`, so the REST middleware and the MCP hook resolve one scope. Migration 0207 truncates `idempotency_keys`, adds `act_sub TEXT NOT NULL DEFAULT ''` and `act_session_id TEXT NOT NULL DEFAULT ''`, and makes the primary key `(tenant_id, subject, session_id, act_sub, act_session_id, idempotency_key)`. §11.5 **Mechanism.** names the two columns. User erasure deletes a user's records whatever acting party they name, because it finds them by subject.
+`jwt.Claims` carries `rch` as `RotationChain`. `normalizeUserBearer` clears `rch` and `act`, because a token an IdP signed can carry any payload. The key set and the OIDC verifier report their source, `lenny` and `idp`; `MultiVerifier`, `ClaimChecker`, and `TenantClaimVerifier` report the source of the member or the inner verifier that accepted the token; and the gateway tags the embedded OIDC member of §17.4 as `idp`. `authmw.Principal` gains `Source` and `Chain`:
 
-The impersonation bearer and the playground session-capability bearer carry no `act` claim, so they share the user's own scope. Open decision O4 asks how each is scoped apart, and open decision O5 asks whether erasure also deletes the records that name the erased user only as the acting party.
+| Source | Chain |
+| :-- | :-- |
+| `lenny` | The token's `rch` claim, or its `jti` when the claim is absent. A token with neither has no chain. |
+| `idp` | The token's `iss` with its `azp`; else its `iss` with its `client_id` (RFC 9068); else its `iss` with its `aud` values, sorted. |
+| `agent` | The calling session's id, which does not change for the life of the session, so a pod-path call keeps replay across a retry. |
+| `service` | Open decision O9. Until the owner answers, the principal has no chain and a keyed request is refused. |
+| `dev` | Open decision O9, as for `service`. |
+
+Nothing infers the source from the principal's `JTI`, `CallerType`, or `SessionID`. `seam.Caller` (GWSEAM-RequestCaller) carries the source and the chain, which `pipeline.Callers` copies from the principal, and drops the acting-party fields of the earlier build.
+
+### IP-7 The playground chain
+
+- `oidc` mode: `/playground/auth/callback` generates a 256-bit random chain with the playground session record and stores it in the record, and every bearer minted against the record carries it. The cookie value is never the chain.
+- `apiKey` mode: the bearer's chain is `pg:` followed by the hexadecimal SHA-256 digest of the pasted subject token's chain, computed as the auth middleware computes the chain for the subject's source.
+- `dev` mode: each mint starts a new chain, the bearer's `jti`.
+
+### IP-8 The retry cost
+
+A key replays only for a bearer of the chain that stored it. A holder of a Lenny-issued token keeps replay across a refresh only by self-rotation with the subject's full `audience` and the same `scope`. A re-narrowing, a new mint, or a retry after the token's `exp` runs the operation again, and a pending original does not block it, because the retry's scope differs. An IdP-direct client keeps replay across a refresh, because the chain of an IdP token names the issuer and the client rather than the token, and so does a pod-path call. §11.5 and `docs/client-guide/authentication.md` state the cost, and the rotation example of the client guide passes the full `audience`.
+
+### IP-9 Replay admission (step 0178.S4)
+
+Before a replay, the gateway runs a closed list of checks:
+
+- The creating-caller check of §10.2 **Signing topology** runs on the routes and MCP tools that create sessions: `POST /v1/sessions`, `POST /v1/environments/{name}/sessions`, `POST /v1/sessions/start`, `POST /v1/sessions/{id}/derive`, `lenny/create_session`, and `lenny/delegate_task`.
+- The §11.4 gate and the Article 18 restriction run where the handler runs them: on the session-creating REST routes and `lenny/create_session`, and on `POST /v1/sessions/{id}/tool-use/{toolCallId}/approve` and `.../deny`.
+- The operation check of 0138's narrowing runs for a narrowed request. It does not exist in the tree, so the hook admits every request until step 0138.S2 adds it.
+
+Resource-state, quota, and body-dependent capability checks are not rerun. A refused replay returns the check's refusal, is not stored, and leaves the record in place. A creating-caller refusal at replay writes its `token.exchanged` rejection row with the `exchange_type` `session_mint_replay`. The checks run as a per-route admit hook of the REST middleware keyed by the mux pattern, which the composition root fills from the session core and the platform tools seam, and as an admit hook of the MCP hook keyed by the tool. A REST `Idempotency-Key` on a `POST /mcp` JSON-RPC call runs the admit hook of the tool the call names.
+
+### IP-10 Refusals that are not stored (step 0178.S4)
+
+The middleware does not store a `403` response whose code is `FORBIDDEN`, `USER_INVALIDATED`, or `ERASURE_IN_PROGRESS`, the refusals of the creating-caller check, the §11.4 gate, and the Article 18 restriction; a response whose code is `OPERATION_NOT_PERMITTED_FOR_RESOURCE`; or a `429` response whose code is `QUOTA_EXCEEDED`. It releases the pending claim, as it does for a `5xx`, so a retry after the condition clears runs the operation. An MCP tool error is not stored already.
+
+## Overlaps with other changes
+
+- **0166 DP-1.** A `session.create` that a runtime calls with an idempotency key under DP-1 is deduplicated by the child row the gateway stores under the parent's session (DPR-9), and files no §11.5 record. A pod-path call to a §11.5 operation, such as `lenny/delegate_task` over `LNK-GWCONTROL` today, files a §11.5 record under the `agent` source and the calling session's chain. The two mechanisms do not read each other's records, so a parent that sends one key through both runs the operation once on each.
+- **0138's removal of the MCP `idempotencyKey`.** When 0138 removes the MCP API, the `idempotencyKey` tool argument and the MCP hook leave with it, and the pod-path platform tools lose §11.5 deduplication. A runtime then deduplicates child creation through DP-1's `session.create` key, and a client through the REST `Idempotency-Key`. The `agent` source and its chain stay for any pod-path call that reaches a REST route with the header.
+- **0138 R5.** R5's scope lists give way to this record scope: the bound session and the acting party (decisions 3, 5, and 6) are replaced by the chain, the token's `azp` or `client_id` enters through the IdP chain, and R5 keeps its effective audience and its operation check, which IP-1 and IP-9 leave hooks for.
 
 ## Worked example
 
-`alice` and `bob`, two users of tenant `acme`, each send `POST /v1/sessions` with `Idempotency-Key: k1` and the same body. Today `bob` receives the 201 response stored for `alice`, with alice's session id and her upload token. After this change, their user tokens are bound to no session. `alice`'s request is filed under `(acme, alice, "", k1)` and `bob`'s under `(acme, bob, "", k1)`, so `bob`'s request creates his own session. When `alice` retries with `k1`, she receives her stored response. `alice`'s session `s1`, whose bearer is bound to `s1`, calls `lenny/delegate_task` with `idempotencyKey: "child-1"`, and the record is filed under `(acme, alice, s1, child-1)`. The same call with the same key and arguments from her session `s2` finds nothing and creates its own child. A delegation token for `alice` whose `act` claim names her session `s1` sends `POST /v1/sessions` with `k1` and the same body, and the record is filed under `(acme, alice, "", alice, s1, k1)`, so it creates its own session rather than receiving `alice`'s. An hour later a tenant admin erases `alice`. The erasure job deletes every record filed under `(acme, alice, ...)`, including `k1` and `child-1`, and leaves `bob`'s record in place.
+`alice` and `bob`, two users of tenant `acme`, each send `POST /v1/sessions` with `Idempotency-Key: k1` and the same body through their own Lenny tokens. `alice`'s token carries `rch: c-a`, so her record is filed under `acme`, `alice`, and the digest of `(lenny, c-a, POST, POST /v1/sessions, {}, "", k1)`; `bob`'s under his own subject and chain, so he creates his own session. `alice` rotates her token with `audience=lenny-gateway` and the same scope, and the new token carries `rch: c-a`; her retry with `k1` replays her stored response. A delegation child minted from `alice`'s token, an impersonation bearer for `alice`, and a playground bearer minted from her token each carry their own chain, so each creates its own session with `k1`. `alice` then sends `POST /v1/sessions/s1/finalize` and `POST /v1/sessions/s2/finalize` with one key and empty bodies, and each runs, because the path parameter differs. An hour later a tenant admin erases `alice`; the erasure job deletes every record under `(acme, alice)` and leaves `bob`'s.
 
 ## Limits, and alternatives rejected
 
-- The scope follows the bearer's subject, the session the bearer is bound to, and the acting party its `act` claim names. Two bearers with the same subject, the same bound session or none, and the same acting party or none share records, whatever else differs between them: the impersonation and playground bearers share the user's records (open decision O4), and two delegation tokens that name the same acting party share theirs (open decision O6).
-- Option (b) of decision 3, keeping the scope at the tenant and the subject for a bearer bound to a session, was not taken.
-- Option (b) of decision 1, keeping per-tenant scoping and documenting it, was not taken.
+- Two IdP tokens of one subject that name the same client, or name none and carry the same audiences, share a scope. §11.5 states the limit.
+- A Lenny-token holder that refreshes by anything other than a self-rotation loses replay, and its retry runs the operation again (IP-8).
+- Option (b) of decision 1, keeping per-tenant scoping, was not taken. Decisions 3, 5, and 6 gave way to decision 8.
+- The simpler alternative of decision 8, deduplicating by subject, route, path parameters, and key, and releasing a stored credential only to the chain that stored it, was not taken.
 
 ## Specification and non-specification changes
 
-- `spec/11_policy-and-controls.md`: §11.5, **Mechanism.**
-- `spec/12_storage-architecture.md`: §12.8, **Storage backends in erasure scope:**, the **`DeleteByUser` dependency-ordered deletion sequence**, and tenant deletion Phase 4 (IP-5).
-- `migrations/`: a new migration for `idempotency_keys` (0206), and a second one for the acting party (0207, IP-6).
-- `spec/interfaces/gateway-seams.md`: the summary of GWSEAM-RequestCaller names the act claim's `sub` and `session_id` (IP-6).
-- `pkg/idempotency`: `Key.Subject` and its validation.
-- `pkg/idempotency/idempotencymw` and `pkg/idempotency/idempotencymw/pgstore`: the store interface, the stores, the credential wrapper, and the resolver.
-- `pkg/gateway/platformtools/mcp`: `IdempotencyConfig` and `dispatchIdempotent`.
-- `pkg/storage/erasure`: the new store name in `canonicalRank`.
-- `cmd/lenny-gateway`: the resolver wiring in `httpsurface.go`, and the user and tenant erasers in the erasure wiring.
+- `spec/11_policy-and-controls.md`: §11.5, **Mechanism.**, the replay admission, and the responses that are not stored.
+- `spec/13_security-model.md`: §13.3, **Rotation chain.** and the `rch` row of the claim table.
+- `spec/10_gateway-internals.md`: §10.2, the `user_bearer` normalization.
+- `spec/27_web-playground.md`: §27.3.1, the playground chain.
+- `spec/12_storage-architecture.md`: §12.8, the erasure-scope row and `DeleteByUser` step 17.
+- `spec/16_observability.md`: §16.7, the `session_mint_replay` value of `exchange_type` (step 0178.S4).
+- `spec/interfaces/gateway-seams.md`: the summary of GWSEAM-RequestCaller.
+- `migrations/`: 0206 (steps 0178.S1 and 0178.S2), and 0207 rewritten for the scope digest.
+- `pkg/auth/jwt`: the `rch` claim, the source each verifier reports, and the normalization.
+- `pkg/auth`: the principal source values.
+- `pkg/auth/authmw`: `Principal.Source` and `Principal.Chain`.
+- `pkg/tokenservice`, `pkg/gateway/api/admintoken`, `pkg/credential/impersonation`, and `pkg/gateway/playground`: the `rch` claim at each mint.
+- `pkg/idempotency`, `pkg/idempotency/idempotencymw`, and `pkg/idempotency/idempotencymw/pgstore`: the scope, its digest, the stores, the route resolution, the admit hook, and the refusals that are not stored.
+- `pkg/gateway/platformtools/mcp`: the MCP scope and admit hook.
+- `pkg/gateway/seam` and `pkg/gateway/api/pipeline`: the caller's source and chain.
+- `pkg/auth/callercheck`, `pkg/gateway/core/session/sessionserver`, and `pkg/gateway/core/toolops`: the replay checks.
+- `cmd/lenny-gateway`: the verifier tags, the resolvers, and the admit hooks.
 
 ## Documentation
 
-- `docs/api/rest.md` (client developer): the idempotency section states that a key is scoped to the calling user within the tenant, and that a key sent with no authenticated subject is refused.
+- `docs/api/rest.md` (client developer): the idempotency section states the scope by credential chain, route, and path parameters, the refusals `principal_subject_required` and `principal_chain_required`, the checks a replay runs, and the responses that are not stored.
 - `docs/api/mcp.md` (client developer): the same for `idempotencyKey`.
-- `docs/operator-guide/security.md` (operator): the GDPR erasure section states that user erasure deletes the user's idempotency records.
-- `docs/api/rest.md`, `docs/api/mcp.md`, and `docs/operator-guide/security.md` (client developer and operator): a key is also scoped to the acting party of the credential's `act` claim, a credential with no `act` claim shares the user's scope, which includes the impersonation and playground credentials, and the table's actor columns (IP-6).
+- `docs/client-guide/authentication.md` (client developer): the retry cost of a refresh, and the rotation example passes the full `audience`.
+- `docs/operator-guide/security.md` (operator): the `idempotency_keys` key, migration 0207 and its upgrade window, and the erasure of a user's records.
 
 ## Tests
 
-- Unit, `pkg/idempotency`: a key with an empty subject fails validation. Cites §11.5 (Idempotency).
-- Unit, `pkg/idempotency/idempotencymw`: two subjects of one tenant with the same key and body each run the operation and each replay their own response; the same subject replays; two bearers of one subject bound to different sessions each run the operation, and a bearer bound to no session does not share a record with either; a request with a key and no subject is refused with `401` before any claim; the credential wrapper passes the scope through. Cites §11.5 (Idempotency).
-- Unit, `pkg/gateway/platformtools/mcp`: the MCP hook claims under the principal's scope, two subjects with the same `idempotencyKey` do not share a result, and two sessions of one subject with the same `idempotencyKey` on `lenny/delegate_task` do not share a child handle. Cites §11.5 (Idempotency).
-- Component, `tests/component/stores`: the Postgres store keys rows by tenant, subject, session id, and key, and the migration leaves the table empty with the new primary key and the empty-string default for the session id. Cites §11.5 (Idempotency).
-- Contract, `tests/contract/rest_idempotency`: `bob`'s `POST /v1/sessions` with `alice`'s key and body creates a second session. Cites §11.5 (Idempotency).
-- Load_local: concurrent claims of one key by two subjects both succeed, and concurrent claims by one subject collapse to one execution, under `-race`. Cites §11.5 (Idempotency).
-- Security, `tests/security`: a user of the same tenant who replays another user's key and body receives neither that user's session id nor an upload token. Cites §11.5 (Idempotency).
-- Unit, `pkg/idempotency/idempotencymw` and its Postgres store: `DeleteByUser` removes every record of one subject in one tenant, under every session id, and leaves the records of other subjects and other tenants. Cites §12.8 (Compliance Interfaces).
-- Unit, `pkg/storage/erasure`: the user and tenant erasure orders both wire the idempotency store, and the order validators accept them. Cites §12.8 (Compliance Interfaces).
-- Integration, `tests/integration`: a real user erasure on the compose stack, after the erased user and another user of the tenant each stored a response, leaves no record of the erased user and keeps the other user's. The erasure completeness check, `TestErasureDeletesTheUsersRowsInEveryWiredStore_spec_12_8`, covers the new store. Cites §12.8 (Compliance Interfaces).
-- Unit, `pkg/idempotency/idempotencymw`, `pkg/gateway/platformtools/mcp`, `pkg/gateway/api/pipeline`, and `cmd/lenny-gateway`: a bearer of the user whose `act` claim names a delegating party, a second parent session of that party, another party, and a party with no session each run the operation once with the user's key and body, in either order, and each retry replays its own response; the stores and the credential wrapper key records by the acting party; `DeleteByUser` removes the user's records under every acting party; the caller identity and the gateway resolver copy the act claim's `sub` and `session_id`. Cites §11.5 (Idempotency) and GWSEAM-RequestCaller (IP-6).
-- Component, `tests/component/stores` and `tests/component/migrations`: the Postgres store keys rows by the acting party, and migration 0207 empties the table, adds the actor columns with empty-string defaults to the primary key, and rolls back to the key of migration 0206. Cites §11.5 (Idempotency) (IP-6).
-- Contract, `tests/contract/rest_idempotency`, and security, `tests/security`: through the auth middleware's bearer path, an `a2a_delegation` bearer of alice with alice's key and body creates its own session and receives neither alice's session id nor her upload token, and alice receives none of the delegate's. Cites §11.5 (Idempotency) (IP-6). The impersonation and playground bearers wait on open decision O4.
+- Unit, `pkg/idempotency`: validation refuses an empty chain; the digest separates every scope dimension and is stable under path-parameter order. Cites §11.5 (Idempotency).
+- Unit, `pkg/tokenservice`: a self-rotation copies the subject's chain, or its `jti` when the subject has none; a narrowing, a child, and an exchange by another caller start a new chain; the rotation decision precedes the signature. Cites §13.3 (Credential Flow).
+- Unit, `pkg/gateway/api/admintoken`, `pkg/credential/impersonation`, and `pkg/gateway/playground`: the bootstrap rotation copies the chain, an impersonation bearer starts one, and the playground chain per mode. Cites §13.3 and §27.3.1.
+- Unit, `pkg/auth/jwt` and `pkg/auth/authmw`: normalization clears `rch` and `act`; each verifier and `MultiVerifier` report the source; the principal's chain per source, including an IdP token with `azp`, with `client_id`, and with audiences only. Cites §10.2 and §11.5.
+- Unit, `pkg/idempotency/idempotencymw`, `pkg/gateway/platformtools/mcp`, and `cmd/lenny-gateway`: a delegate, siblings, a self-relabelled child, an impersonating admin, a playground bearer, and a token narrowed by another caller each run the operation apart from the user; a self-rotation and an IdP refresh replay; a re-narrowing runs again; one key on two routes or two sessions runs twice; a keyed request with no chain is refused with `401` before any claim; the route resolver reaches the inner mux. Cites §11.5.
+- Component, `tests/component/stores` and `tests/component/migrations`: the Postgres store keys rows by tenant, subject, and scope digest, and migration 0207 empties the table, drops `session_id`, keys the table by the digest, and rolls back to the key of 0206. Cites §11.5.
+- Contract, `tests/contract/rest_idempotency`: through the auth middleware's bearer path, the cases above that a credential's claims decide. Cites §11.5.
+- Security, `tests/security`: an impersonation bearer, a playground bearer, a delegation child, and a narrowed token that reuse the user's key and body receive none of the user's stored responses, and the user receives none of theirs. Cites §11.5.
+- Unit, contract, and security (step 0178.S4): an invalidated, restricted, or refused bearer's replay of a stored create is refused and leaves the record; a refused replay writes the `session_mint_replay` row; a retry after a quota refusal runs; an admitted replay returns the stored response. Cites §11.5.
+- Each isolation case has a mutation check: the test fails when the dimension that separates it is removed from the scope.
