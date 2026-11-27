@@ -1,6 +1,7 @@
 ---
 id: UPLOAD-I14
-status: open
+status: planned
+change: 0182.S2
 kind: spec-defect
 severity: medium
 requirements: []

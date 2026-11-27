@@ -11,7 +11,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | Building | 4 |
 | Ready | 4 |
 | Waiting on decisions | 31 |
-| Blocked | 161 |
+| Blocked | 163 |
 | Landed | 23 |
 | Cancelled | 3 |
 
@@ -253,6 +253,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0170.S4](0170-budgets/steps.md#0170s4-storage-budgets) | Storage budgets | Blocked | 0170.S1, 0131.S4, 0121.S4, 0146.S1; a part waits on 0170.S3, 0144.S1, 0135.S4, 0153.S2 |
 | [0170.S6](0170-budgets/steps.md#0170s6-external-charges) | External charges | Blocked | 0170.S1, 0170.S2, 0124.S2; a part waits on 0127.S4, 0146.S1, 0135.S5, 0146.S2, 0170.S3, 0139.S1 |
 | [0178.S5](0178-idempotency-keys-by-principal/steps.md#0178s5-self-rotation-in-the-client-sdk-and-cli) | Self-rotation in the client SDK and CLI | Blocked | 0178.S3 |
+| [0182.S1](0182-client-chosen-upload-secret/steps.md#0182s1-the-client-chosen-upload-secret) | The client-chosen upload secret | Blocked | 0177.S4 |
+| [0182.S2](0182-client-chosen-upload-secret/steps.md#0182s2-retirement-of-the-restore-and-the-upload-token-key-ring) | Retirement of the restore and the upload-token key ring | Blocked | 0182.S1 |
 | [0117.S14](0117-gateway-package-layout/steps.md#0117s14-session-row-package) | Session row package | Landed |  |
 | [0175.S1](0175-session-lifecycle-model/steps.md#0175s1-review-and-model-of-the-session-lifecycle) | Review and model of the session lifecycle | Landed |  |
 | [0176.S1](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s1-the-pipeline-mark-and-the-erasure-wait) | The pipeline mark and the erasure wait | Landed |  |
@@ -317,3 +319,4 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0178](0178-idempotency-keys-by-principal/change.md) | Idempotency keys scoped by principal | `In progress` | 2 of 5 | 2 |
 | [0179](0179-upload-token-model/change.md) | A formal model of the upload-token keys and consumed state | `In progress` | 1 of 1 | 3 |
 | [0180](0180-audit-chain-model/change.md) | A formal model of the audit chain and redaction receipts | `In progress` | 1 of 1 | 14 |
+| [0182](0182-client-chosen-upload-secret/change.md) | Client-chosen upload secret | `Draft` | 0 of 2 | 7 |

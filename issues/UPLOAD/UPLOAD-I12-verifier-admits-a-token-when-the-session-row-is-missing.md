@@ -1,6 +1,7 @@
 ---
 id: UPLOAD-I12
-status: open
+status: planned
+change: 0182.S1
 kind: build-gap
 severity: low
 requirements: []

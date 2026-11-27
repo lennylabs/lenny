@@ -1,6 +1,7 @@
 ---
 id: UPLOAD-I5
-status: open
+status: planned
+change: 0182.S2
 kind: question
 severity: low
 requirements: []

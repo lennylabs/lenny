@@ -1,6 +1,7 @@
 ---
 id: UPLOAD-I3
-status: open
+status: planned
+change: 0182.S2
 kind: build-gap
 severity: low
 requirements: []
