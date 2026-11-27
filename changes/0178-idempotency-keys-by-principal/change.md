@@ -1,6 +1,6 @@
 # Idempotency keys scoped by principal
 
-Status: `In progress`, revision 6, 2026-11-26.
+Status: `In progress`, revision 7, 2026-11-26.
 
 ## Problem
 

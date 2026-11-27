@@ -1,6 +1,7 @@
 ---
 id: APICONV-I3
-status: open
+status: planned
+change: 0178.S3
 kind: spec-defect
 severity: medium
 requirements: []
