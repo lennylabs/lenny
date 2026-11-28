@@ -1,6 +1,6 @@
 # Flaky test fixes and gate coverage across tiers
 
-Status: `In progress`, revision 4, 2026-11-28.
+Status: `In progress`, revision 5, 2026-11-28.
 
 ## Problem
 
@@ -37,7 +37,7 @@ The change covers the three tests and their fixtures, where the embedded-manifes
 
 The secret-probe test waits until the API server's authorizer allows the grant before its first probe, by asking the API server through a `SubjectAccessReview` until the answer is yes or a deadline passes. The stack tests hand the forwarder the listener they opened rather than its port number, through a seam in the package that the forwarder's two legs bind through. The Postgres fixture waits up to 60 seconds for a container to start, as the MinIO and fake GCS fixtures do (decision 1).
 
-The embedded-manifest check runs in the gate image before a code merge, as open decision O2 settles.
+The embedded-manifest check runs in the gate image before a code merge, as decision 3 settles.
 
 A gate run with `--cover` also builds the component and contract tests with coverage of the changed packages, and merges their profiles into the unit tier's profile before it hashes the profile. `lenny-test coverage --diff` then reads one profile that holds the lines any of the three tiers reached, under the hash and verdict checks of 0172 decisions 18, 24, and 25. Whether the gate adopts it depends on the time it adds, which open decision O3 settles after the measurement under "Validation owed" in `steps.md`.
 
@@ -73,7 +73,7 @@ After `startAPI` creates the `RoleBinding`, it polls a `SubjectAccessReview` for
 
 ### EM-1 The embedded-manifest check in the gate image
 
-As open decision O2 settles.
+As decision 3 settles: a generator check in the static tier, skipped on a host whose helm differs from the gate image's.
 
 ### CV-1 Coverage flags on the component and contract tiers
 
@@ -103,8 +103,8 @@ The verdict records the tiers whose profiles the run merged as `gate.cover_tiers
 - Specification: none.
 - Tests and fixtures: `tests/component/secretprobe/secretprobe_envtest_test.go`; `pkg/embedded/stack/bringup_test.go`, `lifecycle_test.go`, `stack_test.go`, `tlsproxy_test.go`, and `testsupport_test.go`; `tests/testinfra/containers/postgres.go` and a unit test of its default, `postgres_defaults_test.go` (decision 1); `tests/testinfra/containers/redis.go`, `minio.go`, and the other fixtures' cleanup terminations, with unit tests of the defaults (decision 2).
 - Code: `pkg/embedded/stack/tlsproxy.go` (the `listenTCP` seam).
-- Merge gate: `cmd/lenny-test/` (CV-1 to CV-3, and EM-1 under O2), and the placement of `embedded_manifests_sync_test.go` under O2.
-- Records: `TESTING.md` ("Restricted runs and coverage" and "Verdict"), `cmd/lenny-test/README.md`, and, once O3 is settled, the rule texts that say `--cover` writes the unit run's profile (`.claude/rules/git-workflow.md`, "v1 merge policy", and `.claude/rules/test-coverage.md`, "How to run").
+- Merge gate: `cmd/lenny-test/` (CV-1 to CV-3, and EM-1), and the move of `embedded_manifests_sync_test.go` to `tests/static` (decision 3).
+- Records: `TESTING.md` ("Restricted runs and coverage" and "Verdict"), `cmd/lenny-test/README.md`, and, under decision 4, the rule texts that say `--cover` writes the unit run's profile (`.claude/rules/git-workflow.md`, "v1 merge policy", and `.claude/rules/test-coverage.md`, "How to run").
 
 ## Documentation
 
