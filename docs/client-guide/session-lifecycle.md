@@ -99,7 +99,7 @@ Authorization: Bearer <token>
 
 {
   "runtime": "claude-worker",
-  "uploadTokenDigest": "892431293710413232fe3aa0c904db2334735bf6a6ee0494c1ea7464cc7f12ff",
+  "uploadTokenDigest": "<the lowercase hexadecimal SHA-256 of the upload token>",
   "pool": "default-pool",
   "labels": {
     "project": "my-app",
@@ -164,7 +164,7 @@ Upload each file as the raw request body. The request carries the session's uplo
 POST /v1/sessions/sess_abc123/upload
 Content-Type: application/octet-stream
 Authorization: Bearer <token>
-X-Lenny-Upload-Token: WNAYAkZXhQT_-2tH8lPtj8X0HJLJ_L-AUIHHL-WJ1wA
+X-Lenny-Upload-Token: <the upload token>
 
 <file contents>
 ```
@@ -198,7 +198,7 @@ When the session was created without a workspace plan, the finalize body binds o
 POST /v1/sessions/sess_abc123/finalize
 Content-Type: application/json
 Authorization: Bearer <token>
-X-Lenny-Upload-Token: WNAYAkZXhQT_-2tH8lPtj8X0HJLJ_L-AUIHHL-WJ1wA
+X-Lenny-Upload-Token: <the upload token>
 
 {
   "workspacePlan": {

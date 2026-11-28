@@ -31,7 +31,7 @@ func TestValidSecretAcceptsOnlyTheBase64URLFormat(t *testing.T) {
 		{"plus", strings.Repeat("a", 42) + "+", false},
 		{"slash", strings.Repeat("a", 42) + "/", false},
 		{"padding", strings.Repeat("a", 42) + "=", false},
-		{"HMAC token", "sess_abc.1767225600." + strings.Repeat("0f", 32), false},
+		{"the HMAC form", "sess_abc.1767225600." + strings.Repeat("0f", 32), false},
 	}
 	for _, tc := range cases {
 		if got := uploadtoken.ValidSecret(tc.in); got != tc.want {

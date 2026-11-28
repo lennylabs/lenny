@@ -100,7 +100,7 @@ func TestCreateRefusesAMissingOrMalformedDigest(t *testing.T) {
 		"too long":     good + "0",
 		"uppercase":    strings.ToUpper(good),
 		"not hex":      "g" + good[1:],
-		"a raw secret": "WNAYAkZXhQT_-2tH8lPtj8X0HJLJ_L-AUIHHL-WJ1wA",
+		"a raw secret": strings.Repeat("A", 43),
 	}
 	for name, digest := range cases {
 		t.Run(name, func(t *testing.T) {
