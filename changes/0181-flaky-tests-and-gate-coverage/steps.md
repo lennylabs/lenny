@@ -42,7 +42,7 @@ EM-1, as open decision O2 settles. Under (a), the check moves to the static tier
 CV-1 to CV-4 in `cmd/lenny-test`, with their unit tests, and "Restricted runs and coverage" and "Verdict" in `TESTING.md` and the `--cover` line of `cmd/lenny-test/README.md`. The step is built and measured under "Validation owed", and it merges only when open decision O3 adopts it; the rule texts that O3 names change in the same step. The diff touches `cmd/lenny-test/`, so it is reviewed with the `review` skill before it merges.
 
 ### 0181.S5 The Redis start timeout and the container stop timeouts
-- status: Planned
+- status: Building
 - ruled-ready: 2026-11-27, the owner answered "GATE-I19: ok" in chat, recorded as decision 2
 - lanes: [code]
 - depends-on: []
