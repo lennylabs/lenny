@@ -97,6 +97,9 @@ class Helper {
   private gatewayUrl: string;
   private tenantId: string;
   private client?: Client;
+  // The upload token seed the helper keeps for its lifetime, as a client
+  // that retries a keyed create persists one (section 7.1).
+  private seed: Uint8Array = crypto.getRandomValues(new Uint8Array(32));
 
   constructor() {
     this.gatewayUrl = process.env.LENNY_GATEWAY_URL ?? '';
@@ -184,9 +187,9 @@ class Helper {
     try {
       const res = await this.client!.createSession(
         req,
-        key ? { idempotencyKey: key } : {},
+        key ? { idempotencyKey: key, uploadSecretSeed: this.seed } : {},
       );
-      return { ok: true, result: sessionResult(res, { upload_token: res.uploadToken }) };
+      return { ok: true, result: sessionResult(res, { upload_token: res.uploadSecret }) };
     } catch (err) {
       return errResponse(err);
     }

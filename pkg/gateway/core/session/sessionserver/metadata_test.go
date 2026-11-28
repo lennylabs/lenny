@@ -13,7 +13,6 @@ import (
 
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 )
 
 // spec: §7.1 — CreateSession(runtime, pool, retryPolicy,
@@ -23,13 +22,11 @@ import (
 func newCreateServerWithMetadata(t *testing.T) (*sessionserver.Server, func() string) {
 	t.Helper()
 	clock := func() time.Time { return time.Date(2026, 5, 26, 9, 0, 0, 0, time.UTC) }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("test-secret")})
 	idFn := func() string { return "sess_md" }
 	srv := sessionserver.New(memstore.New(), sessionserver.Options{
-		DevTenantHeader:   true,
-		Clock:             clock,
-		IDFunc:            idFn,
-		UploadTokenIssuer: uploadtoken.NewIssuer(ring, clock),
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          idFn,
 	})
 	return srv, idFn
 }

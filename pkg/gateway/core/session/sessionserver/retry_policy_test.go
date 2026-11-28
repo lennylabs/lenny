@@ -13,7 +13,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/api/v1/session"
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 )
 
 // spec: §7.3 — CreateSession accepts a client-supplied
@@ -23,14 +22,12 @@ import (
 func newCreateServerWithRetryCaps(t *testing.T, caps session.RetryPolicyCaps) *sessionserver.Server {
 	t.Helper()
 	clock := func() time.Time { return time.Date(2026, 5, 26, 10, 0, 0, 0, time.UTC) }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("test-secret")})
 	idFn := func() string { return "sess_rp" }
 	return sessionserver.New(memstore.New(), sessionserver.Options{
-		DevTenantHeader:   true,
-		Clock:             clock,
-		IDFunc:            idFn,
-		UploadTokenIssuer: uploadtoken.NewIssuer(ring, clock),
-		RetryPolicyCaps:   caps,
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          idFn,
+		RetryPolicyCaps: caps,
 	})
 }
 

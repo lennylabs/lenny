@@ -98,6 +98,13 @@ from .types import (
 
 __version__ = "0.1.0"
 
+from .upload_secret import (
+    MIN_UPLOAD_SECRET_SEED_BYTES,
+    derive_upload_secret,
+    new_upload_secret,
+    upload_token_digest,
+)
+
 __all__ = [
     "__version__",
     # client
@@ -138,6 +145,11 @@ __all__ = [
     "MCPServerInfo",
     "InitializeResult",
     "MCPCreateSessionResult",
+    # upload token
+    "MIN_UPLOAD_SECRET_SEED_BYTES",
+    "new_upload_secret",
+    "derive_upload_secret",
+    "upload_token_digest",
     # types
     "CreateSessionRequest",
     "CreateSessionResult",

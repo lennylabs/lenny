@@ -25,6 +25,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/blobstore/miniostore"
 	"github.com/lennylabs/lenny/pkg/checkpoint/partialmanifeststore"
 	"github.com/lennylabs/lenny/pkg/gateway/core/checkpoint/resumechunks"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/containers"
 	"github.com/lennylabs/lenny/tests/testinfra/gateway"
 )
@@ -205,8 +206,9 @@ func TestGatewayPostgresPersistenceE2E(t *testing.T) {
 	//      and its workspace download serves the copied bytes. ----
 	checkpointID := setSnapshotRef(t, ctx, pg.Pool, sid, len("replay-source-workspace"))
 	seedSnapshotObject(t, mio, sid, checkpointID, "replay-source-workspace")
+	_, replayDigest := uploadtokentest.NewSecret()
 	code, replayed := do(http.MethodPost, "/v1/sessions/"+sid+"/replay", "", map[string]any{
-		"replayMode": "prompt_history", "targetRuntime": "echo",
+		"replayMode": "prompt_history", "targetRuntime": "echo", "uploadTokenDigest": replayDigest,
 	})
 	if code != http.StatusCreated {
 		t.Fatalf("replay: status %d (%v)", code, replayed)

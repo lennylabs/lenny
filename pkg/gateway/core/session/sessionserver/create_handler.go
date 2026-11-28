@@ -102,6 +102,12 @@ type CreateSessionRequest struct {
 	// deliveries. It is write-only: the gateway KMS-envelope-encrypts it
 	// at admission and never returns the plaintext on any API. spec: §14. F-14.1.11.
 	CallbackSecret string `json:"callbackSecret,omitempty"`
+
+	// UploadTokenDigest is the required §7.1 digest of the upload token
+	// the client generated for the session: the lowercase hexadecimal
+	// SHA-256 of the token's ASCII bytes. The row records it and marks the
+	// session's upload phase; no response echoes it.
+	UploadTokenDigest string `json:"uploadTokenDigest,omitempty"`
 }
 
 // handleCreate implements POST /v1/sessions. Returns 201 with the

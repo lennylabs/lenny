@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/gateway"
 )
 
@@ -27,7 +28,7 @@ import (
 func TestIdempotencyReplayThroughBinary(t *testing.T) {
 	t.Parallel()
 	gw := gateway.StartWith(t, "--no-environment-policy", "allow-all")
-	body := map[string]any{"runtimeRef": "claude-code"}
+	body := createBody("claude-code")
 
 	first := postWithKey(t, gw.BaseURL(), "key-A", body, "acme")
 	if first["state"] != "created" {
@@ -48,9 +49,9 @@ func TestIdempotencyReplayThroughBinary(t *testing.T) {
 func TestIdempotencyDifferentBodyReusedThroughBinary(t *testing.T) {
 	t.Parallel()
 	gw := gateway.StartWith(t, "--no-environment-policy", "allow-all")
-	postWithKey(t, gw.BaseURL(), "key-B", map[string]any{"runtimeRef": "claude-code"}, "acme")
+	postWithKey(t, gw.BaseURL(), "key-B", createBody("claude-code"), "acme")
 
-	resp := postRaw(t, gw.BaseURL(), "key-B", map[string]any{"runtimeRef": "DIFFERENT"}, "acme")
+	resp := postRaw(t, gw.BaseURL(), "key-B", createBody("DIFFERENT"), "acme")
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("want 422 IDEMPOTENCY_KEY_REUSED, got %d", resp.StatusCode)
@@ -73,7 +74,7 @@ func TestIdempotencyOversizeKeyThroughBinary(t *testing.T) {
 	t.Parallel()
 	gw := gateway.StartWith(t, "--no-environment-policy", "allow-all")
 	resp := postRaw(t, gw.BaseURL(), strings.Repeat("a", 129),
-		map[string]any{"runtimeRef": "claude-code"}, "acme")
+		createBody("claude-code"), "acme")
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("oversize key: want 400, got %d", resp.StatusCode)
@@ -88,7 +89,7 @@ func TestIdempotencyOversizeKeyThroughBinary(t *testing.T) {
 func TestIdempotencyTenantScopedThroughBinary(t *testing.T) {
 	t.Parallel()
 	gw := gateway.StartWith(t, "--no-environment-policy", "allow-all")
-	body := map[string]any{"runtimeRef": "claude-code"}
+	body := createBody("claude-code")
 
 	postWithKey(t, gw.BaseURL(), "key-C", body, "acme")
 
@@ -113,6 +114,13 @@ func postWithKey(t *testing.T, base, key string, body any, tenant string) map[st
 		_ = json.Unmarshal(raw, &out)
 	}
 	return out
+}
+
+// createBody returns a POST /v1/sessions body for runtimeRef with the digest
+// of a fresh upload token, as a client sends it (§7.1).
+func createBody(runtimeRef string) map[string]any {
+	_, digest := uploadtokentest.NewSecret()
+	return map[string]any{"runtimeRef": runtimeRef, "uploadTokenDigest": digest}
 }
 
 func postRaw(t *testing.T, base, key string, body any, tenant string) *http.Response {

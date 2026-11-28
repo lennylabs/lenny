@@ -76,6 +76,10 @@ func seedAccessRows(t *testing.T, store sessionstore.Store) {
 		{ID: "sess_carol", TenantID: "globex", UserID: accessCarol, State: session.StateRunning, CreatedAt: now, UpdatedAt: now},
 		{ID: "sess_alice_globex", TenantID: "globex", UserID: accessAlice, State: session.StateRunning, CreatedAt: now.Add(time.Second), UpdatedAt: now},
 	} {
+		// The rows carry an open upload phase, so a granted caller's
+		// upload or finalize passes the §7.1 upload token check and reaches
+		// the handler's own precondition.
+		sessionserver.SeedUploadPhase(&row)
 		if err := store.Create(context.Background(), row); err != nil {
 			t.Fatalf("seed %s: %v", row.ID, err)
 		}

@@ -56,7 +56,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/streamproxy/sessionevents"
 	idempotency "github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/sdks/client/go/lenny"
 	"github.com/lennylabs/lenny/tests/contract/sdks/harness"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
@@ -185,15 +184,11 @@ func buildGoHelper(t *testing.T) string {
 // t.Cleanup closes it.
 func newGateway(t *testing.T) *httptest.Server {
 	t.Helper()
-	// spec: §7.1 (uploadToken), §7.4 (Upload authorization) — the gateway
-	// mints and verifies the uploadToken as production does, so the SDK's
-	// finalize round trip carries the token the create response returned.
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("sdk-contract")})
-	srv := sessionserver.New(memstore.New(), sessionserver.Options{
-		DevTenantHeader:     true,
-		UploadTokenIssuer:   uploadtoken.NewIssuer(ring, nil),
-		UploadTokenVerifier: uploadtoken.NewVerifier(ring, uploadtoken.NewMemoryTracker(), nil),
-	})
+	// §7.1 (uploadToken format and security properties), §7.4
+	// (Upload authorization) — the gateway verifies the upload token as
+	// production does, so the SDK's finalize round trip carries the token
+	// the SDK generated and whose digest its create sent.
+	srv := sessionserver.New(memstore.New(), sessionserver.Options{DevTenantHeader: true})
 	ts := httptest.NewServer(ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice))
 	t.Cleanup(ts.Close)
 	return ts
@@ -276,7 +271,8 @@ func TestGoClientWireFormatRoundTrip(t *testing.T) {
 		{"terminate", "completed"},
 	} {
 		// spec: §7.4 (Upload authorization) — finalize carries the
-		// uploadToken the create op returned; the other ops ignore it.
+		// upload token the SDK generated at create, which the create op
+		// returns as upload_token; the other ops ignore it.
 		resp := send(t, h, harness.Command{Op: step.op, Args: map[string]any{"id": id, "upload_token": uploadToken}})
 		if !resp.OK {
 			t.Fatalf("%s failed: %v", step.op, resp.Error)

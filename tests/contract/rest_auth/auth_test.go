@@ -23,6 +23,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/auth/jwt"
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 )
 
@@ -50,7 +51,7 @@ func newTestServer(t *testing.T, opts authmw.Options) (*httptest.Server, *jwt.HM
 	opts.Verifier = signer
 	store := memstore.New()
 	srv := sessionserver.New(store, sessionserver.Options{DevTenantHeader: true})
-	wrapped := authmw.Wrap(apifront.Handler(srv), opts)
+	wrapped := authmw.Wrap(uploadtokentest.Wrap(apifront.Handler(srv)), opts)
 	ts := httptest.NewServer(wrapped)
 	t.Cleanup(ts.Close)
 	return ts, signer

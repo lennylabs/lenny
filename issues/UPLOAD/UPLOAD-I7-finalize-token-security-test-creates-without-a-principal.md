@@ -1,9 +1,10 @@
 ---
 id: UPLOAD-I7
-status: open
+status: planned
 kind: test-gap
 severity: medium
 requirements: []
+change: 0182.S1
 ---
 
 # The security test of finalize upload tokens creates its sessions with no principal and fails before it reaches finalize
@@ -26,3 +27,5 @@ The security tier never reaches the finalize checks, so a regression in the uplo
 ## Suggested resolution
 
 Mount the handler behind `ownerprincipal.Wrap` (`tests/testinfra/ownerprincipal`), as the contract suites do, and rerun the test.
+
+Step 0182.S1 of change 0182 rewrites `tests/security/finalize_upload_token_test.go` for the client-chosen upload token, and its probe now creates its sessions through `ownerprincipal.Wrap` with the subject `alice@acme.com`, so the test reaches finalize; the step closes this issue when it lands.

@@ -21,7 +21,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/uploadwire"
 )
@@ -39,9 +38,7 @@ func TestOverStreamRemovesStagedBlob_spec_7_4_14(t *testing.T) {
 	store := memstore.New()
 	blobs := blobstore.NewMemoryStore(nil)
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("upload-secret")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	verifier := uploadtoken.NewVerifier(ring, uploadtoken.NewMemoryTracker(), clock)
+	issuer := newSecretIssuer()
 	tenants := tenantstore.NewMemory()
 	if err := tenants.Create(context.Background(), tenantstore.Tenant{
 		ID: "acme", StorageQuotaBytes: 100,
@@ -49,14 +46,12 @@ func TestOverStreamRemovesStagedBlob_spec_7_4_14(t *testing.T) {
 		t.Fatalf("seed tenant: %v", err)
 	}
 	srv := sessionserver.New(store, sessionserver.Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		IDFunc:              func() string { return "sess_upload" },
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: verifier,
-		Blobs:               blobs,
-		Tenants:             tenants,
-		StorageQuota:        storagequota.NewMemory(),
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          func() string { return "sess_upload" },
+		Blobs:           blobs,
+		Tenants:         tenants,
+		StorageQuota:    storagequota.NewMemory(),
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobs})
 	seedCreatedSession(t, store, "sess_upload", "acme")

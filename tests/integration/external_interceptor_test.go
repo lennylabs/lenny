@@ -23,6 +23,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/gateway"
 	stubinterceptor "github.com/lennylabs/lenny/tests/testinfra/stubs/interceptor"
 )
@@ -316,9 +317,11 @@ func TestExternalRouteChainsGovernTwoStepCreate_spec_4_8(t *testing.T) {
 			do := interceptorReq(t, gw.BaseURL())
 			bootstrapEchoTenant(t, do)
 
+			_, digest := uploadtokentest.NewSecret()
 			code, resp := do(http.MethodPost, "/v1/sessions", "", map[string]any{
-				"runtimeRef": "echo",
-				"userId":     "bob@acme.com",
+				"runtimeRef":        "echo",
+				"userId":            "bob@acme.com",
+				"uploadTokenDigest": digest,
 			})
 			if code != tc.wantStatus {
 				t.Fatalf("POST /v1/sessions: status %d (%v), want %d", code, resp, tc.wantStatus)

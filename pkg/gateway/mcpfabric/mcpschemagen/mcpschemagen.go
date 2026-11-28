@@ -39,6 +39,12 @@ type Options struct {
 	// ExtraRequired adds property names to the schema's `required` list on
 	// top of the OpenAPI-derived required set.
 	ExtraRequired []string
+	// OmitProperties removes request-body properties the tool supplies
+	// itself, from the properties and from the `required` list. A name that
+	// is not a request-body property of the operation fails the
+	// generation, so a renamed OpenAPI field cannot leave the tool
+	// advertising it.
+	OmitProperties []string
 	// Params adjusts how OpenAPI parameters appear as MCP arguments, keyed
 	// by the OpenAPI parameter name. A per-session REST operation names its
 	// path parameter `id`, while the per-session MCP tools take the session
@@ -56,8 +62,7 @@ type Options struct {
 	// Header names header parameters the tool accepts as arguments. The
 	// generator leaves header parameters out by default, because most carry
 	// transport metadata the MCP session supplies (tenant, idempotency). A
-	// tool whose REST operation requires a caller-held header value, such as
-	// the §7.1 uploadToken that every finalize request carries, names it
+	// tool whose REST operation requires a caller-held header value names it
 	// here and usually renames it through Params. A name that is not a
 	// header parameter of the operation fails the generation.
 	Header []string
@@ -107,6 +112,10 @@ func DefaultOverlaps() []OverlapSpec {
 				ExtraProperties: map[string]json.RawMessage{
 					"idempotencyKey": json.RawMessage(`{"type":"string","maxLength":128,"description":"§11.5 idempotency key: a duplicate request with the same key (within 24h) replays the cached result without re-executing."}`),
 				},
+				// §7.1 (uploadToken format and security properties)
+				// — the tool generates the upload token and sends its
+				// digest itself, so uploadTokenDigest is no argument.
+				OmitProperties: []string{"uploadTokenDigest"},
 			},
 		},
 	}, perSessionOverlaps()...)
@@ -115,10 +124,6 @@ func DefaultOverlaps() []OverlapSpec {
 // sessionIDParam renames a per-session operation's `id` path parameter to
 // the `sessionId` argument the per-session MCP tools take.
 var sessionIDParam = ParamOptions{Name: "sessionId", Description: "The target session id."}
-
-// uploadTokenParam renames the X-Lenny-Upload-Token header parameter to the
-// `uploadToken` argument the MCP tools take, matching lenny/upload_files.
-var uploadTokenParam = ParamOptions{Name: "uploadToken", Description: "The §7.1 uploadToken returned by create_session."}
 
 // perSessionOverlaps lists the per-session MCP tools whose REST counterpart
 // is a `/v1/sessions/{id}/...` operation. Each renames the `id` path
@@ -131,22 +136,10 @@ func perSessionOverlaps() []OverlapSpec {
 	byID := Options{Params: map[string]ParamOptions{"id": sessionIDParam}}
 	return []OverlapSpec{
 		{ToolName: "lenny/start_session", OperationID: "postV1SessionsByIdStart", Options: byID},
-		{
-			ToolName:    "lenny/finalize_workspace",
-			OperationID: "postV1SessionsByIdFinalize",
-			Options: Options{
-				// spec: §7.4 Upload Safety (Upload authorization) — every
-				// finalize request carries the §7.1 uploadToken, which the
-				// REST operation takes in the X-Lenny-Upload-Token header.
-				// The tool takes it as the `uploadToken` argument, as
-				// lenny/upload_files does, and forwards it in that header.
-				Params: map[string]ParamOptions{
-					"id":                   sessionIDParam,
-					"X-Lenny-Upload-Token": uploadTokenParam,
-				},
-				Header: []string{"X-Lenny-Upload-Token"},
-			},
-		},
+		// §7.4 Upload Safety (Upload authorization) — the finalize
+		// request's X-Lenny-Upload-Token header is no argument: the tool
+		// presents the upload token lenny/create_session kept (§7.1).
+		{ToolName: "lenny/finalize_workspace", OperationID: "postV1SessionsByIdFinalize", Options: byID},
 		{ToolName: "lenny/terminate_session", OperationID: "postV1SessionsByIdTerminate", Options: byID},
 		{ToolName: "lenny/resume_session", OperationID: "postV1SessionsByIdResume", Options: byID},
 		{ToolName: "lenny/interrupt_session", OperationID: "postV1SessionsByIdInterrupt", Options: byID},
@@ -311,6 +304,14 @@ func BuildToolInputSchema(rawDoc []byte, operationID string, opts Options) (json
 				}
 			}
 		}
+	}
+
+	for _, name := range opts.OmitProperties {
+		if _, ok := properties[name]; !ok {
+			return nil, fmt.Errorf("operation %q: omitted property %q is not a request body property", operationID, name)
+		}
+		delete(properties, name)
+		delete(required, name)
 	}
 
 	// Merge MCP-only extension properties on top of the REST-derived set.

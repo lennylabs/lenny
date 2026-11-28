@@ -24,6 +24,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/gateway"
 )
 
@@ -39,9 +40,10 @@ func TestSessionLifecycleAgainstRealGateway(t *testing.T) {
 	base := gw.BaseURL()
 	client := http.DefaultClient
 
-	// uploadToken is the §7.1 token the create response returns; the
-	// finalize request carries it (§7.4 Upload authorization).
-	uploadToken := ""
+	// uploadToken is the §7.1 token the test generates as the client; the
+	// create sends its digest and the finalize request carries it (§7.4
+	// Upload authorization).
+	uploadToken, uploadDigest := uploadtokentest.NewSecret()
 	post := func(path string, body any) *http.Response {
 		t.Helper()
 		var reader io.Reader
@@ -78,8 +80,9 @@ func TestSessionLifecycleAgainstRealGateway(t *testing.T) {
 
 	// Create.
 	resp := post("/v1/sessions", map[string]any{
-		"runtimeRef": "claude-code",
-		"userId":     "alice@acme.com",
+		"runtimeRef":        "claude-code",
+		"userId":            "alice@acme.com",
+		"uploadTokenDigest": uploadDigest,
 	})
 	if resp.StatusCode != http.StatusCreated {
 		body := decode(resp)
@@ -90,9 +93,8 @@ func TestSessionLifecycleAgainstRealGateway(t *testing.T) {
 	if id == "" {
 		t.Fatalf("missing session id")
 	}
-	uploadToken, _ = body["uploadToken"].(string)
-	if uploadToken == "" {
-		t.Fatalf("create response carries no uploadToken: %v", body)
+	if _, ok := body["uploadToken"]; ok {
+		t.Fatalf("create response carries an uploadToken: %v", body)
 	}
 
 	// Drive through the happy path.
@@ -144,8 +146,9 @@ func TestCrossTenantLookupRejectedAgainstRealGateway(t *testing.T) {
 	base := gw.BaseURL()
 
 	// Create as tenant acme.
+	_, crossTenantDigest := uploadtokentest.NewSecret()
 	req1, _ := http.NewRequest(http.MethodPost, base+"/v1/sessions",
-		bytes.NewReader(mustJSON(map[string]any{"runtimeRef": "claude-code"})))
+		bytes.NewReader(mustJSON(map[string]any{"runtimeRef": "claude-code", "uploadTokenDigest": crossTenantDigest})))
 	req1.Header.Set("Content-Type", "application/json")
 	req1.Header.Set("X-Lenny-Tenant-ID", "acme")
 	req1.Header.Set("X-Lenny-User-ID", "alice@acme.com")

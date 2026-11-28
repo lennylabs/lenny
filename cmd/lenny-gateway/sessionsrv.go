@@ -178,8 +178,6 @@ func (w *gatewayWiring) buildSessionServer(
 			LevelTimeout: time.Duration(*delegationMaxLevelRecoverySeconds) * time.Second,
 			TreeTimeout:  time.Duration(*delegationMaxTreeRecoverySeconds) * time.Second,
 		}),
-		UploadTokenIssuer:   w.uploadIssuer,
-		UploadTokenVerifier: w.uploadVerifier,
 		// F-7.4.7: §7.1 TTL = maxCreatedStateTimeoutSeconds.
 		UploadTokenTTL: time.Duration(*maxCreatedStateTimeoutSeconds) * time.Second,
 		Blobs:          w.blobs,

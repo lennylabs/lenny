@@ -372,6 +372,12 @@ func forwarded(ctx context.Context, f seam.Forwarding) bool {
 
 // Deps carries the gateway services the MCP tools dispatch to.
 type Deps struct {
+	// UploadTokenTTL is the §7.1 upload token lifetime,
+	// maxCreatedStateTimeoutSeconds: the edge lenny/create_session tool
+	// keeps the token it generated for this long. A non-positive value
+	// keeps it for the 300 s default.
+	UploadTokenTTL time.Duration
+
 	// HolderForward forwards lenny/send_message and lenny/cancel_session to
 	// the session's coordinating replica. Nil makes each site run its local
 	// path, which the in-process harnesses that wire one replica rely on.
@@ -867,11 +873,12 @@ func Register(srv *mcp.Server, deps Deps) {
 	// registrar so the moved registration blocks stay byte-identical while
 	// Register reads as the §8.5 tool surface assembled family by family.
 	env := registerEnv{
-		clock:      clock,
-		idFn:       idFn,
-		tenant:     tenant,
-		msgLimiter: msgLimiter,
-		msgScope:   msgScope,
+		clock:         clock,
+		idFn:          idFn,
+		tenant:        tenant,
+		msgLimiter:    msgLimiter,
+		msgScope:      msgScope,
+		uploadSecrets: newUploadSecrets(clock, deps.UploadTokenTTL),
 	}
 
 	// §15.2 session-lifecycle surface: attach_session (when the session store
@@ -919,7 +926,7 @@ func Register(srv *mcp.Server, deps Deps) {
 	// get_session_logs, list_artifacts, get_token_usage, download_artifact,
 	// upload_files). Each dispatches through the §15.2.1 rule-1 shared
 	// service layer so the MCP and REST surfaces cannot diverge. F-15.2.3.
-	registerClientFacingTools(srv, deps, tenant)
+	registerClientFacingTools(srv, deps, tenant, env.uploadSecrets)
 }
 
 // vcsTokenResult is the §26.2 lenny/vcs_token tool result: the HTTP Basic

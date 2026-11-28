@@ -599,6 +599,10 @@ This trigger fires on every INSERT and UPDATE to tenant-scoped tables, rejecting
 An integration test that verifies tenant isolation:
 
 ```python
+import base64
+import hashlib
+import secrets
+
 import requests
 import pytest
 
@@ -645,12 +649,14 @@ def test_cross_tenant_session_invisible(acme_token, globex_token):
 def test_cross_tenant_artifact_invisible(acme_token, globex_token):
     """Artifacts from one tenant must not be downloadable by another."""
 
-    # Acme creates a session with a workspace file
+    # Acme creates a session with a workspace file. The client generates the
+    # session's upload token and sends its SHA-256 digest.
+    upload_token = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
+    digest = hashlib.sha256(upload_token.encode()).hexdigest()
     resp = requests.post(f"{GATEWAY}/v1/sessions",
         headers={"Authorization": f"Bearer {acme_token}"},
-        json={"runtime": "echo"})
+        json={"runtime": "echo", "uploadTokenDigest": digest})
     session_id = resp.json()["session_id"]
-    upload_token = resp.json()["uploadToken"]
 
     # Upload a file as the raw body, then bind a plan that places it at secret.txt
     resp = requests.post(f"{GATEWAY}/v1/sessions/{session_id}/upload",

@@ -296,16 +296,23 @@ type Session struct {
 	// `POST /v1/sessions/{id}/extend-retention` per §15.1.
 	RetentionExpiresAt time.Time
 
-	// UploadTokenDigest is the SHA-256 digest of the §7.1 uploadToken
-	// minted at session creation. The gateway records it so the
-	// row identifies the token the session was created with and the
-	// finalize audit row can name it. Empty when no upload token
-	// was issued for this session (a tested-only path).
+	// UploadTokenDigest is the lowercase hexadecimal SHA-256 of the §7.1
+	// upload token the client generated, which the creating request sent
+	// as uploadTokenDigest. The verifier compares the digest of a
+	// presented token with it. Empty for a session with no upload phase.
 	UploadTokenDigest string
 
-	// UploadTokenExpiry is the absolute expiry of the uploadToken
-	// minted at session creation.
+	// UploadTokenExpiry is the instant after which the upload token is
+	// refused: the creation time plus maxCreatedStateTimeoutSeconds. Zero
+	// for a session with no upload phase, and the verifier refuses a zero
+	// expiry.
 	UploadTokenExpiry time.Time
+
+	// UploadPhase is the §7.1 upload phase marker, UploadPhaseSecret for a
+	// session whose creation recorded a client digest and UploadPhaseNone
+	// (or empty, which the stores write as none) for every other session.
+	// It is written at insert and never changes.
+	UploadPhase string
 
 	// UploadTokenConsumedAt is the instant the uploadToken was
 	// invalidated: the finalizing -> ready write of FinalizeWorkspace sets

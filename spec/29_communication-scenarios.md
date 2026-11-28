@@ -198,7 +198,8 @@ state that the READY signal is one of them.
    places two channels on the gateway-to-store boundary, `CH-EVENTRELAY` and `CH-BINDRELEASE`, which carry the session event backlog and the binding-release fan-out on Redis (§28.5.7), so no register entry covers this write and the step names the store role.
 
 10. `gateway` → `client`, no register entry, the client-to-gateway session REST surface. The gateway
-    returns the session identifier, the upload token, and `sessionIsolationLevel`
+    returns the session identifier and `sessionIsolationLevel`, and no upload token, because the client
+    generated the token and sent its digest in the create request
     ([§7.1](07_session-lifecycle.md#71-normal-flow),
     [§15.1](15_external-api-surface.md#151-rest-api)). Steps 2 through 10 are atomic from the client's
     perspective: a failure at any of them rolls back the pod claim, persists no session row, and returns a
@@ -214,8 +215,8 @@ state that the READY signal is one of them.
     acquisition at session creation.
 
 12. `client` → `gateway`, no register entry, the client-to-gateway session REST surface. The client uploads
-    workspace files and archives with the upload token, which expires at the session creation time plus
-    `maxCreatedStateTimeoutSeconds`, default 300s
+    workspace files and archives with the upload token whose digest it sent, which expires at the session
+    creation time plus `maxCreatedStateTimeoutSeconds`, default 300s
     ([§7.1](07_session-lifecycle.md#71-normal-flow), [§15.1](15_external-api-surface.md#151-rest-api)).
 
 13. `gateway` → `object store`, no register entry, the Artifact Store

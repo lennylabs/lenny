@@ -83,14 +83,16 @@ type IsolationLevel struct {
 }
 
 // CreateSessionResult is the §15.1 POST /v1/sessions response. It
-// embeds the session envelope and adds the §7.1 uploadToken and
-// isolation-level fields.
+// embeds the session envelope and adds the isolation-level fields, and
+// the SDK adds the §7.1 upload token it generated for the session.
 type CreateSessionResult struct {
 	Session
 
-	// UploadToken is the §7.1 single-use upload token. Treat it as a
-	// secret.
-	UploadToken string `json:"uploadToken"`
+	// UploadSecret is the §7.1 upload token CreateSession generated and
+	// whose digest it sent. The response does not carry it. Pass it to
+	// the uploads and to Finalize or FinalizeWorkspace, and treat it as a
+	// secret: never log it or send it anywhere else.
+	UploadSecret string `json:"-"`
 
 	// IsolationLevel echoes the §7.1 sessionIsolationLevel object.
 	IsolationLevel IsolationLevel `json:"sessionIsolationLevel"`

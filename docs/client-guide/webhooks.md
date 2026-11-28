@@ -38,8 +38,7 @@ Authorization: Bearer <token>
 ```json
 {
   "sessionId": "sess_abc123",
-  "state": "running",
-  "uploadToken": "sess_abc123.1712345678.a1b2c3d4e5f6..."
+  "state": "running"
 }
 ```
 

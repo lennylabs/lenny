@@ -22,7 +22,6 @@ package sessionserver
 
 import (
 	"context"
-	"crypto/rand"
 	"net/http"
 	"sync"
 	"time"
@@ -63,7 +62,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantaccessstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/userstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/pkg/workspaceplan"
 	"github.com/lennylabs/lenny/pkg/workspaceplan/envblock"
 	"github.com/lennylabs/lenny/pkg/workspaceplan/vcscred"
@@ -82,8 +80,6 @@ type Server struct {
 	// §15.2.1 rule 1. F-15.2.3.
 	serviceHandler  http.Handler
 	deriveAuditSink DeriveAuditSink
-	uploadIssuer    *uploadtoken.Issuer
-	uploadVerifier  *uploadtoken.Verifier
 	blobs           blobstore.Store
 	executor        executor.Executor
 	transcripts     transcriptstore.Store
@@ -637,8 +633,9 @@ type Server struct {
 	// §15.1 (SERVICE_UNAVAILABLE) — F-5.1.20.
 	incInjectionGateFailClosed func(cause string)
 
-	// uploadTokenTTL is the §7.1 upload-token expiry stamped on
-	// every minted token. The gateway sets this equal to
+	// uploadTokenTTL is the §7.1 upload token lifetime: a session row
+	// that opens an upload phase records its creation time plus this value
+	// as upload_token_expiry. The gateway sets this equal to
 	// `maxCreatedStateTimeoutSeconds` so the token deadline matches the
 	// `created` state deadline. A zero value falls through to
 	// uploadtoken.DefaultTTL (300s). spec: §7.1. F-7.4.7.
@@ -782,22 +779,8 @@ type Options struct {
 	// gateway --session-artifact-retention-seconds flag.
 	DefaultRetention time.Duration
 
-	// UploadTokenIssuer mints the §7.1 uploadToken stamped on every
-	// successful POST /v1/sessions response. When nil, the server
-	// constructs a default issuer backed by a freshly-generated
-	// random key — production callers always supply their own issuer
-	// so tokens survive a process restart.
-	UploadTokenIssuer *uploadtoken.Issuer
-
-	// UploadTokenVerifier validates the X-Lenny-Upload-Token header
-	// on POST /v1/sessions/{id}/upload calls. When nil, the upload
-	// handler skips validation — useful only in tests that pre-create
-	// session rows directly. Production wires this to the same
-	// KeyRing that backs UploadTokenIssuer.
-	UploadTokenVerifier *uploadtoken.Verifier
-
-	// UploadTokenTTL overrides the upload-token expiry stamped on every
-	// minted token. Per §7.1 the token TTL equals
+	// UploadTokenTTL overrides the upload token lifetime that a session
+	// row opening an upload phase records. Per §7.1 the token TTL equals
 	// `maxCreatedStateTimeoutSeconds`; the gateway threads the same
 	// configured timeout through this field and the watchdog's
 	// MaxCreatedSeconds so the two budgets never drift. A non-positive
@@ -1583,8 +1566,6 @@ func New(store sessionstore.Store, opts Options) *Server {
 		deriveLock:                 opts.DeriveLock,
 		persistDeriveFailureRows:   opts.PersistDeriveFailureRows,
 		incDeriveFailureAudit:      opts.IncDeriveFailureAudit,
-		uploadIssuer:               opts.UploadTokenIssuer,
-		uploadVerifier:             opts.UploadTokenVerifier,
 		blobs:                      opts.Blobs,
 		executor:                   opts.Executor,
 		transcripts:                opts.Transcripts,
@@ -1774,18 +1755,6 @@ func New(store sessionstore.Store, opts Options) *Server {
 	}
 	if s.resumeWindow <= 0 {
 		s.resumeWindow = DefaultResumeWindow
-	}
-	if s.uploadIssuer == nil {
-		// Default to a freshly-generated random key so the server is
-		// useful in tests. Production callers always wire their own
-		// keyring with the §7.1 rotation timers.
-		var seed [32]byte
-		_, _ = rand.Read(seed[:])
-		ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{
-			KeyID:  "default",
-			Secret: seed[:],
-		})
-		s.uploadIssuer = uploadtoken.NewIssuer(ring, s.clock)
 	}
 	if !isolation.IsValid(s.defaultIsoProf) {
 		// spec: §5.3 — honor the dev-mode fallback to `standard`

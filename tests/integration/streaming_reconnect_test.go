@@ -33,6 +33,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/gateway"
 )
 
@@ -160,9 +161,10 @@ func TestStreamingReconnectResumesExactlyFromCursor(t *testing.T) {
 	gw := gateway.StartWith(t, "--no-environment-policy", "allow-all")
 	base := gw.BaseURL()
 
-	// uploadToken is the §7.1 token the create response returns; the
-	// finalize request carries it (§7.4 Upload authorization).
-	uploadToken := ""
+	// uploadToken is the §7.1 token the test generates as the client; the
+	// create sends its digest and the finalize request carries it (§7.4
+	// Upload authorization).
+	uploadToken, uploadDigest := uploadtokentest.NewSecret()
 	post := func(path string) *http.Response {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodPost, base+path, nil)
@@ -191,7 +193,7 @@ func TestStreamingReconnectResumesExactlyFromCursor(t *testing.T) {
 	// stream opened right after it sees only the finalize/start/
 	// interrupt/terminate transitions below.
 	createReq, _ := http.NewRequest(http.MethodPost, base+"/v1/sessions",
-		strings.NewReader(`{"runtimeRef":"claude-code","userId":"alice@acme.com"}`))
+		strings.NewReader(`{"runtimeRef":"claude-code","userId":"alice@acme.com","uploadTokenDigest":"`+uploadDigest+`"}`))
 	createReq.Header.Set("X-Lenny-Tenant-ID", "acme")
 	createReq.Header.Set("X-Lenny-User-ID", "alice@acme.com")
 	createReq.Header.Set("Content-Type", "application/json")
@@ -205,14 +207,12 @@ func TestStreamingReconnectResumesExactlyFromCursor(t *testing.T) {
 		t.Fatalf("create session: want 201, got %d (body %s)", createResp.StatusCode, createBody)
 	}
 	var created struct {
-		ID          string `json:"id"`
-		UploadToken string `json:"uploadToken"`
+		ID string `json:"id"`
 	}
 	if err := json.Unmarshal(createBody, &created); err != nil {
 		t.Fatalf("decode create response: %v", err)
 	}
 	id := created.ID
-	uploadToken = created.UploadToken
 	if id == "" {
 		t.Fatalf("missing session id")
 	}

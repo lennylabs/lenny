@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,11 +127,19 @@ func TestDeriveFailurePersistsAuditRow_spec_7_1_derive_rule_2(t *testing.T) {
 
 	// §15.1 — action endpoints reject the terminal row with
 	// 409 INVALID_STATE_TRANSITION.
-	for _, ep := range []string{"terminate", "interrupt", "resume", "finalize", "start"} {
+	for _, ep := range []string{"terminate", "interrupt", "resume", "start"} {
 		ar := sessionRequest(t, h, http.MethodPost, "/v1/sessions/sess_df/"+ep)
 		if ar.Code != http.StatusConflict {
 			t.Errorf("POST /%s on derive_failure row: got %d, want 409; body=%s", ep, ar.Code, ar.Body.String())
 		}
+	}
+	// §7.1 (uploadToken format and security properties) Verification — the
+	// derive_failure row records no upload phase, and finalize verifies the
+	// upload token before the precondition check, so it answers 401
+	// UPLOAD_TOKEN_INVALID whatever the header carries.
+	if ar := sessionRequest(t, h, http.MethodPost, "/v1/sessions/sess_df/finalize"); ar.Code != http.StatusUnauthorized ||
+		!strings.Contains(ar.Body.String(), "UPLOAD_TOKEN_INVALID") {
+		t.Errorf("POST /finalize on derive_failure row: got %d, want 401 UPLOAD_TOKEN_INVALID; body=%s", ar.Code, ar.Body.String())
 	}
 }
 

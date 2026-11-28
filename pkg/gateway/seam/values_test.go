@@ -60,7 +60,7 @@ func TestSentinelErrorsAreDistinct(t *testing.T) {
 		ErrSessionSealed, ErrNotBound, ErrHeldDeliveryPreempted,
 		ErrChildCredentialUnavailable, ErrChildUserCredentialNotFound,
 		ErrChildCredentialAssignment, ErrPoolWarming, ErrWorkspaceWrite,
-		ErrUploadTokenInvalid, ErrUploadTokenExpired, ErrUploadTokenMismatch,
+		ErrUploadTokenInvalid, ErrUploadTokenExpired,
 		ErrUploadTokenConsumed, ErrStorageQuotaExceeded,
 		ErrStorageQuotaUnavailable, ErrContentLengthRequired,
 	}
