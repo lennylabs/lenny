@@ -1,9 +1,10 @@
 ---
 id: GATE-I19
-status: open
+status: planned
 kind: test-gap
 severity: low
 requirements: []
+change: 0181.S5
 ---
 
 # Redis test containers time out at start, and MinIO at stop, under host load
