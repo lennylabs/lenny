@@ -258,7 +258,8 @@ func TestDeriveAndReplayMintFailureReleasesTheClaim_spec_7_1(t *testing.T) {
 			}
 			_, digest := uploadtokentest.NewSecret()
 			seedLiveDigest(t, store, "sess_live", src.UserID, digest)
-			h, cluster, _ := claimingServerWith(t, store, rt, nil,
+			h, cluster, _ := claimingServerWith(
+				t, store, rt, nil,
 				podBindPodSet(t, "echo-pool", "echo", string(isolation.ProfileSandboxed)),
 				podBindIdleAgentPod(t, "sbx-1", "echo-pool", "10.244.2.5"),
 			)
