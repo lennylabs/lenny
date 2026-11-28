@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -356,6 +357,14 @@ func TestConcurrentFinalizeAndDeleteKeepTerminal_spec_15_1(t *testing.T) {
 			case http.StatusConflict:
 				assertFinalizeConflict(t, attempt, res,
 					session.StateFinalizing, session.StateReady, session.StateCancelled)
+			case http.StatusGone:
+				// §7.1: the upload token check runs before the state check,
+				// so a finalize that reaches the row after the other
+				// finalize's ready write consumed the token is refused
+				// with 410 UPLOAD_TOKEN_CONSUMED.
+				if !strings.Contains(string(res.body), "UPLOAD_TOKEN_CONSUMED") {
+					t.Errorf("attempt %d: finalize 410 body %s, want UPLOAD_TOKEN_CONSUMED", attempt, res.body)
+				}
 			default:
 				t.Errorf("attempt %d: finalize status %d, body %s", attempt, res.code, res.body)
 			}
