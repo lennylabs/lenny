@@ -54,13 +54,14 @@ In `make run` dev mode, authentication is disabled.
 
 ### POST /v1/sessions
 
-Create a new session. Claims a warm pod, assigns credentials, and returns a session ID and upload token.
+Create a new session. Claims a warm pod, assigns credentials, and returns a session ID. The request carries the digest of an upload token that the client generated for the session (see [Upload token](#upload-token) below).
 
 **Request body:**
 
 | Parameter             | Type   | Required | Description                                                  |
 | :-------------------- | :----- | :------- | :----------------------------------------------------------- |
 | `runtime`             | string | Yes      | Name of a registered runtime                                 |
+| `uploadTokenDigest`   | string | Yes      | Lowercase hexadecimal SHA-256 of the session's upload token, 64 characters (see [Upload token](#upload-token)) |
 | `pool`                | string | No       | Specific pool (defaults to runtime's default pool)           |
 | `workspacePlan`       | object | No       | Workspace plan (sources and setup commands). A plan here cannot carry `uploadFile` or `uploadArchive` sources, because uploads happen after creation; a plan that names uploads binds in the [finalize](#post-v1sessionsidfinalize) body instead. |
 | `labels`              | object | No       | Key-value labels for filtering                               |
@@ -70,7 +71,7 @@ Create a new session. Claims a warm pod, assigns credentials, and returns a sess
 
 For idempotent creation, set the `Idempotency-Key` request header (see [Idempotency](#idempotency) below). The body has no `idempotencyKey` field.
 
-**Response** carries `session_id`, `uploadToken`, and a `sessionIsolationLevel` object describing the assigned pool's isolation posture:
+**Response** carries `session_id` and a `sessionIsolationLevel` object describing the assigned pool's isolation posture. It carries no upload token and does not echo `uploadTokenDigest`.
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
@@ -85,11 +86,44 @@ In service mode (`conversationContinuity: none`) every message is self-contained
 
 **Key error codes:** `VALIDATION_ERROR` (400), `FORBIDDEN` (403), `RUNTIME_UNAVAILABLE` (503), `WARM_POOL_EXHAUSTED` (503), `POOL_DRAINING` (503), `QUOTA_EXCEEDED` (429), `CREDENTIAL_POOL_EXHAUSTED` (503), `ERASURE_IN_PROGRESS` (403), `USER_INVALIDATED` (403), `TENANT_SUSPENDED` (403), and `TENANT_NOT_ACTIVE` (403).
 
+The gateway answers `VALIDATION_ERROR` with `details.fields[0].field` set to `uploadTokenDigest` when the field is absent or is not 64 lowercase hexadecimal characters. It answers the same code and field with `details.reason` set to `digest_in_use` when another session of the same user in the tenant records the digest while that session is in `created` or `finalizing`. The refusal names no session. Another user of the tenant may record the same digest. The gateway does not store the `digest_in_use` refusal under an `Idempotency-Key`, so a retry with the same key after the other session has left `created` and `finalizing` runs the operation.
+
 The gateway answers `FORBIDDEN` when the caller's role does not grant `manage_own_sessions` (the "Create / cancel own sessions" permission): the `tenant-viewer` and `billing-viewer` roles, and a custom role without that permission. It answers `POOL_DRAINING`, with a `Retry-After` header, when the session would run on a pool that an operator is draining. While the gateway's Postgres and Redis are both unreachable, it refuses the request with `503` and a `Retry-After` header of 10 seconds. None of these refusals creates a session or claims a pod.
+
+### Upload token
+
+The upload token authorizes the uploads and the finalize of a session while it is in `created`. The client generates the token, keeps it secret, and never reuses it for another session. The gateway never issues it and never returns it.
+
+- **Format.** The token is 43 to 128 characters from the base64url alphabet (`A` to `Z`, `a` to `z`, `0` to `9`, `-`, and `_`). Generate it by encoding at least 32 bytes from a cryptographic random source as base64url without padding, which gives 43 characters.
+- **Digest.** The digest is the lowercase hexadecimal SHA-256 of the token's ASCII bytes, 64 characters. The client sends it as `uploadTokenDigest` on `POST /v1/sessions`, `POST /v1/environments/{name}/sessions`, [`POST /v1/sessions/{id}/derive`](#post-v1sessionsidderive), and [`POST /v1/sessions/{id}/replay`](#post-v1sessionsidreplay). The gateway records the digest on the session and an expiry at the session's creation time plus `maxCreatedStateTimeoutSeconds` (default 300 seconds).
+- **Presentation.** The [upload](#post-v1sessionsidupload), [upload-archive](#post-v1sessionsidupload-archive), and [finalize](#post-v1sessionsidfinalize) requests carry the token in the `X-Lenny-Upload-Token` header. The token is a separate credential from the bearer token in `Authorization`.
+- **Sessions with no upload phase.** `POST /v1/sessions/start`, every other route, and every MCP tool refuse a body that carries `uploadTokenDigest` with `400 VALIDATION_ERROR` and `details.fields[0].field` set to `uploadTokenDigest`. A session that `POST /v1/sessions/start` creates, and a child session that a delegation creates, has no upload phase, and the gateway refuses every upload and finalize request for it with `401 UPLOAD_TOKEN_INVALID`.
+- **Retries.** A retry under the same `Idempotency-Key` sends the same body, the digest included. A client that can restart between the create and its retry persists the token with the idempotency key and the body, or persists a seed from which it derives the same token (see [Idempotency](#idempotency)).
+
+The gateway checks a presented token after the route's ownership check, in this order:
+
+| Condition | Response |
+| :-------- | :------- |
+| The session does not exist | `401 UPLOAD_TOKEN_INVALID` |
+| The session has no upload phase | `401 UPLOAD_TOKEN_INVALID`, whatever the header carries |
+| The header is absent, is not 43 to 128 base64url characters, or its SHA-256 differs from the recorded digest | `401 UPLOAD_TOKEN_INVALID` |
+| The recorded expiry is unset or has passed | `401 UPLOAD_TOKEN_EXPIRED` |
+| A finalize has consumed the token | `410 UPLOAD_TOKEN_CONSUMED` |
+
+A token presented for another session fails the digest comparison, so it is refused with `401 UPLOAD_TOKEN_INVALID`.
+
+Generate a token and its digest with standard tools:
+
+```bash
+UPLOAD_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
+```
+
+On macOS, use `shasum -a 256` in place of `sha256sum`, and `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='` in place of the `basenc` pipeline.
 
 ### POST /v1/sessions/{id}/upload
 
-Upload one workspace file before finalization (or mid-session if `capabilities.midSessionUpload: true`). The request body is the raw file content; it is not multipart form data. The request carries the upload token from session creation in the `X-Lenny-Upload-Token` header.
+Upload one workspace file before finalization (or mid-session if `capabilities.midSessionUpload: true`). The request body is the raw file content; it is not multipart form data. The request carries the session's [upload token](#upload-token) in the `X-Lenny-Upload-Token` header.
 
 ```bash
 curl -X POST "https://lenny.example.com/v1/sessions/$SESSION_ID/upload" \
@@ -109,7 +143,7 @@ curl -X POST "https://lenny.example.com/v1/sessions/$SESSION_ID/upload" \
 
 **Valid precondition states:** `created`; also `running` if the runtime declares `capabilities.midSessionUpload: true`.
 
-**Key error codes:** `UPLOAD_TOKEN_INVALID` (401), `UPLOAD_TOKEN_EXPIRED` (401), `UPLOAD_TOKEN_MISMATCH` (403), `UPLOAD_TOKEN_CONSUMED` (410), `PAYLOAD_TOO_LARGE` (413), `STORAGE_QUOTA_EXCEEDED` (429), and `INVALID_STATE_TRANSITION` (409).
+**Key error codes:** `UPLOAD_TOKEN_INVALID` (401), `UPLOAD_TOKEN_EXPIRED` (401), `UPLOAD_TOKEN_CONSUMED` (410), `PAYLOAD_TOO_LARGE` (413), `STORAGE_QUOTA_EXCEEDED` (429), and `INVALID_STATE_TRANSITION` (409).
 
 ### POST /v1/sessions/{id}/upload-archive
 
@@ -119,7 +153,7 @@ Upload one workspace archive in `tar`, `tar.gz`, or `zip` format. The request bo
 
 ### POST /v1/sessions/{id}/finalize
 
-Bind the session's workspace plan when creation carried none, materialize the workspace into `/workspace/slots/{sessionId}/current`, and run setup commands. After finalization, no further pre-start uploads are accepted. Finalize requests carry the `X-Lenny-Upload-Token` header.
+Bind the session's workspace plan when creation carried none, materialize the workspace into `/workspace/slots/{sessionId}/current`, and run setup commands. After finalization, no further pre-start uploads are accepted. Finalize requests carry the session's [upload token](#upload-token) in the `X-Lenny-Upload-Token` header, and a finalize that succeeds consumes the token.
 
 **Request body** (optional):
 
@@ -158,6 +192,8 @@ curl -X POST "https://lenny.example.com/v1/sessions/$SESSION_ID/finalize" \
 | `SETUP_COMMAND_FAILED` | 422 | A setup command exited non-zero. |
 | `RESOURCE_NOT_FOUND` | 404 | The session does not exist. |
 | `INVALID_STATE_TRANSITION` | 409 | The session is not in `created`. |
+| `UPLOAD_TOKEN_INVALID`, `UPLOAD_TOKEN_EXPIRED` | 401 | The upload token is refused as [Upload token](#upload-token) states. |
+| `UPLOAD_TOKEN_CONSUMED` | 410 | A finalize has already consumed the upload token. |
 
 A finalize call that is still running when the session ends, for example through `POST /v1/sessions/{id}/terminate`, `DELETE /v1/sessions/{id}`, an administrator force-terminate, or the gateway's finalizing timeout (`maxFinalizingTimeoutSeconds`), returns `INVALID_STATE_TRANSITION` (409), even when its own finalization also failed. The session stays in the state it ended in, and the error's `details.currentState` names that state.
 
@@ -245,10 +281,11 @@ Create a new session pre-populated with this session's workspace snapshot.
 | `runtimeRef`    | string | No       | Runtime for the derived session (defaults to source runtime)          |
 | `targetPool`    | string | No       | Pool for the derived session (defaults to the source session's pool)  |
 | `allowStale`    | bool   | No       | Allow deriving from non-terminal sessions using the latest checkpoint |
+| `uploadTokenDigest` | string | Yes  | Digest of the [upload token](#upload-token) the client generated for the derived session |
 
 **Valid precondition states:** terminal states by default; non-terminal with `allowStale: true`.
 
-**Response:** the new session in `created`, with the `uploadToken` that authorizes uploads into it until it is finalized, as on a `POST /v1/sessions` response, and the `workspaceSnapshotSource` and `workspaceSnapshotTimestamp` of the snapshot it starts from.
+**Response:** the new session in `created`, as on a `POST /v1/sessions` response, and the `workspaceSnapshotSource` and `workspaceSnapshotTimestamp` of the snapshot it starts from. Uploads into the derived session and its finalize carry the upload token whose digest the derive request sent.
 
 **Key error codes:** `DERIVE_ON_LIVE_SESSION` (409), `DERIVE_SNAPSHOT_UNAVAILABLE` (503), and `DERIVE_LOCK_CONTENTION` (429). A `targetPool` passes the same check as the `pool` field of `POST /v1/sessions`: a pool that does not exist, is not backed by the runtime, or does not satisfy the target isolation profile answers `VALIDATION_ERROR` (400), and a pool the tenant is not granted answers `FORBIDDEN` (403). The derived session claims a warm pod at creation as `POST /v1/sessions` does, so a claim failure answers the same codes session creation does: `SESSION_CREATION_FAILED` (503), `CREDENTIAL_POOL_EXHAUSTED` (503), `USER_CREDENTIAL_NOT_FOUND` (404), and `RUNTIME_UNAVAILABLE` (503) while the pool is warming up.
 
@@ -264,10 +301,11 @@ Re-run a session against a different runtime version using the same workspace an
 | `targetPool`    | string | No       | Specific pool for the replayed session                             |
 | `replayMode`    | string | No       | `prompt_history` (default) or `workspace_derive`                   |
 | `evalRef`       | string | No       | Link to an experiment or eval set                                  |
+| `uploadTokenDigest` | string | Yes  | Digest of the [upload token](#upload-token) the client generated for the replayed session. The replayed session never takes the source session's digest. |
 
 **Valid precondition states:** terminal states only.
 
-**Response:** the new session in `created` with its `uploadToken`, identical to a `POST /v1/sessions` response. The session then goes through the standard upload, finalize, and start lifecycle.
+**Response:** the new session in `created`, identical to a `POST /v1/sessions` response. The session then goes through the standard upload, finalize, and start lifecycle.
 
 **Key error codes:** `REPLAY_ON_LIVE_SESSION` (409), `INCOMPATIBLE_RUNTIME` (400), and `DERIVE_SNAPSHOT_UNAVAILABLE` (503). A `targetRuntime` whose `executionMode` differs from the source session's answers `INCOMPATIBLE_RUNTIME` with `details.sourceExecutionMode` and `details.targetExecutionMode`, and a `targetRuntime` that is not registered answers `VALIDATION_ERROR` (400). A `targetPool` is checked as on derive: `VALIDATION_ERROR` (400) for a pool that does not exist, is not backed by `targetRuntime`, or does not satisfy the target isolation profile, and `FORBIDDEN` (403) for a pool the tenant is not granted. The replayed session claims a warm pod at creation, so a claim failure answers the session-creation codes listed for `POST /v1/sessions/{id}/derive`.
 
@@ -548,9 +586,9 @@ Critical mutating operations support idempotency keys. Set the `Idempotency-Key`
 Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000
 ```
 
-Within a 24-hour window, a duplicate request with the same key returns the cached response (same HTTP status and body) without re-executing the operation. A 5xx response is not cached, so a retry against a recovered backend re-executes. Reusing a key with a different request body returns `422 IDEMPOTENCY_KEY_REUSED`.
+Within a 24-hour window, a duplicate request with the same key returns the cached response (same HTTP status and body) without re-executing the operation. A 5xx response is not cached, so a retry against a recovered backend re-executes. Reusing a key with a different request body returns `422 IDEMPOTENCY_KEY_REUSED`. Its `details` carry the hash of the inbound body and no hash of the stored body, because the stored body holds the `uploadTokenDigest` of the request that created the record.
 
-The gateway does not store the `uploadToken` that a session-creating response carries. It stores a reference in the token's place and signs the token again when it replays the response, so the replayed response carries the same `uploadToken` as the first one. When the gateway has since retired the signing key that signed the token, the first token no longer verifies, and the replayed response carries the reference, which the upload endpoints refuse with `401 UPLOAD_TOKEN_INVALID`.
+No session-creating response carries the upload token, so a replayed response carries none either. The client keeps the token itself. A retry of `POST /v1/sessions` under the same key sends the same body, including the same `uploadTokenDigest`; a retry that carries another digest is refused with `422 IDEMPOTENCY_KEY_REUSED`. A client that can restart between the create and its retry persists the token with the idempotency key and the body, or persists a seed and derives the token from the seed and the key, as the [client SDKs](../client-guide/session-lifecycle.md#upload-token) do.
 
 An idempotency key is scoped to the calling user within the tenant. The gateway files the stored response under the tenant, the authenticated user, and the key, so another user of the tenant who sends the same key and body runs the operation and receives a response of their own. When the caller's credential is bound to one session, such as the credential a delegated child session holds, the gateway also files the response under that session, and the same key sent with a credential bound to another session runs the operation again. A request that carries the header and whose credential names no user is refused with `401 UNAUTHORIZED`, reason `principal_subject_required`, and the operation does not run.
 

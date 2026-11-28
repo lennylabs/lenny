@@ -123,7 +123,7 @@ async function main(): Promise<void> {
   );
   console.log(`created ${created.id} in state ${created.state}`);
 
-  await client.finalize(created.id, created.uploadToken);
+  await client.finalize(created.id, created.uploadSecret);
   const started = await client.start(created.id);
   console.log(`session ${started.id} is ${started.state}`);
 
@@ -134,10 +134,12 @@ async function main(): Promise<void> {
 void main();
 ```
 
-`createSession` resolves to a `CreateSessionResult`, which extends the session
-envelope with the single-use `uploadToken` and the `sessionIsolationLevel`.
-Treat the upload token as a secret. The transition methods each resolve to the
-updated `Session`.
+`createSession` generates the session's upload token, sends its digest as
+`uploadTokenDigest`, and resolves to a `CreateSessionResult`, which extends the
+session envelope with the `sessionIsolationLevel` and `uploadSecret`, the
+upload token that `finalize` and the upload methods present. The gateway never
+returns the token, so the result's `uploadSecret` is its only copy. Treat it as
+a secret. The transition methods each resolve to the updated `Session`.
 
 ### Idempotency keys
 
@@ -146,6 +148,21 @@ the same key is presented again with the same body within the key's TTL, the
 gateway replays the cached response. Pass an idempotency key on
 `createSession` so a retried create collapses to one session rather than
 producing a duplicate.
+
+A retried create sends the same body, so it carries the same upload token
+digest. A process that can restart between a create and its retry sets the
+`uploadSecretSeed` request option to a `Uint8Array` seed of at least 32 bytes
+that it persists with the idempotency key; the SDK then derives the token from
+the seed and the key, so the retry after a restart derives the same token.
+`createSession` refuses a shorter seed, and a seed without an
+`idempotencyKey`, before it sends any request.
+
+```typescript fragment
+const created = await client.createSession(
+  { runtimeRef: 'chat' },
+  { idempotencyKey: key, uploadSecretSeed: seed },
+);
+```
 
 ### Listing sessions
 

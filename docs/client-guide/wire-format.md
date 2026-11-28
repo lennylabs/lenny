@@ -49,13 +49,13 @@ Authorization: Bearer <oidc-or-lenny-access-token>
 
 For the admin surface, the token is a shared admin token set at install time. For client surfaces, the token is either an IdP-issued OIDC token the gateway verifies directly, or a Lenny access token obtained via `POST /v1/oauth/token` (RFC 8693 token exchange).
 
-**Upload token** (separate credential, not a Bearer token). Every `POST /v1/sessions` response includes an `uploadToken`. Include it on every upload and finalize request as:
+**Upload token** (a separate credential from the bearer token). The client generates the upload token for each session: 43 to 128 base64url characters, produced by encoding at least 32 random bytes as base64url without padding. The create request (`POST /v1/sessions`, `POST /v1/environments/{name}/sessions`, `POST /v1/sessions/{id}/derive`, or `POST /v1/sessions/{id}/replay`) carries its digest, the lowercase hexadecimal SHA-256 of the token, in the body field `uploadTokenDigest`. No response carries the token. Include the token on every upload and finalize request as:
 
 ```
-X-Lenny-Upload-Token: <uploadToken>
+X-Lenny-Upload-Token: <upload token>
 ```
 
-Format: `<session_id>.<expiry_unix_seconds>.<hmac_hex>`. Treat it as a secret. The token expires at `session_creation_time + maxCreatedStateTimeoutSeconds` (default 300s).
+Treat it as a secret. The token expires at the session's creation time plus `maxCreatedStateTimeoutSeconds` (default 300 seconds), and the first successful finalize consumes it. The [session lifecycle guide](session-lifecycle.md#upload-token) states how to generate and persist it.
 
 **Optimistic concurrency** on Admin resources (`PUT /v1/admin/runtimes/{name}` and friends): `If-Match: "<etag>"` is required; omitting it returns `428 ETAG_REQUIRED`.
 
@@ -65,12 +65,12 @@ Format: `<session_id>.<expiry_unix_seconds>.<hmac_hex>`. Treat it as a secret. T
 
 | Method | Endpoint | Purpose |
 |:-------|:---------|:--------|
-| `POST` | `/v1/sessions` | Multi-step session creation (returns `sessionId`, `uploadToken`) |
+| `POST` | `/v1/sessions` | Multi-step session creation (the body carries `uploadTokenDigest`; returns `sessionId`) |
 | `POST` | `/v1/sessions/{id}/upload` | Upload one workspace file as the raw body (requires `X-Lenny-Upload-Token`); the `201` response carries an `uploadRef` |
 | `POST` | `/v1/sessions/{id}/upload-archive` | Upload one `tar`, `tar.gz`, or `zip` archive as the raw body (requires `X-Lenny-Upload-Token`); the `201` response carries an `uploadRef` |
 | `POST` | `/v1/sessions/{id}/finalize` | Bind the workspace plan in the optional body if creation carried none, materialize the workspace, and run setup commands |
 | `POST` | `/v1/sessions/{id}/start` | Start the agent runtime |
-| `POST` | `/v1/sessions/start` | One-shot create + finalize + start |
+| `POST` | `/v1/sessions/start` | One-shot create + finalize + start (no upload phase; the body may not carry `uploadTokenDigest`) |
 | `POST` | `/v1/sessions/{id}/messages` | Send a message to a running session |
 | `GET`  | `/v1/sessions/{id}/logs` | Session log stream (paginated JSON, or SSE with `Accept: text/event-stream`) |
 | `POST` | `/v1/sessions/{id}/terminate` | Graceful termination |
@@ -320,7 +320,8 @@ X-RateLimit-Reset: 1718203380
 ## 12. Things that surprise new integrators
 
 - **SSE buffer size.** Some `agent_output` events carry large payloads (base64 screenshots, long code blocks). If your SSE parser caps lines at 64 KB (e.g., Go's default `bufio.Scanner`), raise the ceiling or switch to a reader.
-- **Upload token is not a Bearer token.** It goes in `X-Lenny-Upload-Token`, not `Authorization`. Using `Authorization: Bearer <uploadToken>` returns `401 UNAUTHORIZED`.
+- **The upload token goes in its own header.** It goes in `X-Lenny-Upload-Token`, and the bearer token goes in `Authorization`. Using `Authorization: Bearer <upload token>` returns `401 UNAUTHORIZED`.
+- **The client generates the upload token.** The create request sends only its digest, and no response returns the token, so a client that loses the token cannot upload into the session or finalize it.
 - **TaskResult nests `output.parts`.** Inbound messages use `input[]`, outbound responses use `output[]` directly, but delegation task results use `output.parts[]` with an extra wrapper.
 - **Inline vs. uploadRef.** Small text fits in `inline`; anything binary or over a few KB should be pre-uploaded and referenced by `uploadRef`.
 - **Isolation profile vs. RuntimeClass.** Use `isolationProfile` (`standard`/`sandboxed`/`microvm`) in config; the K8s `RuntimeClass` (`runc`/`gvisor`/`kata`) is an implementation detail set by the installer.

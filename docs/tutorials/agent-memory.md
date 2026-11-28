@@ -29,12 +29,14 @@ Memories are written by the agent runtime via the `lenny/memory_write` platform 
 Start a session and send a message that causes the agent to write memories:
 
 ```bash
+# Generate the session's upload token; the create sends its digest
+UPLOAD_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
 SESSION_ID=$(curl -s -X POST http://localhost:8080/v1/sessions \
   -H "Content-Type: application/json" \
-  -d '{"runtime": "claude-worker"}' | jq -r '.session_id')
+  -d "{\"runtime\": \"claude-worker\", \"uploadTokenDigest\": \"${UPLOAD_TOKEN_DIGEST}\"}" | jq -r '.session_id')
 
 # Finalize and start (abbreviated; see first-session tutorial)
-UPLOAD_TOKEN=$(curl -s "http://localhost:8080/v1/sessions/${SESSION_ID}" | jq -r '.uploadToken')
 curl -s -X POST "http://localhost:8080/v1/sessions/${SESSION_ID}/finalize" \
   -H "X-Lenny-Upload-Token: ${UPLOAD_TOKEN}" \
   -H "Content-Type: application/json" -d '{}'
@@ -88,12 +90,14 @@ curl -s -X POST "http://localhost:8080/v1/sessions/${SESSION_ID}/terminate" \
 Start a new session for the same user. The agent can query memories from previous sessions:
 
 ```bash
+# Each session gets a new upload token
+NEW_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+NEW_TOKEN_DIGEST=$(printf %s "$NEW_TOKEN" | sha256sum | cut -d' ' -f1)
 NEW_SESSION_ID=$(curl -s -X POST http://localhost:8080/v1/sessions \
   -H "Content-Type: application/json" \
-  -d '{"runtime": "claude-worker"}' | jq -r '.session_id')
+  -d "{\"runtime\": \"claude-worker\", \"uploadTokenDigest\": \"${NEW_TOKEN_DIGEST}\"}" | jq -r '.session_id')
 
 # Finalize and start
-NEW_TOKEN=$(curl -s "http://localhost:8080/v1/sessions/${NEW_SESSION_ID}" | jq -r '.uploadToken')
 curl -s -X POST "http://localhost:8080/v1/sessions/${NEW_SESSION_ID}/finalize" \
   -H "X-Lenny-Upload-Token: ${NEW_TOKEN}" \
   -H "Content-Type: application/json" -d '{}'

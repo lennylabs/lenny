@@ -122,6 +122,8 @@ The MCP server exposes the following tools. Each tool is described with its comp
 
 Create a new agent session. Claims a warm pod, assigns credentials, and prepares for workspace uploads.
 
+The tool is the client of the session's upload token (see [Upload token](../api/rest.html#upload-token)): it generates the token, sends its digest, and keeps the token in the memory of the gateway replica that served the call for the session's upload phase, `maxCreatedStateTimeoutSeconds` (default 300 seconds). [`upload_files`](#upload_files) and [`finalize_workspace`](#finalize_workspace) present the kept token for the session, so no tool result or argument carries it. A call to either tool that reaches another gateway replica, or the same replica after a restart, finds no kept token and is refused with `UPLOAD_TOKEN_INVALID`; a client that needs uploads to survive a replica change creates the session over REST, where the client keeps the token. The arguments of this tool, and of every other tool, may not carry `uploadTokenDigest`; a call that carries it is refused with `VALIDATION_ERROR` naming the field.
+
 **Input schema:**
 
 | Parameter | Type | Required | Description |
@@ -142,29 +144,17 @@ For idempotent creation, set the `idempotencyKey` field in the tool input. A ret
 ```json
 {
   "sessionId": "sess_01J5K9...",
-  "uploadToken": "ut_abc123...",
-  "sessionIsolationLevel": {
-    "executionMode": "session",
-    "isolationProfile": "gvisor",
-    "podReuse": false,
-    "residualStateWarning": false,
-    "conversationContinuity": "platform"
-  },
-  "status": "created",
-  "runtime": "claude-worker",
-  "pool": "default-pool",
-  "createdAt": "2026-04-09T10:00:00Z",
-  "expiresAt": "2026-04-09T10:05:00Z"
+  "state": "created"
 }
 ```
 
-`sessionIsolationLevel` is an object describing the assigned pool's isolation posture. `executionMode` is `session` or `service`; `podReuse` and `residualStateWarning` are `true` when the pool recycles pods, runs `maxConcurrentSessions > 1`, or is service mode; `scrubPolicy` is present only when `podReuse: true`; on a recycling pool whose pod keeps its runtime process across sessions, a session may run in a runtime process that served an earlier session of the same tenant, which `residualStateWarning` signals; and `conversationContinuity` is `"platform"` for session mode and `"none"` for service mode. In service mode every message is self-contained, so a `multi_turn` runtime's client must re-inject any needed context into each message's `input`.
+The result carries the session's identifier and state, and no upload token. [`get_session_status`](#get_session_status) returns the session's full envelope, including `sessionIsolationLevel`, an object describing the assigned pool's isolation posture. `executionMode` is `session` or `service`; `podReuse` and `residualStateWarning` are `true` when the pool recycles pods, runs `maxConcurrentSessions > 1`, or is service mode; `scrubPolicy` is present only when `podReuse: true`; on a recycling pool whose pod keeps its runtime process across sessions, a session may run in a runtime process that served an earlier session of the same tenant, which `residualStateWarning` signals; and `conversationContinuity` is `"platform"` for session mode and `"none"` for service mode. In service mode every message is self-contained, so a `multi_turn` runtime's client must re-inject any needed context into each message's `input`.
 
 **Error codes:**
 
 | Code | When |
 |:-----|:-----|
-| `VALIDATION_ERROR` | Invalid parameters (missing runtime, bad workspace plan) |
+| `VALIDATION_ERROR` | Invalid parameters (missing runtime, bad workspace plan, or an `uploadTokenDigest` argument) |
 | `FORBIDDEN` | The caller's role does not grant `manage_own_sessions`, such as `tenant-viewer` or `billing-viewer` |
 | `RUNTIME_UNAVAILABLE` | No healthy pods for the requested runtime |
 | `WARM_POOL_EXHAUSTED` | No idle pods in the warm pool |
@@ -276,14 +266,13 @@ Same as `create_session`, under the same conditions, plus:
 
 ### `upload_files`
 
-Upload one workspace file to a session. Valid before finalization (state: `created`) and mid-session if the runtime declares `capabilities.midSessionUpload: true`. The tool forwards the content to `POST /v1/sessions/{id}/upload` and returns the same response.
+Upload one workspace file to a session. Valid before finalization (state: `created`) and mid-session if the runtime declares `capabilities.midSessionUpload: true`. The tool forwards the content to `POST /v1/sessions/{id}/upload` with the upload token that `create_session` kept for the session, and returns the same response.
 
 **Input schema:**
 
 | Parameter | Type | Required | Description |
 |:----------|:-----|:---------|:------------|
 | `sessionId` | string | Yes | Target session ID |
-| `uploadToken` | string | Yes | The upload token that `create_session` returned |
 | `contentBase64` | string | Yes | The file content, base64-encoded |
 | `mimeType` | string | No | Content type of the file. Defaults to `application/octet-stream`. |
 
@@ -302,10 +291,12 @@ Uploading a file does not place it in the workspace. The gateway materializes on
 
 | Code | When |
 |:-----|:-----|
-| `VALIDATION_ERROR` | `sessionId`, `uploadToken`, or `contentBase64` is missing, or `contentBase64` is not valid base64 |
+| `VALIDATION_ERROR` | `sessionId` or `contentBase64` is missing, or `contentBase64` is not valid base64 |
 | `RESOURCE_NOT_FOUND` | Session does not exist |
 | `INVALID_STATE_TRANSITION` | Session already finalized or started (and mid-session upload not enabled) |
-| `UPLOAD_TOKEN_EXPIRED` | Upload token TTL elapsed |
+| `UPLOAD_TOKEN_INVALID` | This gateway replica keeps no upload token for the session: `create_session` ran on another replica or before a restart, or the session was not created with `create_session`. The session may also have no upload phase. |
+| `UPLOAD_TOKEN_EXPIRED` | The upload phase ended at the session's creation time plus `maxCreatedStateTimeoutSeconds` |
+| `UPLOAD_TOKEN_CONSUMED` | `finalize_workspace` has already finalized the session |
 | `STORAGE_QUOTA_EXCEEDED` | Workspace size limit exceeded |
 
 **Example:**
@@ -317,7 +308,6 @@ Uploading a file does not place it in the workspace. The gateway materializes on
     "name": "upload_files",
     "arguments": {
       "sessionId": "sess_01J5K9...",
-      "uploadToken": "<uploadToken>",
       "contentBase64": "cGFja2FnZSBtYWluCgpmdW5jIG1haW4oKSB7fQo=",
       "mimeType": "text/x-go"
     }
@@ -329,14 +319,13 @@ Uploading a file does not place it in the workspace. The gateway materializes on
 
 ### `finalize_workspace`
 
-Bind the session's workspace plan when creation carried none, materialize the workspace, and run setup commands. After finalization, no further file uploads are accepted (unless mid-session upload is enabled). The tool forwards to `POST /v1/sessions/{id}/finalize`.
+Bind the session's workspace plan when creation carried none, materialize the workspace, and run setup commands. After finalization, no further file uploads are accepted (unless mid-session upload is enabled). The tool forwards to `POST /v1/sessions/{id}/finalize` with the upload token that `create_session` kept for the session.
 
 **Input schema:**
 
 | Parameter | Type | Required | Description |
 |:----------|:-----|:---------|:------------|
 | `sessionId` | string | Yes | Target session ID |
-| `uploadToken` | string | Yes | The `uploadToken` returned by `create_session`. The tool sends it in the `X-Lenny-Upload-Token` header of the finalize request. A call without it fails with `VALIDATION_ERROR`. |
 | `workspacePlan` | object | No | The [workspace plan](../reference/workspace-plan.md) to bind, allowed only when the session was created without one. Its `uploadFile` sources name uploads to this session by the `uploadRef` that `upload_files` returned. When the argument is absent or `null`, finalize materializes the plan bound at creation, or the empty plan. |
 
 **Output schema:**
@@ -359,6 +348,7 @@ Bind the session's workspace plan when creation carried none, materialize the wo
 | `GIT_CLONE_AUTH_UNSUPPORTED_HOST`, `GIT_CLONE_AUTH_HOST_AMBIGUOUS`, `GIT_CLONE_REF_UNRESOLVABLE`, `GIT_CLONE_REF_RESOLVE_TRANSIENT` | A `gitClone` source cannot be authenticated or its `ref` cannot be resolved |
 | `RESOURCE_NOT_FOUND` | Session does not exist |
 | `INVALID_STATE_TRANSITION` | Session not in `created` state, or the session ended while finalization was in progress |
+| `UPLOAD_TOKEN_INVALID`, `UPLOAD_TOKEN_EXPIRED`, `UPLOAD_TOKEN_CONSUMED` | As for `upload_files` |
 
 A call rejected for its `workspacePlan` binds nothing and leaves the session in `created`.
 
@@ -371,7 +361,6 @@ A call rejected for its `workspacePlan` binds nothing and leaves the session in 
     "name": "finalize_workspace",
     "arguments": {
       "sessionId": "sess_01J5K9...",
-      "uploadToken": "sess_01J5K9....1712345678.a1b2c3...",
       "workspacePlan": {
         "schemaVersion": 1,
         "sources": [
