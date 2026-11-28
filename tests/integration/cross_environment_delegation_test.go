@@ -71,6 +71,7 @@ import (
 	"github.com/lennylabs/lenny/tests/testinfra/toolseam"
 
 	"github.com/lennylabs/lenny/pkg/adapter"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 )
 
@@ -638,7 +639,9 @@ func assertInheritChildDrawsFromOriginPool(t *testing.T) {
 		CredentialRouter:        credrouter.NewDefault(),
 		Blobs:                   binder.Blobs,
 	})
-	h := ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice)
+	// §7.1 (Normal Flow) — the test client generates an upload token
+	// for each session it creates and presents it on upload and finalize.
+	h := uploadtokentest.Wrap(ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice))
 
 	post := func(path string, body []byte) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))

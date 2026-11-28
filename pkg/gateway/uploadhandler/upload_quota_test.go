@@ -17,7 +17,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/quota/storagequota"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/uploadwire"
 )
@@ -27,13 +26,11 @@ import (
 // newQuotaUploadServer builds an upload server whose acme tenant has
 // the given storage quota (zero means unlimited), seeded with a
 // created session sess_upload.
-func newQuotaUploadServer(t *testing.T, quotaBytes int64) (*sessionserver.Server, *uploadtoken.Issuer, *storagequota.Memory) {
+func newQuotaUploadServer(t *testing.T, quotaBytes int64) (*sessionserver.Server, *secretIssuer, *storagequota.Memory) {
 	t.Helper()
 	store := memstore.New()
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("upload-secret")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	verifier := uploadtoken.NewVerifier(ring, uploadtoken.NewMemoryTracker(), clock)
+	issuer := newSecretIssuer()
 	tenants := tenantstore.NewMemory()
 	if err := tenants.Create(context.Background(), tenantstore.Tenant{
 		ID: "acme", StorageQuotaBytes: quotaBytes,
@@ -42,16 +39,17 @@ func newQuotaUploadServer(t *testing.T, quotaBytes int64) (*sessionserver.Server
 	}
 	counter := storagequota.NewMemory()
 	srv := sessionserver.New(store, sessionserver.Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		IDFunc:              func() string { return "sess_upload" },
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: verifier,
-		Tenants:             tenants,
-		StorageQuota:        counter,
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          func() string { return "sess_upload" },
+		Tenants:         tenants,
+		StorageQuota:    counter,
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobstore.NewMemoryStore(nil)})
 	seedCreatedSession(t, store, "sess_upload", "acme")
+	// The issuer's clock is fixed, so this is the token each test mints.
+	tok, _ := issuer.Issue("sess_upload", 0)
+	recordIssuedToken(t, store, "acme", "sess_upload", tok)
 	return srv, issuer, counter
 }
 
@@ -165,25 +163,22 @@ func (unavailableCounter) Set(context.Context, string, int64) error { return nil
 func TestUploadStorageQuotaDualOutageFailsClosed_spec_12_4_210(t *testing.T) {
 	store := memstore.New()
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("upload-secret")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	verifier := uploadtoken.NewVerifier(ring, uploadtoken.NewMemoryTracker(), clock)
+	issuer := newSecretIssuer()
 	tenants := tenantstore.NewMemory()
 	if err := tenants.Create(context.Background(), tenantstore.Tenant{ID: "acme", StorageQuotaBytes: 1000}); err != nil {
 		t.Fatalf("seed tenant: %v", err)
 	}
 	srv := sessionserver.New(store, sessionserver.Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		IDFunc:              func() string { return "sess_upload" },
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: verifier,
-		Tenants:             tenants,
-		StorageQuota:        unavailableCounter{},
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          func() string { return "sess_upload" },
+		Tenants:         tenants,
+		StorageQuota:    unavailableCounter{},
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobstore.NewMemoryStore(nil)})
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
+	recordIssuedToken(t, store, "acme", "sess_upload", tok)
 
 	rr := uploadRequest(t, asOwner(apifront.Handler(srv)), "sess_upload", "acme", tok, []byte("hello world"), "text/plain")
 	if rr.Code != http.StatusServiceUnavailable {

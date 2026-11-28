@@ -134,7 +134,7 @@ packages:
     - package: pkg/alerting/rules
       count: 116
     - package: pkg/api/errorclassify
-      count: 85
+      count: 86
     - package: pkg/api/openapi
       count: 49
     - package: pkg/api/openapi/internal/genopsschemas
@@ -146,7 +146,7 @@ packages:
     - package: pkg/apis/lenny/v1alpha1
       count: 35
     - package: pkg/audit
-      count: 65
+      count: 67
     - package: pkg/audit/adminaudit
       count: 2
     - package: pkg/audit/auditretention
@@ -154,13 +154,13 @@ packages:
     - package: pkg/audit/auditscope
       count: 2
     - package: pkg/audit/auditstore
-      count: 71
+      count: 76
     - package: pkg/audit/auditstore/auditbatch
       count: 7
     - package: pkg/audit/deploymentconfigstore
       count: 3
     - package: pkg/audit/integrity
-      count: 52
+      count: 60
     - package: pkg/audit/jcs
       count: 4
     - package: pkg/audit/jwtaudit
@@ -352,7 +352,7 @@ packages:
     - package: pkg/experiment
       count: 10
     - package: pkg/gateway/api/admin
-      count: 1326
+      count: 1338
     - package: pkg/gateway/api/admintoken
       count: 25
     - package: pkg/gateway/api/admintoken/k8ssecret
@@ -370,7 +370,7 @@ packages:
     - package: pkg/gateway/api/deprecation
       count: 5
     - package: pkg/gateway/api/pipeline
-      count: 12
+      count: 18
     - package: pkg/gateway/api/ratelimit
       count: 49
     - package: pkg/gateway/api/recover
@@ -452,7 +452,7 @@ packages:
     - package: pkg/gateway/core/session/sessioninbox
       count: 73
     - package: pkg/gateway/core/session/sessionserver
-      count: 2995
+      count: 3003
     - package: pkg/gateway/core/session/slotcounter
       count: 125
     - package: pkg/gateway/core/session/slothealth
@@ -504,7 +504,7 @@ packages:
     - package: pkg/gateway/mcpfabric/mcpruntimes
       count: 18
     - package: pkg/gateway/mcpfabric/mcpschemagen
-      count: 11
+      count: 12
     - package: pkg/gateway/meteringproxy/llmproxy
       count: 71
     - package: pkg/gateway/meteringproxy/metering
@@ -544,9 +544,9 @@ packages:
     - package: pkg/gateway/platformtools/leasecontrol/leaseelicit
       count: 13
     - package: pkg/gateway/platformtools/mcp
-      count: 129
+      count: 131
     - package: pkg/gateway/platformtools/mcptools
-      count: 679
+      count: 686
     - package: pkg/gateway/platformtools/mcptools/internal/genmcpschemas
       count: 1
     - package: pkg/gateway/platformtools/orphancleanup
@@ -564,7 +564,7 @@ packages:
     - package: pkg/gateway/platformtools/treerecovery
       count: 16
     - package: pkg/gateway/playground
-      count: 122
+      count: 123
     - package: pkg/gateway/replica/devmode
       count: 4
     - package: pkg/gateway/replica/gatewayleader
@@ -606,11 +606,11 @@ packages:
     - package: pkg/gateway/streamproxy/sessionevents
       count: 25
     - package: pkg/gateway/uploadhandler
-      count: 90
+      count: 91
     - package: pkg/idempotency
       count: 11
     - package: pkg/idempotency/idempotencymw
-      count: 65
+      count: 71
     - package: pkg/idempotency/idempotencymw/pgstore
       count: 2
     - package: pkg/kms
@@ -858,9 +858,9 @@ packages:
     - package: pkg/session/sessionrow
       count: 48
     - package: pkg/session/sessionstore
-      count: 113
+      count: 115
     - package: pkg/session/sessionstore/memstore
-      count: 130
+      count: 138
     - package: pkg/session/sessionstore/pgstore
       count: 126
     - package: pkg/session/state
@@ -872,7 +872,7 @@ packages:
     - package: pkg/sessionrecord
       count: 37
     - package: pkg/signingkeys
-      count: 28
+      count: 55
     - package: pkg/signingkeys/pgstore
       count: 3
     - package: pkg/spiffeid
@@ -962,7 +962,9 @@ packages:
     - package: pkg/upload/archive
       count: 15
     - package: pkg/uploadtoken
-      count: 28
+      count: 36
+    - package: pkg/uploadtoken/uploadtokentest
+      count: 1
     - package: pkg/webhookdelivery
       count: 1
     - package: pkg/workspacepack
@@ -994,7 +996,7 @@ packages:
     - package: scripts/specshift/pass
       count: 3
     - package: sdks/client/go/lenny
-      count: 93
+      count: 104
     - package: sdks/runtime/go/runtime
       count: 129
     - package: tests/chaos
@@ -1004,7 +1006,7 @@ packages:
     - package: tests/component/auditintegrity
       count: 5
     - package: tests/component/auditstore
-      count: 59
+      count: 63
     - package: tests/component/breakers
       count: 3
     - package: tests/component/controllers
@@ -1034,7 +1036,7 @@ packages:
     - package: tests/component/lifecycle
       count: 9
     - package: tests/component/migrations
-      count: 87
+      count: 89
     - package: tests/component/observability
       count: 17
     - package: tests/component/opsaudit
@@ -1072,7 +1074,7 @@ packages:
     - package: tests/component/storagequota
       count: 1
     - package: tests/component/stores
-      count: 332
+      count: 343
     - package: tests/component/tenantsalt
       count: 4
     - package: tests/component/tokenproperties
@@ -1182,9 +1184,9 @@ packages:
     - package: tests/contract/rest_circuitbreaker
       count: 6
     - package: tests/contract/rest_idempotency
-      count: 11
+      count: 19
     - package: tests/contract/rest_mcp_consistency
-      count: 76
+      count: 74
     - package: tests/contract/rest_openai_chat
       count: 4
     - package: tests/contract/rest_openai_responses
@@ -1192,11 +1194,11 @@ packages:
     - package: tests/contract/rest_pools
       count: 21
     - package: tests/contract/rest_sessions
-      count: 109
+      count: 110
     - package: tests/contract/runtimeops_emitted
       count: 3
     - package: tests/contract/sdks
-      count: 122
+      count: 120
     - package: tests/contract/sdks/harness
       count: 2
     - package: tests/contract/tokenservice_release
@@ -1238,7 +1240,7 @@ packages:
     - package: tests/load_local/usagemeter_contention
       count: 4
     - package: tests/security
-      count: 583
+      count: 588
     - package: tests/security/pentest
       count: 6
     - package: tests/static/build

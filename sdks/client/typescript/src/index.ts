@@ -60,6 +60,12 @@ export { streamSessionEvents } from './stream.js';
 export type { StreamEvent, StreamOptions, StreamTransport } from './stream.js';
 
 export { MCPClient, MCPError, asMCPError } from './mcp.js';
+export {
+  MIN_UPLOAD_SECRET_SEED_BYTES,
+  deriveUploadSecret,
+  newUploadSecret,
+  uploadTokenDigest,
+} from './upload-secret.js';
 export type {
   InitializeResult,
   MCPContent,

@@ -45,6 +45,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/kind"
 )
 
@@ -97,12 +98,15 @@ type Driver struct {
 // Session is the parsed §15.1 POST /v1/sessions response — the subset
 // of fields a tier-8/9 test interacts with.
 type Session struct {
-	ID            string          `json:"id"`
-	TenantID      string          `json:"tenantId"`
-	UserID        string          `json:"userId,omitempty"`
-	RuntimeRef    string          `json:"runtimeRef,omitempty"`
-	State         string          `json:"state"`
-	UploadToken   string          `json:"uploadToken,omitempty"`
+	ID         string `json:"id"`
+	TenantID   string `json:"tenantId"`
+	UserID     string `json:"userId,omitempty"`
+	RuntimeRef string `json:"runtimeRef,omitempty"`
+	State      string `json:"state"`
+	// UploadToken is the §7.1 upload token the driver generated for a
+	// session it created with CreateSessionWithOptions; no response
+	// carries it.
+	UploadToken   string          `json:"-"`
 	CreatedAt     string          `json:"createdAt,omitempty"`
 	UpdatedAt     string          `json:"updatedAt,omitempty"`
 	FailureClass  string          `json:"failureClass,omitempty"`
@@ -450,7 +454,13 @@ func (d *Driver) CreateSessionWithOptions(ctx context.Context, tenantID, runtime
 	// match needs the same profile on the session record. Without
 	// this override the gateway falls back to its default
 	// (`sandboxed`) and the lookup misses every pool.
-	body, err := json.Marshal(startBody(runtimeRef, opts))
+	// §7.1 (uploadToken format and security properties) — the
+	// driver is the client of the upload phase: it generates the upload
+	// token and sends its digest.
+	secret, digest := uploadtokentest.NewSecret()
+	createBody := startBody(runtimeRef, opts)
+	createBody.UploadTokenDigest = digest
+	body, err := json.Marshal(createBody)
 	if err != nil {
 		return nil, fmt.Errorf("encode create body: %w", err)
 	}
@@ -469,6 +479,7 @@ func (d *Driver) CreateSessionWithOptions(ctx context.Context, tenantID, runtime
 	if err := json.Unmarshal(rb, &s); err != nil {
 		return nil, fmt.Errorf("decode session response: %w; body %s", err, string(rb))
 	}
+	s.UploadToken = secret
 	return &s, nil
 }
 
@@ -524,6 +535,9 @@ type sessionBody struct {
 	WorkspacePlan    json.RawMessage `json:"workspacePlan,omitempty"`
 	RetryPolicy      json.RawMessage `json:"retryPolicy,omitempty"`
 	UserID           string          `json:"userId,omitempty"`
+	// UploadTokenDigest is the §7.1 digest of the upload token the driver
+	// generated; set only on POST /v1/sessions.
+	UploadTokenDigest string `json:"uploadTokenDigest,omitempty"`
 }
 
 // startBody builds the creation body for runtimeRef under the standard
@@ -674,8 +688,8 @@ func (d *Driver) Interrupt(ctx context.Context, tenantID, sessionID string) (*Se
 
 // Finalize issues POST /v1/sessions/{id}/finalize, the §15.1 preparation
 // barrier that moves a created session to ready, and returns the session.
-// uploadToken is the §7.1 token the create response returned, which every
-// finalize request carries (§7.4 Upload authorization).
+// uploadToken is the §7.1 token the driver generated at create
+// (Session.UploadToken), which every finalize request carries (§7.4 Upload authorization).
 func (d *Driver) Finalize(ctx context.Context, tenantID, sessionID, uploadToken string) (*Session, error) {
 	return d.sessionStepWithHeaders(ctx, tenantID, sessionID, "finalize",
 		map[string]string{"X-Lenny-Upload-Token": uploadToken})

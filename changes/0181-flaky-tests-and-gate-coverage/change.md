@@ -1,6 +1,6 @@
 # Flaky test fixes and gate coverage across tiers
 
-Status: `In progress`, revision 1, 2026-11-27.
+Status: `In progress`, revision 5, 2026-11-28.
 
 ## Problem
 
@@ -35,11 +35,11 @@ The change covers the three tests and their fixtures, where the embedded-manifes
 
 ## High-level design
 
-The secret-probe test waits until the API server's authorizer allows the grant before its first probe, by asking the API server through a `SubjectAccessReview` until the answer is yes or a deadline passes. The stack tests hand the forwarder the listener they opened rather than its port number, through a seam in the package that the forwarder's two legs bind through. The Postgres fixture waits longer for a container under load, as open decision O1 settles.
+The secret-probe test waits until the API server's authorizer allows the grant before its first probe, by asking the API server through a `SubjectAccessReview` until the answer is yes or a deadline passes. The stack tests hand the forwarder the listener they opened rather than its port number, through a seam in the package that the forwarder's two legs bind through. The Postgres fixture waits up to 60 seconds for a container to start, as the MinIO and fake GCS fixtures do (decision 1).
 
-The embedded-manifest check runs in the gate image before a code merge, as open decision O2 settles.
+The embedded-manifest check runs in the gate image before a code merge, as decision 3 settles.
 
-A gate run with `--cover` also builds the component and contract tests with coverage of the changed packages, and merges their profiles into the unit tier's profile before it hashes the profile. `lenny-test coverage --diff` then reads one profile that holds the lines any of the three tiers reached, under the hash and verdict checks of 0172 decisions 18, 24, and 25. Whether the gate adopts it depends on the time it adds, which open decision O3 settles after the measurement under "Validation owed" in `steps.md`.
+A gate run with `--cover` also builds the component and contract tests with coverage of the changed packages, and merges their profiles into the unit tier's profile before it hashes the profile. `lenny-test coverage --diff` then reads one profile that holds the lines any of the three tiers reached, under the hash and verdict checks of 0172 decisions 18, 24, and 25. The measurement under "Validation owed" in `steps.md` showed no measurable added time, and decision 4 adopts it.
 
 ## Requirements
 
@@ -65,11 +65,15 @@ After `startAPI` creates the `RoleBinding`, it polls a `SubjectAccessReview` for
 
 ### FT-3 The Postgres start timeout
 
-As open decision O1 settles.
+`PostgresOptions.withDefaults` sets a zero `StartupTimeout` to 60 seconds rather than 30 (decision 1). `StartPostgres` and `SharedPostgres` both take their options through it, so both wait up to 60 seconds for the log line and the mapped port, and the context of each start attempt has the same bound. `startContainer` creates a fresh context for each attempt it retries while the session's reaper is not running (GATE-I18), so a wait for a stopped reaper does not shorten the 60 seconds. A test that sets `StartupTimeout` keeps its value. The wait ends as soon as the container is ready, so the longer bound adds time only to a start that would otherwise fail.
+
+### FT-4 The Redis start timeout and the container stop timeouts
+
+`RedisOptions` sets a zero `StartupTimeout` to 60 seconds rather than 30 (decision 2), so a Redis start under a burst of parallel container starts waits as long as a Postgres, MinIO, or fake GCS start. `Redis.Stop`, `MinIO.Stop`, and the cleanup terminations of the fixtures stop the container with a 30-second bound rather than 10 seconds. A test that sets `StartupTimeout` keeps its value. Each wait ends when Docker answers, so the longer bounds add time only to a call that would otherwise fail.
 
 ### EM-1 The embedded-manifest check in the gate image
 
-As open decision O2 settles.
+As decision 3 settles: a generator check in the static tier, skipped on a host whose helm differs from the gate image's.
 
 ### CV-1 Coverage flags on the component and contract tiers
 
@@ -97,18 +101,19 @@ The verdict records the tiers whose profiles the run merged as `gate.cover_tiers
 ## Specification and non-specification changes
 
 - Specification: none.
-- Tests and fixtures: `tests/component/secretprobe/secretprobe_envtest_test.go`; `pkg/embedded/stack/bringup_test.go`, `lifecycle_test.go`, `stack_test.go`, `tlsproxy_test.go`, and `testsupport_test.go`; `tests/testinfra/containers/postgres.go` and `postgres_shared.go` (O1).
+- Tests and fixtures: `tests/component/secretprobe/secretprobe_envtest_test.go`; `pkg/embedded/stack/bringup_test.go`, `lifecycle_test.go`, `stack_test.go`, `tlsproxy_test.go`, and `testsupport_test.go`; `tests/testinfra/containers/postgres.go` and a unit test of its default, `postgres_defaults_test.go` (decision 1); `tests/testinfra/containers/redis.go`, `minio.go`, and the other fixtures' cleanup terminations, with unit tests of the defaults (decision 2).
 - Code: `pkg/embedded/stack/tlsproxy.go` (the `listenTCP` seam).
-- Merge gate: `cmd/lenny-test/` (CV-1 to CV-3, and EM-1 under O2), and the placement of `embedded_manifests_sync_test.go` under O2.
-- Records: `TESTING.md` ("Restricted runs and coverage" and "Verdict"), `cmd/lenny-test/README.md`, and, once O3 is settled, the rule texts that say `--cover` writes the unit run's profile (`.claude/rules/git-workflow.md`, "v1 merge policy", and `.claude/rules/test-coverage.md`, "How to run").
+- Merge gate: `cmd/lenny-test/` (CV-1 to CV-3, and EM-1), and the move of `embedded_manifests_sync_test.go` to `tests/static` (decision 3).
+- Records: `TESTING.md` ("Restricted runs and coverage" and "Verdict"), `cmd/lenny-test/README.md`, and, under decision 4, the rule texts that say `--cover` writes the unit run's profile (`.claude/rules/git-workflow.md`, "v1 merge policy", and `.claude/rules/test-coverage.md`, "How to run").
 
 ## Documentation
 
-No reader-facing behavior changes: the change touches no specification page. The pages for contributors are `TESTING.md` and `cmd/lenny-test/README.md`, which state the `--cover` profile and, under O2, where the embedded-manifest check runs.
+No reader-facing behavior changes: the change touches no specification page. The pages for contributors are `TESTING.md` and `cmd/lenny-test/README.md`, which state the `--cover` profile and where the embedded-manifest check runs (decision 3).
 
 ## Tests
 
 - FT-1: the component test itself, run repeatedly in the component tier.
 - FT-2: the unit tests of `pkg/embedded/stack`, run repeatedly, and a unit test of the held-listener helper: a held port is handed to the forwarder, and a port no test holds is bound through `net.Listen`.
-- FT-3: the component tests that start Postgres, under O1.
+- FT-3: a unit test that pins the 60-second default and a timeout the caller sets, and the component tests that start Postgres, `tests/component/auditintegrity` and `tests/component/auditstore` among them, run three times in the gate container. The next runs of the gate-main workflow show whether the timeout recurs.
+- FT-4: unit tests that pin the 60-second Redis start default, a start timeout the caller sets, and the 30-second stop bound, and the component tests that start Redis or stop MinIO, `tests/component/securitycaches` and `tests/component/healthchecks` among them, run three times in the gate container. The next runs of the gate-main workflow show whether the timeouts recur.
 - CV-1 to CV-3: unit tests of `cmd/lenny-test`: the coverage flags of each tier's invocations with and without `--cover`, the changed-package list, the merge of tier profiles into the unit profile, a merge failure that fails the tier, the removal of stale tier profiles, and `gate.cover_tiers` in the verdict and in the note of `coverage --diff`. A gate run with `--cover` on a branch whose changed lines only component tests reach shows them covered.

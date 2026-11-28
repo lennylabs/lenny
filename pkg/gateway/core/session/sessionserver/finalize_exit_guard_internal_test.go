@@ -157,6 +157,7 @@ func (f *exitFixture) seed(t *testing.T, id, podAssignment, plan string, mut fun
 		CreatedAt: time.Date(2026, 9, 27, 9, 0, 0, 0, time.UTC),
 	}
 	row.UpdatedAt = row.CreatedAt
+	SeedUploadPhase(&row)
 	if plan != "" {
 		row.WorkspacePlan = []byte(plan)
 	}

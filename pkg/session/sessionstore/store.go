@@ -463,7 +463,44 @@ var (
 	// admitted against; nothing was inserted. spec: §7.1 (Derive session
 	// semantics).
 	ErrGenerationAdvanced = errors.New("sessionstore: source coordination generation advanced")
+	// ErrUploadDigestInUse is returned by Create when another session of
+	// the same tenant and user records the same upload token digest while
+	// it is in created or finalizing; nothing was inserted. The gateway
+	// answers it with 400 VALIDATION_ERROR, reason digest_in_use. spec:
+	// §7.1 (uploadToken format and security properties).
+	ErrUploadDigestInUse = errors.New("sessionstore: upload token digest in use")
 )
+
+// The §7.1 upload phase markers a session row records in upload_phase.
+const (
+	// UploadPhaseSecret marks a session whose creation recorded the digest
+	// of an upload token the client generated.
+	UploadPhaseSecret = "secret"
+	// UploadPhaseNone marks a session with no upload phase open to a
+	// client.
+	UploadPhaseNone = "none"
+)
+
+// UploadPhaseOf returns the marker a store writes for phase: phase itself
+// when it is UploadPhaseSecret, and UploadPhaseNone otherwise, so a row that
+// sets no marker opens no upload phase.
+//
+// spec: §7.1 (uploadToken format and security properties), §12.3 (Upload
+// token columns)
+func UploadPhaseOf(phase string) string {
+	if phase == UploadPhaseSecret {
+		return UploadPhaseSecret
+	}
+	return UploadPhaseNone
+}
+
+// UploadDigestLive reports whether a session in state st holds its upload
+// token digest against reuse by another session of the same user: while it
+// is in created or finalizing. spec: §7.1 (uploadToken format and security
+// properties), §12.3 (Upload token columns).
+func UploadDigestLive(st session.State) bool {
+	return st == session.StateCreated || st == session.StateFinalizing
+}
 
 // SessionAgeCounts reports whether the §6.2 maxSessionAge timer runs in st.
 // The timer runs in starting (as a secondary bound behind the starting

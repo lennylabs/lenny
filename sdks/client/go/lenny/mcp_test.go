@@ -101,7 +101,7 @@ func handleStubToolCall(w http.ResponseWriter, req mcpRPCEnvelope) {
 			writeRPC(w, req.ID, toolResultMap("runtimeRef is required", true), nil)
 			return
 		}
-		writeRPC(w, req.ID, toolResultMap(`{"id":"sess_mcp_started","tenantId":"acme","runtimeRef":"`+args.RuntimeRef+`","state":"running","uploadToken":"up-tok"}`, false), nil)
+		writeRPC(w, req.ID, toolResultMap(`{"id":"sess_mcp_started","tenantId":"acme","runtimeRef":"`+args.RuntimeRef+`","state":"running"}`, false), nil)
 	case "lenny/send_message":
 		// §8.5 wire contract: the tool arguments are `to`
 		// (target session id) and `message` (content). F-8.5.16 renamed

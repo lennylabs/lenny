@@ -31,6 +31,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/sandbox/isolation"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 )
@@ -38,7 +39,10 @@ import (
 // deriveVia posts a derive of source and returns the derived session's id.
 func deriveVia(t *testing.T, h http.Handler, tenant, source string, allowStale bool) string {
 	t.Helper()
-	buf, _ := json.Marshal(sessionserver.DeriveRequest{AllowStale: allowStale})
+	// §7.1 (Normal Flow) — derive requires the digest of a fresh
+	// upload token the client generated.
+	_, digest := uploadtokentest.NewSecret()
+	buf, _ := json.Marshal(sessionserver.DeriveRequest{AllowStale: allowStale, UploadTokenDigest: digest})
 	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+source+"/derive", bytes.NewReader(buf))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Lenny-Tenant-ID", tenant)

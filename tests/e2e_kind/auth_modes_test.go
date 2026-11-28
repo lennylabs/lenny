@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/kind"
 	"github.com/lennylabs/lenny/tests/testinfra/sessiondriver"
 )
@@ -221,7 +222,10 @@ func TestStandardBearerGatesSessionCreation(t *testing.T) {
 	bearer := freshAdminBearer(t, d, c)
 
 	t.Run("valid bearer creates and reads a session", func(t *testing.T) {
-		body := []byte(`{"runtimeRef":"echo-runtime-sidecar","isolationProfile":"standard"}`)
+		// §7.1 (Normal Flow) — the create carries the digest of a
+		// fresh upload token, as a client sends it.
+		_, digest := uploadtokentest.NewSecret()
+		body := []byte(`{"runtimeRef":"echo-runtime-sidecar","isolationProfile":"standard","uploadTokenDigest":"` + digest + `"}`)
 		// Retry on the §5.2 transient pool-not-ready envelope, matching
 		// sessiondriver.CreateAndStartWithPlan's retry convention: the
 		// WarmPoolController scales the pool asynchronously, and a test

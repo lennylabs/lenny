@@ -128,7 +128,7 @@ packages:
         staticcheck: 1
     - package: pkg/gateway/core/session/sessionserver
       linters:
-        staticcheck: 15
+        staticcheck: 14
     - package: pkg/gateway/core/session/slotcounter
       linters:
         staticcheck: 1

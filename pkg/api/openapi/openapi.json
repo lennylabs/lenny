@@ -137,6 +137,24 @@
       },
       "CreateSessionRequest": {
         "type": "object",
+        "required": ["runtimeRef", "uploadTokenDigest"],
+        "properties": {
+          "runtimeRef":       { "type": "string" },
+          "uploadTokenDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "§7.1 lowercase hexadecimal SHA-256 of the upload token the client generated for the session (43 to 128 base64url characters from at least 32 random bytes). The uploads and the finalize of the session carry the token in X-Lenny-Upload-Token. No response echoes it." },
+          "environment":      { "type": "string" },
+          "workspacePlan":    { "type": "object", "additionalProperties": true },
+          "isolationProfile": { "type": "string", "enum": ["standard","sandboxed","microvm"] },
+          "metadata": {
+            "type": "object",
+            "description": "client annotations preserved verbatim for the session lifetime. Must be a flat string→string map; non-string values reject with 400 VALIDATION_ERROR.",
+            "additionalProperties": { "type": "string" }
+          },
+          "retryPolicy": { "$ref": "#/components/schemas/RetryPolicy" }
+        }
+      },
+      "CreateAndStartSessionRequest": {
+        "type": "object",
+        "description": "The POST /v1/sessions/start body: the CreateSessionRequest fields without uploadTokenDigest, which the route refuses with 400 VALIDATION_ERROR because the session has no upload phase (§7.1).",
         "required": ["runtimeRef"],
         "properties": {
           "runtimeRef":       { "type": "string" },
@@ -149,6 +167,20 @@
             "additionalProperties": { "type": "string" }
           },
           "retryPolicy": { "$ref": "#/components/schemas/RetryPolicy" }
+        }
+      },
+      "ReplayRequest": {
+        "type": "object",
+        "required": ["targetRuntime", "uploadTokenDigest"],
+        "properties": {
+          "replayMode":              { "type": "string", "enum": ["prompt_history","workspace_derive"] },
+          "targetRuntime":           { "type": "string" },
+          "targetPool":              { "type": "string" },
+          "targetIsolationProfile":  { "type": "string", "enum": ["standard","sandboxed","microvm"] },
+          "allowIsolationDowngrade": { "type": "boolean", "default": false },
+          "evalRef":                 { "type": "string" },
+          "ticketId":                { "type": "string" },
+          "uploadTokenDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "§7.1 lowercase hexadecimal SHA-256 of the upload token the client generated for the session (43 to 128 base64url characters from at least 32 random bytes). The uploads and the finalize of the session carry the token in X-Lenny-Upload-Token. No response echoes it." }
         }
       },
       "RetryPolicy": {
@@ -165,13 +197,12 @@
       },
       "CreateSessionResponse": {
         "type": "object",
-        "required": ["id", "tenantId", "state", "uploadToken", "sessionIsolationLevel"],
+        "required": ["id", "tenantId", "state", "sessionIsolationLevel"],
         "allOf": [
           { "$ref": "#/components/schemas/Session" },
           {
             "type": "object",
             "properties": {
-              "uploadToken": { "type": "string" },
               "sessionIsolationLevel": {
                 "type": "object",
                 "required": ["executionMode", "isolationProfile", "podReuse", "residualStateWarning", "conversationContinuity"],
@@ -190,7 +221,9 @@
       },
       "DeriveRequest": {
         "type": "object",
+        "required": ["uploadTokenDigest"],
         "properties": {
+          "uploadTokenDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "§7.1 lowercase hexadecimal SHA-256 of the upload token the client generated for the session (43 to 128 base64url characters from at least 32 random bytes). The uploads and the finalize of the session carry the token in X-Lenny-Upload-Token. No response echoes it." },
           "runtimeRef":              { "type": "string" },
           "targetPool":              { "type": "string" },
           "targetIsolationProfile":  { "type": "string", "enum": ["standard","sandboxed","microvm"] },
@@ -764,7 +797,6 @@
           "200": { "description": "OK" },
           "400": { "description": "VALIDATION_ERROR (plan_already_set, invalid_upload_ref, upload_ref_foreign_session, malformed body) / WORKSPACE_PLAN_INVALID", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "UPLOAD_TOKEN_INVALID / UPLOAD_TOKEN_EXPIRED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "UPLOAD_TOKEN_MISMATCH", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Invalid state transition" },
           "410": { "description": "UPLOAD_TOKEN_CONSUMED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "GIT_CLONE_AUTH_UNSUPPORTED_HOST / GIT_CLONE_AUTH_HOST_AMBIGUOUS / GIT_CLONE_REF_UNRESOLVABLE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -815,7 +847,7 @@
         "security": [{ "BearerAuth": [] }],
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeriveRequest" } } }
         },
         "responses": {
@@ -844,7 +876,6 @@
         "responses": {
           "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UploadResponse" } } } },
           "401": { "description": "UPLOAD_TOKEN_INVALID / UPLOAD_TOKEN_EXPIRED" },
-          "403": { "description": "UPLOAD_TOKEN_MISMATCH" },
           "410": { "description": "UPLOAD_TOKEN_CONSUMED" },
           "413": { "description": "PAYLOAD_TOO_LARGE" }
         }
@@ -867,7 +898,6 @@
         "responses": {
           "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UploadResponse" } } } },
           "401": { "description": "UPLOAD_TOKEN_INVALID / UPLOAD_TOKEN_EXPIRED" },
-          "403": { "description": "UPLOAD_TOKEN_MISMATCH" },
           "410": { "description": "UPLOAD_TOKEN_CONSUMED" },
           "413": { "description": "PAYLOAD_TOO_LARGE" }
         }
@@ -1052,6 +1082,7 @@
         "summary": "Re-run a session against a different runtime version using the same workspace and prompt history",
         "security": [{ "BearerAuth": [] }],
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReplayRequest" } } } },
         "responses": {
           "201": { "description": "Created" },
           "400": { "description": "INCOMPATIBLE_RUNTIME (targetRuntime has a different executionMode than the source session), or VALIDATION_ERROR, including an unregistered targetRuntime and a targetPool that does not exist, is not backed by targetRuntime, or does not satisfy the target isolation profile", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -2101,7 +2132,7 @@
         "operationId": "postV1SessionsStart",
         "summary": "Create, finalize, and start a session in one call",
         "security": [{ "BearerAuth": [] }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateSessionRequest" } } } },
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateAndStartSessionRequest" } } } },
         "responses": { "201": { "description": "Created and started" } }
       }
     },
@@ -3554,6 +3585,22 @@
         "security": [{ "BearerAuth": [] }],
         "parameters": [{ "name": "rootSessionId", "in": "path", "required": true, "schema": { "type": "string" } }, { "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string" } }],
         "responses": { "204": { "description": "Cleared" } }
+      }
+    },
+    "/v1/admin/upload-token-keys/rotate": {
+      "post": {
+        "operationId": "postV1AdminUploadTokenKeysRotate",
+        "summary": "Rotate the shared upload-token signing keys at once",
+        "x-lenny-mcp-tool": "admin.rotate_upload_token_keys",
+        "x-lenny-scope": "tools:platform:write",
+        "x-lenny-required-role": "platform-admin",
+        "x-lenny-category": "security",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "description": "OK" },
+          "409": { "description": "INVALID_STATE_TRANSITION: the newest key is a forced rotation's key that is not active yet; details.keyId and details.activeFrom name it", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "SERVICE_UNAVAILABLE: the keys cannot be read or written, the new secret cannot be wrapped, or every slot tried was taken", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
       }
     },
     "/v1/admin/users/{user}/rotate-token": {

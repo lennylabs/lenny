@@ -109,9 +109,6 @@ func StartMinIO(t testing.TB, opts MinIOOptions) *MinIO {
 		opts.StartupTimeout = 60 * time.Second
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), opts.StartupTimeout)
-	defer cancel()
-
 	env := map[string]string{
 		"MINIO_ROOT_USER":     minioTestAccessKey,
 		"MINIO_ROOT_PASSWORD": minioTestSecretKey,
@@ -129,7 +126,7 @@ func StartMinIO(t testing.TB, opts MinIOOptions) *MinIO {
 		env[k] = v
 	}
 
-	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+	container, err := genericContainer(defaultStaleReaperRetry, opts.StartupTimeout, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image:        opts.Image,
 			Cmd:          []string{"server", "/data"},
@@ -144,12 +141,10 @@ func StartMinIO(t testing.TB, opts MinIOOptions) *MinIO {
 	if err != nil {
 		t.Fatalf("StartMinIO: %v", err)
 	}
-	t.Cleanup(func() {
-		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer stopCancel()
-		_ = container.Terminate(stopCtx)
-	})
+	t.Cleanup(func() { _ = terminateContainer(container) })
 
+	ctx, cancel := context.WithTimeout(context.Background(), opts.StartupTimeout)
+	defer cancel()
 	endpoint, err := mappedEndpoint(ctx, container, "9000/tcp")
 	if err != nil {
 		t.Fatalf("StartMinIO: endpoint: %v", err)
@@ -185,9 +180,7 @@ func StartMinIO(t testing.TB, opts MinIOOptions) *MinIO {
 // by StartMinIO tolerates a double Terminate.
 func (m *MinIO) Stop(t testing.TB) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := m.container.Terminate(ctx); err != nil {
+	if err := terminateContainer(m.container); err != nil {
 		t.Fatalf("MinIO.Stop: terminate: %v", err)
 	}
 }

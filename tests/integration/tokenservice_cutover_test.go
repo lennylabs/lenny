@@ -37,6 +37,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/gateway"
 	tokensvc "github.com/lennylabs/lenny/tests/testinfra/tokenservice"
 )
@@ -109,8 +110,10 @@ func TestSessionCreateWithoutPoolsUnderCutover(t *testing.T) {
 		"--no-environment-policy", "allow-all",
 	)
 
+	_, digest := uploadtokentest.NewSecret()
 	body, _ := json.Marshal(map[string]any{
-		"runtimeRef": "echo",
+		"runtimeRef":        "echo",
+		"uploadTokenDigest": digest,
 	})
 	req, _ := http.NewRequest(http.MethodPost, gw.BaseURL()+"/v1/sessions", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

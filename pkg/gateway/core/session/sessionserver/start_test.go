@@ -6,15 +6,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/lennylabs/lenny/pkg/api/v1/session"
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
+	gatewayseam "github.com/lennylabs/lenny/pkg/gateway/seam"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 )
 
 // spec: §15.1 POST /v1/sessions/start convenience endpoint.
@@ -43,8 +47,8 @@ func TestSessionStartCreatesRunningSession(t *testing.T) {
 	if resp.State != string(session.StateRunning) {
 		t.Errorf("state: got %q, want running", resp.State)
 	}
-	if resp.UploadToken == "" {
-		t.Error("uploadToken missing")
+	if strings.Contains(rr.Body.String(), `"uploadToken"`) {
+		t.Errorf("the create-and-start response carries an uploadToken field: %s", rr.Body.String())
 	}
 
 	row, err := store.Get(context.Background(), "acme", "sess_start_1")
@@ -53,6 +57,59 @@ func TestSessionStartCreatesRunningSession(t *testing.T) {
 	}
 	if row.State != session.StateRunning {
 		t.Errorf("stored state: %q", row.State)
+	}
+}
+
+// TestASessionStartTokenIsConsumedAtCreation checks that create-and-start
+// writes a row with no upload phase: the marker none, no digest, and the
+// consumed mark at the creation instant, so every replica refuses any
+// token for it, while a two-step create's row records the client's digest
+// and admits the client's token.
+//
+// spec: §7.1 (Normal Flow) — uploadToken format and security properties,
+// Upload phase and Single-use invalidation; §15.1 (REST API)
+func TestASessionStartTokenIsConsumedAtCreation(t *testing.T) {
+	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return created }
+	store := memstore.New()
+	ids := []string{"sess_start_tok", "sess_create_tok"}
+	srv := sessionserver.New(store, sessionserver.Options{
+		DevTenantHeader: true,
+		IDFunc:          func() string { id := ids[0]; ids = ids[1:]; return id },
+		Clock:           clock,
+	})
+	post := func(path string, v any) sessionserver.CreateSessionResponse {
+		t.Helper()
+		body, _ := json.Marshal(v)
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
+		req.Header.Set("X-Lenny-Tenant-ID", "acme")
+		rr := httptest.NewRecorder()
+		asOwner(srv.Handler()).ServeHTTP(rr, req)
+		if rr.Code != http.StatusCreated {
+			t.Fatalf("%s: status %d, body=%s", path, rr.Code, rr.Body.String())
+		}
+		var resp sessionserver.CreateSessionResponse
+		_ = json.Unmarshal(rr.Body.Bytes(), &resp)
+		return resp
+	}
+	_ = post("/v1/sessions/start", sessionserver.CreateAndStartRequest{RuntimeRef: "echo"})
+	secret, digest := uploadtokentest.NewSecret()
+	_ = post("/v1/sessions", sessionserver.CreateSessionRequest{RuntimeRef: "echo", UploadTokenDigest: digest})
+
+	row, err := store.Get(context.Background(), "acme", "sess_start_tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !row.UploadTokenConsumedAt.Equal(created) || row.UploadTokenDigest != "" || row.UploadPhase != sessionstore.UploadPhaseNone {
+		t.Errorf("create-and-start row: consumed at %s, digest %q, phase %q; want consumed at %s, no digest, phase none",
+			row.UploadTokenConsumedAt, row.UploadTokenDigest, row.UploadPhase, created)
+	}
+	seam := srv.UploadSeam()
+	if err := seam.VerifyUploadToken(context.Background(), "acme", "sess_start_tok", secret); !errors.Is(err, gatewayseam.ErrUploadTokenInvalid) {
+		t.Errorf("token on the create-and-start session: %v, want ErrUploadTokenInvalid", err)
+	}
+	if err := seam.VerifyUploadToken(context.Background(), "acme", "sess_create_tok", secret); err != nil {
+		t.Errorf("two-step create token: %v, want nil", err)
 	}
 }
 

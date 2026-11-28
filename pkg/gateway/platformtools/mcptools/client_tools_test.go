@@ -246,14 +246,17 @@ func TestDownloadArtifactBase64_spec_15_2_3(t *testing.T) {
 }
 
 // TestUploadFilesTokenHeader_spec_15_2_3 verifies upload_files decodes the
-// base64 body and carries the §7.1 upload token on the
-// X-Lenny-Upload-Token header. F-15.2.3.
+// base64 body and routes it to the REST upload, and that it sends no
+// X-Lenny-Upload-Token header for a session whose token lenny/create_session
+// did not keep, so the REST handler refuses it. F-15.2.3.
+//
+// spec: §7.1 (Normal Flow), §15.2 (MCP API)
 func TestUploadFilesTokenHeader_spec_15_2_3(t *testing.T) {
 	svc := &fakeService{result: sessionserver.ServiceResult{Status: 201, Body: []byte(`{"ref":"lenny-blob://acme/workspace/s1/p1"}`)}}
 	srv := newClientToolsMCP(t, svc)
 
 	content := base64.StdEncoding.EncodeToString([]byte("hello"))
-	args := `{"sessionId":"s1","uploadToken":"tok-123","contentBase64":"` + content + `","mimeType":"text/plain"}`
+	args := `{"sessionId":"s1","contentBase64":"` + content + `","mimeType":"text/plain"}`
 	if _, err := dispatch(t, srv, "lenny/upload_files", args); err != nil {
 		t.Fatalf("upload_files: %v", err)
 	}
@@ -263,28 +266,11 @@ func TestUploadFilesTokenHeader_spec_15_2_3(t *testing.T) {
 	if string(svc.body) != "hello" {
 		t.Errorf("body = %q, want decoded \"hello\"", svc.body)
 	}
-	if svc.headers["X-Lenny-Upload-Token"] != "tok-123" {
-		t.Errorf("upload token header = %q, want tok-123", svc.headers["X-Lenny-Upload-Token"])
+	if tok, ok := svc.headers["X-Lenny-Upload-Token"]; ok {
+		t.Errorf("upload token header = %q for a session the tool kept no token for", tok)
 	}
 	if svc.contentType != "text/plain" {
 		t.Errorf("content type = %q, want text/plain", svc.contentType)
-	}
-}
-
-// TestUploadFilesRefusesABlankToken_spec_7_4 pins upload_files to the check
-// lenny/finalize_workspace applies: a blank uploadToken fails validation
-// without reaching the REST route.
-//
-// spec: 7.4 (Upload Safety, Upload authorization), 15.2.1 (RESTMCP Consistency
-// Contract)
-func TestUploadFilesRefusesABlankToken_spec_7_4(t *testing.T) {
-	svc := &fakeService{result: sessionserver.ServiceResult{Status: 201, Body: []byte(`{}`)}}
-	srv := newClientToolsMCP(t, svc)
-	content := base64.StdEncoding.EncodeToString([]byte("hello"))
-	args := `{"sessionId":"s1","uploadToken":"   ","contentBase64":"` + content + `"}`
-	_, _ = dispatch(t, srv, "lenny/upload_files", args)
-	if svc.target != "" {
-		t.Errorf("the blank token reached %s", svc.target)
 	}
 }
 
@@ -313,9 +299,10 @@ func catalogInputSchema(t *testing.T, srv *mcp.Server, name string) json.RawMess
 
 // TestFinalizeWorkspaceInputSchemaDeclaresWorkspacePlan_spec_15_2_1 asserts the
 // lenny/finalize_workspace tool advertises the optional workspacePlan it
-// forwards as the REST finalize body: sessionId and the §7.4 uploadToken are
-// the required properties, and workspacePlan is typed ["object","null"]. The
-// other per-session POST tools keep the session-id-only schema.
+// forwards as the REST finalize body: sessionId is the required property,
+// no tool takes an uploadToken argument, and workspacePlan is typed
+// ["object","null"]. The other per-session POST tools keep the
+// session-id-only schema.
 //
 // spec: 15.2.1 (REST/MCP Consistency Contract), 14.1 (WorkspacePlan Schema Versioning), 7.4 (Upload Safety, Upload authorization)
 func TestFinalizeWorkspaceInputSchemaDeclaresWorkspacePlan_spec_15_2_1(t *testing.T) {
@@ -328,11 +315,11 @@ func TestFinalizeWorkspaceInputSchemaDeclaresWorkspacePlan_spec_15_2_1(t *testin
 	if got.Type != "object" {
 		t.Errorf("schema type = %q, want object", got.Type)
 	}
-	if len(got.Required) != 2 || got.Required[0] != "sessionId" || got.Required[1] != "uploadToken" {
-		t.Errorf("required = %v, want [sessionId uploadToken] (workspacePlan stays optional)", got.Required)
+	if len(got.Required) != 1 || got.Required[0] != "sessionId" {
+		t.Errorf("required = %v, want [sessionId] (workspacePlan stays optional)", got.Required)
 	}
-	if _, ok := got.Properties["uploadToken"]; !ok {
-		t.Errorf("finalize_workspace input schema does not declare uploadToken")
+	if _, ok := got.Properties["uploadToken"]; ok {
+		t.Errorf("finalize_workspace input schema declares uploadToken; the tool presents the token create_session kept")
 	}
 	plan, ok := got.Properties["workspacePlan"]
 	if !ok {
@@ -349,16 +336,18 @@ func TestFinalizeWorkspaceInputSchemaDeclaresWorkspacePlan_spec_15_2_1(t *testin
 		t.Errorf("finalize_workspace input schema does not declare sessionId")
 	}
 
-	for _, name := range []string{"lenny/start_session", "lenny/terminate_session", "lenny/resume_session", "lenny/interrupt_session"} {
+	for _, name := range []string{"lenny/start_session", "lenny/terminate_session", "lenny/resume_session", "lenny/interrupt_session", "lenny/upload_files", "lenny/create_session"} {
 		var other finalizeSchema
 		if err := json.Unmarshal(catalogInputSchema(t, srv, name), &other); err != nil {
 			t.Fatalf("decode %s input schema: %v", name, err)
 		}
-		if _, ok := other.Properties["workspacePlan"]; ok {
+		if _, ok := other.Properties["workspacePlan"]; ok && name != "lenny/create_session" {
 			t.Errorf("%s input schema declares workspacePlan; only finalize_workspace binds a plan", name)
 		}
-		if _, ok := other.Properties["uploadToken"]; ok {
-			t.Errorf("%s input schema declares uploadToken; only finalize_workspace and upload_files take it", name)
+		for _, field := range []string{"uploadToken", "uploadTokenDigest"} {
+			if _, ok := other.Properties[field]; ok {
+				t.Errorf("%s input schema declares %s; no tool takes it", name, field)
+			}
 		}
 	}
 }
@@ -372,7 +361,7 @@ func TestFinalizeWorkspaceForwardsWorkspacePlan_spec_15_2_1(t *testing.T) {
 	svc := &fakeService{result: sessionserver.ServiceResult{Status: 200, Body: []byte(`{"state":"ready"}`)}}
 	srv := newClientToolsMCP(t, svc)
 
-	args := `{"sessionId":"s1","uploadToken":"tok-9","workspacePlan":{"schemaVersion":1,"sources":[{"type":"uploadFile","path":"a.txt","uploadRef":"ref-1"}]}}`
+	args := `{"sessionId":"s1","workspacePlan":{"schemaVersion":1,"sources":[{"type":"uploadFile","path":"a.txt","uploadRef":"ref-1"}]}}`
 	if _, err := dispatch(t, srv, "lenny/finalize_workspace", args); err != nil {
 		t.Fatalf("finalize_workspace: %v", err)
 	}
@@ -381,7 +370,6 @@ func TestFinalizeWorkspaceForwardsWorkspacePlan_spec_15_2_1(t *testing.T) {
 	}
 	var body struct {
 		SessionID     *string        `json:"sessionId"`
-		UploadToken   *string        `json:"uploadToken"`
 		WorkspacePlan map[string]any `json:"workspacePlan"`
 	}
 	if err := json.Unmarshal(svc.body, &body); err != nil {
@@ -390,39 +378,28 @@ func TestFinalizeWorkspaceForwardsWorkspacePlan_spec_15_2_1(t *testing.T) {
 	if body.SessionID != nil {
 		t.Errorf("forwarded body still carries sessionId: %s", svc.body)
 	}
-	if body.UploadToken != nil {
-		t.Errorf("forwarded body still carries uploadToken: %s", svc.body)
-	}
-	if got := svc.headers["X-Lenny-Upload-Token"]; got != "tok-9" {
-		t.Errorf("upload token header = %q, want tok-9", got)
-	}
 	if body.WorkspacePlan == nil || body.WorkspacePlan["sources"] == nil {
 		t.Errorf("forwarded body lost workspacePlan: %s", svc.body)
 	}
 }
 
 // TestFinalizeWorkspaceCarriesUploadToken_spec_7_4 asserts the
-// lenny/finalize_workspace tool forwards the uploadToken argument in the
-// X-Lenny-Upload-Token header the REST finalize verifies, sends no body for
-// a plan-less call, and refuses a call whose uploadToken is absent, empty,
-// or not a string with VALIDATION_ERROR before any REST call.
+// lenny/finalize_workspace tool sends no body for a plan-less call, the
+// plan as the body otherwise, no X-Lenny-Upload-Token header for a session
+// whose token lenny/create_session did not keep, and refuses a call with no
+// session id before any REST call.
 //
 // spec: 7.4 (Upload Safety, Upload authorization), 15.2.1 (REST/MCP Consistency Contract)
 func TestFinalizeWorkspaceCarriesUploadToken_spec_7_4(t *testing.T) {
 	cases := []struct {
-		name      string
-		args      string
-		wantErr   string
-		wantToken string
-		wantBody  bool
+		name     string
+		args     string
+		wantErr  string
+		wantBody bool
 	}{
-		{name: "token without plan", args: `{"sessionId":"s1","uploadToken":"tok-1"}`, wantToken: "tok-1"},
-		{name: "token with plan", args: `{"sessionId":"s1","uploadToken":"tok-2","workspacePlan":{"schemaVersion":1,"sources":[]}}`, wantToken: "tok-2", wantBody: true},
-		{name: "token absent", args: `{"sessionId":"s1"}`, wantErr: "VALIDATION_ERROR"},
-		{name: "token empty", args: `{"sessionId":"s1","uploadToken":""}`, wantErr: "VALIDATION_ERROR"},
-		{name: "token blank", args: `{"sessionId":"s1","uploadToken":"   "}`, wantErr: "VALIDATION_ERROR"},
-		{name: "token not a string", args: `{"sessionId":"s1","uploadToken":7}`, wantErr: "VALIDATION_ERROR"},
-		{name: "session absent", args: `{"uploadToken":"tok-3"}`, wantErr: "VALIDATION_ERROR"},
+		{name: "without plan", args: `{"sessionId":"s1"}`},
+		{name: "with plan", args: `{"sessionId":"s1","workspacePlan":{"schemaVersion":1,"sources":[]}}`, wantBody: true},
+		{name: "session absent", args: `{}`, wantErr: "VALIDATION_ERROR"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -441,8 +418,8 @@ func TestFinalizeWorkspaceCarriesUploadToken_spec_7_4(t *testing.T) {
 			if err != nil {
 				t.Fatalf("finalize_workspace: %v", err)
 			}
-			if got := svc.headers["X-Lenny-Upload-Token"]; got != tc.wantToken {
-				t.Errorf("upload token header = %q, want %q", got, tc.wantToken)
+			if tok, ok := svc.headers["X-Lenny-Upload-Token"]; ok {
+				t.Errorf("upload token header = %q for a session the tool kept no token for", tok)
 			}
 			if (len(svc.body) > 0) != tc.wantBody {
 				t.Errorf("forwarded body = %q, want body present = %v", svc.body, tc.wantBody)

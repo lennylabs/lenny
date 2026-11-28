@@ -56,6 +56,9 @@ class Helper:
         self.gateway_url: str = os.environ.get("LENNY_GATEWAY_URL", "")
         self.tenant_id: str = env_or_default("LENNY_TENANT_ID", "acme")
         self.client: Optional[lenny.Client] = None
+        # The upload token seed the helper keeps for its lifetime, as a
+        # client that retries a keyed create persists one (section 7.1).
+        self.seed: bytes = os.urandom(32)
 
     def connect(self) -> None:
         """Build the SDK client against the configured gateway URL."""
@@ -123,7 +126,7 @@ class Helper:
         options = None
         key = string_arg(args, "idempotency_key")
         if key:
-            options = lenny.RequestOptions(idempotency_key=key)
+            options = lenny.RequestOptions(idempotency_key=key, upload_secret_seed=self.seed)
         try:
             result = self.client.create_session(req, options)
         except Exception as exc:  # noqa: BLE001
@@ -131,7 +134,7 @@ class Helper:
         return {
             "ok": True,
             "result": session_result(
-                result.session, {"upload_token": result.upload_token}
+                result.session, {"upload_token": result.upload_secret}
             ),
         }
 

@@ -41,7 +41,7 @@ func invokeClientAPI(ctx context.Context, svc seam.ClientAPI, tenantID, method, 
 // client-facing tools that map to an overlapping REST operation. They
 // register only when a SessionService is wired; the minimal in-process
 // gateway and the unit suite leave it nil. spec: §15.2. F-15.2.3.
-func registerClientFacingTools(srv *mcp.Server, deps Deps, tenant string) {
+func registerClientFacingTools(srv *mcp.Server, deps Deps, tenant string, secrets *uploadSecrets) {
 	if deps.SessionService == nil {
 		return
 	}
@@ -114,20 +114,20 @@ func registerClientFacingTools(srv *mcp.Server, deps Deps, tenant string) {
 	// spec: §15.2, §14.1 (Plan binding) — the optional workspacePlan
 	// argument is forwarded as the REST finalize body. §7.4 Upload Safety
 	// (Upload authorization): every finalize request carries the §7.1
-	// uploadToken, so the required uploadToken argument is stripped from
-	// the body and forwarded in the X-Lenny-Upload-Token header the REST
+	// upload token, which lenny/create_session generated and kept on this
+	// replica; it is forwarded in the X-Lenny-Upload-Token header the REST
 	// handler verifies, as lenny/upload_files does.
 	srv.RegisterTool(mcp.Tool{
 		Name:        "lenny/finalize_workspace",
-		Description: "Seal the session workspace using its upload token, binding an optional workspace plan, and run setup.",
+		Description: "Seal the session workspace with the upload token lenny/create_session kept, binding an optional workspace plan, and run setup.",
 		InputSchema: GeneratedFinalizeWorkspaceInputSchema,
 	}, func(ctx context.Context, args json.RawMessage) (mcp.ToolResult, error) {
-		id, token, body, err := extractFinalizeArgs(args)
+		id, body, err := extractSessionID(args)
 		if err != nil {
 			return mcp.ToolResult{}, err
 		}
 		return dispatch(ctx, "POST", "/v1/sessions/"+url.PathEscape(id)+"/finalize", body, jsonBody,
-			map[string]string{"X-Lenny-Upload-Token": token})
+			uploadTokenHeader(ctx, deps, secrets, callerTenantID(ctx, deps, tenant), id))
 	})
 	postByID("lenny/terminate_session", "End a session gracefully (marks completed).", "/terminate", GeneratedTerminateSessionInputSchema)
 	postByID("lenny/resume_session", "Resume a suspended or paused session.", "/resume", GeneratedResumeSessionInputSchema)
@@ -241,17 +241,17 @@ func registerClientFacingTools(srv *mcp.Server, deps Deps, tenant string) {
 	})
 
 	// spec: §15.2 — upload_files. The file bytes arrive
-	// base64-encoded; the §7.1 uploadToken minted at create authorizes the
+	// base64-encoded; the §7.1 upload token that lenny/create_session
+	// generated and kept on this replica authorizes the
 	// POST /v1/sessions/{id}/upload, carried on the X-Lenny-Upload-Token
 	// header the REST handler reads.
 	srv.RegisterTool(mcp.Tool{
 		Name:        "lenny/upload_files",
-		Description: "Upload a workspace file to a session using its upload token.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["sessionId","uploadToken","contentBase64"],"properties":{"sessionId":{"type":"string"},"uploadToken":{"type":"string","description":"The §7.1 uploadToken returned by create_session."},"contentBase64":{"type":"string","description":"base64-encoded file bytes."},"mimeType":{"type":"string","description":"Content type of the uploaded bytes. Defaults to application/octet-stream."}}}`),
+		Description: "Upload a workspace file to a session with the upload token lenny/create_session kept.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["sessionId","contentBase64"],"properties":{"sessionId":{"type":"string"},"contentBase64":{"type":"string","description":"base64-encoded file bytes."},"mimeType":{"type":"string","description":"Content type of the uploaded bytes. Defaults to application/octet-stream."}}}`),
 	}, func(ctx context.Context, args json.RawMessage) (mcp.ToolResult, error) {
 		var in struct {
 			SessionID     string `json:"sessionId"`
-			UploadToken   string `json:"uploadToken"`
 			ContentBase64 string `json:"contentBase64"`
 			MimeType      string `json:"mimeType"`
 		}
@@ -261,9 +261,6 @@ func registerClientFacingTools(srv *mcp.Server, deps Deps, tenant string) {
 		switch {
 		case in.SessionID == "":
 			return mcp.ToolResult{}, missingSessionID()
-		case strings.TrimSpace(in.UploadToken) == "":
-			return mcp.ToolResult{}, mcp.NewToolError("VALIDATION_ERROR",
-				"uploadToken is required", map[string]any{"field": "uploadToken"})
 		case in.ContentBase64 == "":
 			return mcp.ToolResult{}, mcp.NewToolError("VALIDATION_ERROR",
 				"contentBase64 is required", map[string]any{"field": "contentBase64"})
@@ -278,7 +275,7 @@ func registerClientFacingTools(srv *mcp.Server, deps Deps, tenant string) {
 			ct = "application/octet-stream"
 		}
 		return dispatch(ctx, "POST", "/v1/sessions/"+url.PathEscape(in.SessionID)+"/upload",
-			body, ct, map[string]string{"X-Lenny-Upload-Token": in.UploadToken})
+			body, ct, uploadTokenHeader(ctx, deps, secrets, callerTenantID(ctx, deps, tenant), in.SessionID))
 	})
 }
 
@@ -344,44 +341,6 @@ func extractSessionID(args json.RawMessage) (string, []byte, error) {
 		return "", nil, errInvalidArgs(err)
 	}
 	return id, body, nil
-}
-
-// extractFinalizeArgs splits the lenny/finalize_workspace arguments into the
-// session id, the §7.1 uploadToken, and the remaining REST finalize body.
-// A missing session id fails as extractSessionID does, and a missing or
-// empty uploadToken fails with VALIDATION_ERROR naming the field, because
-// the REST finalize refuses a request without it (§7.4 Upload
-// authorization).
-func extractFinalizeArgs(args json.RawMessage) (string, string, []byte, error) {
-	id, rest, err := extractSessionID(args)
-	if err != nil {
-		return "", "", nil, err
-	}
-	m := map[string]json.RawMessage{}
-	if len(rest) > 0 {
-		if err := json.Unmarshal(rest, &m); err != nil {
-			return "", "", nil, errInvalidArgs(err)
-		}
-	}
-	var token string
-	if raw, ok := m["uploadToken"]; ok {
-		if err := json.Unmarshal(raw, &token); err != nil {
-			token = ""
-		}
-	}
-	if strings.TrimSpace(token) == "" {
-		return "", "", nil, mcp.NewToolError("VALIDATION_ERROR",
-			"uploadToken is required", map[string]any{"field": "uploadToken"})
-	}
-	delete(m, "uploadToken")
-	if len(m) == 0 {
-		return id, token, nil, nil
-	}
-	body, err := json.Marshal(m)
-	if err != nil {
-		return "", "", nil, errInvalidArgs(err)
-	}
-	return id, token, body, nil
 }
 
 // normalizeBody returns the arguments as a request body, collapsing an

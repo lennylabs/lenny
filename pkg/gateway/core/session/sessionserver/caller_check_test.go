@@ -264,7 +264,7 @@ func TestCreateSessionServiceRefusesImpersonationBearer_spec_10_2(t *testing.T) 
 	})
 	ctx := authmw.WithPrincipal(context.Background(),
 		authmw.Principal{Subject: "alice@acme.com", TenantID: "acme", JTI: impersonationJTI})
-	_, svcErr := srv.CreateSessionService(ctx, "acme", sessionserver.CreateSessionRequest{RuntimeRef: "claude-code"})
+	_, svcErr := srv.CreateSessionService(ctx, "acme", withDigest(sessionserver.CreateSessionRequest{RuntimeRef: "claude-code"}))
 	if svcErr == nil {
 		t.Fatal("CreateSessionService admitted an impersonation bearer")
 	}

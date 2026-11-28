@@ -234,11 +234,12 @@ type CredentialRotation struct {
 	Trigger                string
 }
 
-// CreatedSession is what CreateSession returns.
+// CreatedSession is what CreateSession returns. It carries no upload
+// token: the body the caller sent carries the digest of a token the caller
+// generated (§7.1).
 type CreatedSession struct {
-	ID          string
-	State       state.State
-	UploadToken string
+	ID    string
+	State state.State
 }
 
 // ChildCredentialQuery names the delegation CheckChildCredentials checks.
@@ -518,12 +519,11 @@ func (e *WorkspaceWriteError) Unwrap() []error { return []error{ErrWorkspaceWrit
 // UploadTokens is served by the session core to the upload handler.
 type UploadTokens interface {
 	// VerifyUploadToken is GWSEAM-VerifyUploadToken. tenantID is the
-	// request's tenant, under which the core reads the session's consumed
-	// mark. token is the value the client presented, empty when it
-	// presented none. It returns nil, one of ErrUploadTokenInvalid,
-	// ErrUploadTokenExpired, ErrUploadTokenMismatch, and
-	// ErrUploadTokenConsumed, or another error when the token's state
-	// could not be read.
+	// request's tenant, under which the core reads the session's row.
+	// token is the value the client presented, empty when it presented
+	// none. It returns nil, one of ErrUploadTokenInvalid,
+	// ErrUploadTokenExpired, and ErrUploadTokenConsumed, or another error
+	// when the row could not be read.
 	VerifyUploadToken(ctx context.Context, tenantID, sessionID, token string) error
 }
 

@@ -532,10 +532,46 @@
     return labels;
   }
 
-  // §27.5: session creation is POST /v1/sessions, the public surface.
+  // newUploadSecret generates the §7.1 upload token of a new session: 32
+  // bytes from crypto.getRandomValues encoded as base64url without
+  // padding, 43 characters. It resolves to the token and its digest, the
+  // lowercase hexadecimal SHA-256 that the create request sends as
+  // uploadTokenDigest. crypto.subtle needs a secure context: HTTPS, where
+  // the playground's cookies are Secure, or localhost in development.
+  function newUploadSecret() {
+    var raw = new Uint8Array(32);
+    crypto.getRandomValues(raw);
+    var bin = "";
+    for (var i = 0; i < raw.length; i++) bin += String.fromCharCode(raw[i]);
+    var secret = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret)).then(function (buf) {
+      var hex = "";
+      var bytes = new Uint8Array(buf);
+      for (var j = 0; j < bytes.length; j++) hex += ("0" + bytes[j].toString(16)).slice(-2);
+      return { secret: secret, digest: hex };
+    });
+  }
+
+  // withUploadTokenDigest returns a copy of the create payload carrying the
+  // digest of the session's upload token.
+  function withUploadTokenDigest(payload, digest) {
+    var out = {};
+    Object.keys(payload).forEach(function (k) { out[k] = payload[k]; });
+    out.uploadTokenDigest = digest;
+    return out;
+  }
+
+  // §27.5: session creation is POST /v1/sessions, the public surface. The
+  // create sends the digest of a fresh upload token (§7.1); this path
+  // uploads nothing, so the token is not kept.
   function createSession(payload, errLine) {
+    var bearer = null;
     mintBearer()
-      .then(function (bearer) {
+      .then(function (b) {
+        bearer = b;
+        return newUploadSecret();
+      })
+      .then(function (upload) {
         return fetch("/v1/sessions", {
           method: "POST",
           headers: {
@@ -543,7 +579,7 @@
             Authorization: "Bearer " + bearer,
           },
           credentials: "same-origin",
-          body: JSON.stringify(payload),
+          body: JSON.stringify(withUploadTokenDigest(payload, upload.digest)),
         });
       })
       .then(function (r) {
@@ -590,8 +626,9 @@
   }
 
   // createSessionWithWorkspace drives the §7.1 decomposed lifecycle for a
-  // session that carries a workspace-plan tarball: create (which mints the
-  // §7.1 uploadToken) -> POST /v1/sessions/{id}/upload-archive (stages the
+  // session that carries a workspace-plan tarball: create (which sends the
+  // digest of the §7.1 upload token this page generates) ->
+  // POST /v1/sessions/{id}/upload-archive (stages the
   // tarball, returns a lenny-blob:// uploadRef) -> finalize with a §14
   // plan that references the uploadRef -> start. Without this the selected
   // tarball was read by no code and silently dropped (§27.4 item 2).
@@ -606,6 +643,10 @@
     mintBearer()
       .then(function (b) {
         bearer = b;
+        return newUploadSecret();
+      })
+      .then(function (upload) {
+        uploadToken = upload.secret;
         return fetch("/v1/sessions", {
           method: "POST",
           headers: {
@@ -613,7 +654,7 @@
             Authorization: "Bearer " + bearer,
           },
           credentials: "same-origin",
-          body: JSON.stringify(payload),
+          body: JSON.stringify(withUploadTokenDigest(payload, upload.digest)),
         });
       })
       .then(function (r) {
@@ -622,10 +663,6 @@
             throw new Error((body.error && body.error.message) || ("POST /v1/sessions returned " + r.status));
           }
           sessionId = body.id || body.sessionId;
-          uploadToken = body.uploadToken;
-          if (!uploadToken) {
-            throw new Error("create response carried no uploadToken; cannot stage the workspace tarball");
-          }
           return readFileBytes(file);
         });
       })
@@ -656,7 +693,7 @@
             }],
           };
           // spec: §7.4 Upload authorization: every finalize request
-          // carries the §7.1 uploadToken from the create response.
+          // carries the §7.1 upload token whose digest the create sent.
           return fetch("/v1/sessions/" + encodeURIComponent(sessionId) + "/finalize", {
             method: "POST",
             headers: {

@@ -25,13 +25,19 @@ Lenny supports two ways to build on completed sessions: derive (fork a session's
 
 Run a session through the standard lifecycle:
 
+Each session that opens an upload phase (create, derive, and replay) needs a new upload token that the client generates: the request carries the token's SHA-256 digest, and the uploads and the finalize carry the token. The `new_upload_token` helper below sets both. On macOS, use `shasum -a 256` in place of `sha256sum`.
+
 ```bash
+new_upload_token() {
+  UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
+  UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
+}
+
 # Create
+new_upload_token
 SESSION_ID=$(curl -s -X POST http://localhost:8080/v1/sessions \
   -H "Content-Type: application/json" \
-  -d '{"runtime": "claude-worker"}' | jq -r '.session_id')
-
-UPLOAD_TOKEN=$(curl -s http://localhost:8080/v1/sessions/${SESSION_ID} | jq -r '.uploadToken')
+  -d "{\"runtime\": \"claude-worker\", \"uploadTokenDigest\": \"${UPLOAD_TOKEN_DIGEST}\"}" | jq -r '.session_id')
 
 # Upload a file; the response carries its uploadRef
 echo "package main\nfunc main() { println(\"hello\") }" > /tmp/main.go
@@ -67,9 +73,11 @@ The session is now in `completed` state, and the gateway exports its final works
 Derive creates a new session pre-populated with the source session's workspace. The derived session has its own independent lifecycle.
 
 ```bash
+new_upload_token
+DERIVED_TOKEN=${UPLOAD_TOKEN}
 DERIVED=$(curl -s -X POST "http://localhost:8080/v1/sessions/${SESSION_ID}/derive" \
   -H "Content-Type: application/json" \
-  -d '{}')
+  -d "{\"uploadTokenDigest\": \"${UPLOAD_TOKEN_DIGEST}\"}")
 
 echo $DERIVED | jq .
 ```
@@ -79,17 +87,15 @@ Expected response:
 ```json
 {
   "session_id": "sess_02...",
-  "uploadToken": "sess_02....a3f1c7e2d9b8",
   "workspaceSnapshotSource": "sealed",
   "workspaceSnapshotTimestamp": "2026-04-12T10:20:00Z"
 }
 ```
 
-The derived session starts in `created` state and holds a copy of the source's workspace. Files you upload are applied over that copy, so an uploaded file replaces the copied file at the same path. You can upload additional files, finalize, and start it:
+The derived session starts in `created` state and holds a copy of the source's workspace. Uploaded files are applied over that copy, so an uploaded file replaces the copied file at the same path. Upload additional files with the token whose digest the derive request sent, finalize, and start it:
 
 ```bash
 DERIVED_ID=$(echo $DERIVED | jq -r '.session_id')
-DERIVED_TOKEN=$(echo $DERIVED | jq -r '.uploadToken')
 
 curl -s -X POST "http://localhost:8080/v1/sessions/${DERIVED_ID}/finalize" \
   -H "X-Lenny-Upload-Token: ${DERIVED_TOKEN}" \
@@ -114,12 +120,14 @@ Deriving from live sessions: by default, derive requires the source session to b
 Replay re-runs the source session's prompt history against a different runtime version. Use it for regression testing runtime upgrades.
 
 ```bash
+new_upload_token
 REPLAY=$(curl -s -X POST "http://localhost:8080/v1/sessions/${SESSION_ID}/replay" \
   -H "Content-Type: application/json" \
-  -d '{
-    "targetRuntime": "claude-worker-v2",
-    "replayMode": "prompt_history"
-  }')
+  -d "{
+    \"targetRuntime\": \"claude-worker-v2\",
+    \"replayMode\": \"prompt_history\",
+    \"uploadTokenDigest\": \"${UPLOAD_TOKEN_DIGEST}\"
+  }")
 
 echo $REPLAY | jq .
 ```
@@ -129,7 +137,6 @@ Expected response:
 ```json
 {
   "session_id": "sess_03...",
-  "uploadToken": "sess_03....b4g2d8f3e0c9",
   "sessionIsolationLevel": {
     "executionMode": "session",
     "isolationProfile": "runc"

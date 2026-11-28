@@ -20,6 +20,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/sandbox/isolation"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 )
 
 // errInsertRejected is the insert failure insertRejectingStore injects.
@@ -47,6 +48,8 @@ type newSessionRoute struct {
 	newID    string
 	seed     func(t *testing.T, store sessionstore.Store)
 	call     func(t *testing.T, h http.Handler) *httptest.ResponseRecorder
+	// callWithDigest is call with the body's uploadTokenDigest set.
+	callWithDigest func(t *testing.T, h http.Handler, digest string) *httptest.ResponseRecorder
 }
 
 // newSessionRoutes returns derive and both replay modes, each seeding an
@@ -62,6 +65,11 @@ func newSessionRoutes() []newSessionRoute {
 			return replayReq(t, h, sessionserver.ReplayRequest{ReplayMode: mode, TargetRuntime: "echo"})
 		}
 	}
+	replayDigest := func(mode sessionserver.ReplayMode) func(t *testing.T, h http.Handler, digest string) *httptest.ResponseRecorder {
+		return func(t *testing.T, h http.Handler, digest string) *httptest.ResponseRecorder {
+			return replayReq(t, h, sessionserver.ReplayRequest{ReplayMode: mode, TargetRuntime: "echo", UploadTokenDigest: digest})
+		}
+	}
 	return []newSessionRoute{
 		{
 			name: "derive", sourceID: "sess_source", newID: "sess_new",
@@ -69,16 +77,21 @@ func newSessionRoutes() []newSessionRoute {
 			call: func(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
 				return deriveRequest(t, h, sessionserver.DeriveRequest{})
 			},
+			callWithDigest: func(t *testing.T, h http.Handler, digest string) *httptest.ResponseRecorder {
+				return deriveRequest(t, h, sessionserver.DeriveRequest{UploadTokenDigest: digest})
+			},
 		},
 		{
 			name: "replay workspace_derive", sourceID: "sess_src", newID: "sess_new",
-			seed: func(t *testing.T, store sessionstore.Store) { seedTerminalSource(t, store, echoSource) },
-			call: replay(sessionserver.ReplayWorkspaceDerive),
+			seed:           func(t *testing.T, store sessionstore.Store) { seedTerminalSource(t, store, echoSource) },
+			call:           replay(sessionserver.ReplayWorkspaceDerive),
+			callWithDigest: replayDigest(sessionserver.ReplayWorkspaceDerive),
 		},
 		{
 			name: "replay prompt_history", sourceID: "sess_src", newID: "sess_new",
-			seed: func(t *testing.T, store sessionstore.Store) { seedTerminalSource(t, store, echoSource) },
-			call: replay(sessionserver.ReplayPromptHistory),
+			seed:           func(t *testing.T, store sessionstore.Store) { seedTerminalSource(t, store, echoSource) },
+			call:           replay(sessionserver.ReplayPromptHistory),
+			callWithDigest: replayDigest(sessionserver.ReplayPromptHistory),
 		},
 	}
 }
@@ -225,41 +238,40 @@ func TestDeriveAndReplayInsertFailureReleasesTheClaim_spec_7_1(t *testing.T) {
 	}
 }
 
-// TestDeriveAndReplayMintFailureReleasesTheClaim_spec_7_1 pins that an
-// uploadToken mint failure after a successful claim releases the claimed
-// pod and persists no row: the mint is part of the same §7.1 atomic unit as
-// the claim.
+// TestDeriveAndReplayMintFailureReleasesTheClaim_spec_7_1 pins that a
+// derive or replay whose insert is refused because the digest is in use by
+// another live session of the owner answers 400 digest_in_use, persists no
+// row, and releases the create-time pod claim.
 //
-// spec: 7.1 (Normal Flow) step 8 and Atomicity of session creation (steps
-// 2–8), 15.1 (REST API) Session Replay Semantics.
+// spec: §7.1 (Normal Flow) — uploadToken format and security properties,
+// Digest in use, and Atomicity of session creation (steps 2–8).
 func TestDeriveAndReplayMintFailureReleasesTheClaim_spec_7_1(t *testing.T) {
 	t.Parallel()
 	for _, rt := range newSessionRoutes() {
-		// A dot in the session id makes the issuer refuse the mint.
-		rt.newID = "sess.bad-id"
 		t.Run(rt.name, func(t *testing.T) {
 			t.Parallel()
 			store := memstore.New()
 			rt.seed(t, store)
-			h, cluster, _ := claimingServer(
-				t, store, rt,
+			src, err := store.Get(context.Background(), "acme", rt.sourceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, digest := uploadtokentest.NewSecret()
+			seedLiveDigest(t, store, "sess_live", src.UserID, digest)
+			h, cluster, _ := claimingServerWith(
+				t, store, rt, nil,
 				podBindPodSet(t, "echo-pool", "echo", string(isolation.ProfileSandboxed)),
 				podBindIdleAgentPod(t, "sbx-1", "echo-pool", "10.244.2.5"),
 			)
-			rr := rt.call(t, h)
-			if rr.Code != http.StatusServiceUnavailable {
-				t.Fatalf("status = %d, want 503; body=%s", rr.Code, rr.Body.String())
-			}
-			if code, _, details := decodeError(t, rr); details["reason"] != "upload_token_issuance_failed" {
-				t.Errorf("error = %s %v, want reason upload_token_issuance_failed", code, details)
-			}
+			rr := rt.callWithDigest(t, h, digest)
+			assertDigestFieldRefusal(t, rr, "digest_in_use")
 			if _, err := store.Get(context.Background(), "acme", rt.newID); err == nil {
-				t.Error("a row was persisted although the mint failed")
+				t.Error("a row was persisted although the digest is in use")
 			}
 			var claim lennyv1.PodClaim
-			err := cluster.Get(context.Background(), client.ObjectKey{Namespace: testNS(t), Name: "claim-sbx-1"}, &claim)
+			err = cluster.Get(context.Background(), client.ObjectKey{Namespace: testNS(t), Name: "claim-sbx-1"}, &claim)
 			if !apierrors.IsNotFound(err) {
-				t.Errorf("claim-sbx-1 after the failed mint: err=%v phase=%q, want NotFound (released)", err, claim.Status.Phase)
+				t.Errorf("claim-sbx-1 after the refused insert: err=%v phase=%q, want NotFound (released)", err, claim.Status.Phase)
 			}
 		})
 	}

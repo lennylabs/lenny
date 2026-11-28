@@ -19,7 +19,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/uploadhandler"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/uploadwire"
 )
@@ -62,6 +61,7 @@ func TestUploadStartsSessionUploadSpan(t *testing.T) {
 	srv, issuer, _, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
+	recordIssuedToken(t, store, "acme", "sess_upload", tok)
 
 	rr := uploadRequest(t, asOwner(apifront.Handler(srv)), "sess_upload", "acme", tok, []byte("hello world"), "text/plain")
 	if rr.Code != http.StatusCreated {
@@ -102,13 +102,10 @@ func TestUploadSpanRecordsMissingSessionError(t *testing.T) {
 	defer restore()
 
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("upload-secret")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
+	issuer := newSecretIssuer()
 	srv := sessionserver.New(vanishingStore{memstore.New()}, sessionserver.Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: uploadtoken.NewVerifier(ring, uploadtoken.NewMemoryTracker(), clock),
+		DevTenantHeader: true,
+		Clock:           clock,
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobstore.NewMemoryStore(nil)})
 	// The ownership check admits the owner, and the handler's store.Get then

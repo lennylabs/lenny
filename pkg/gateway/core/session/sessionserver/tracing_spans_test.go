@@ -19,7 +19,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/session/transcriptstore"
 	"github.com/lennylabs/lenny/pkg/sessionrecord"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 )
 
 // spec: §16.3 — the gateway-side session-lifecycle spans
@@ -56,12 +55,10 @@ func TestCreateStartsSessionCreateSpan_spec_16_3(t *testing.T) {
 	defer restore()
 
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("test-secret")})
 	srv := sessionserver.New(memstore.New(), sessionserver.Options{
-		DevTenantHeader:   true,
-		Clock:             clock,
-		IDFunc:            func() string { return "sess_span_ok" },
-		UploadTokenIssuer: uploadtoken.NewIssuer(ring, clock),
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          func() string { return "sess_span_ok" },
 	})
 
 	rr := createRequest(t, asOwner(srv.Handler()), sessionserver.CreateSessionRequest{
@@ -85,12 +82,10 @@ func TestCreateSpanRecordsPersistError_spec_16_3(t *testing.T) {
 	defer restore()
 
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("test")})
 	srv := sessionserver.New(&createRejectingStore{Store: memstore.New()}, sessionserver.Options{
-		DevTenantHeader:   true,
-		Clock:             clock,
-		IDFunc:            func() string { return "sess_span_fail" },
-		UploadTokenIssuer: uploadtoken.NewIssuer(ring, clock),
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          func() string { return "sess_span_fail" },
 	})
 
 	rr := createRequest(t, asOwner(srv.Handler()), sessionserver.CreateSessionRequest{

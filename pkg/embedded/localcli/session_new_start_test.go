@@ -70,14 +70,14 @@ func (g *startGateway) serveMCP(w http.ResponseWriter, r *http.Request) {
 	switch req.Params.Name {
 	case "lenny/create_session":
 		g.setState("sess_created", "created")
-		reply(text(`{"sessionId":"sess_created","state":"created","uploadToken":"up-tok"}`, false))
+		reply(text(`{"sessionId":"sess_created","state":"created"}`, false))
 	case "lenny/create_and_start_session":
 		if g.failStart {
 			reply(text("no warm pod is available for runtime echo", true))
 			return
 		}
 		g.setState("sess_started", "running")
-		reply(text(`{"id":"sess_started","state":"running","uploadToken":"up-tok"}`, false))
+		reply(text(`{"id":"sess_started","state":"running"}`, false))
 	default:
 		reply(text("unknown tool "+req.Params.Name, true))
 	}

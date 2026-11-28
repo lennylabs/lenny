@@ -26,6 +26,8 @@
 
 import http from 'k6/http';
 import { check } from 'k6';
+import crypto from 'k6/crypto';
+import encoding from 'k6/encoding';
 
 const BASE = __ENV.LENNY_BASE_URL || 'http://127.0.0.1:8080';
 const TENANT = __ENV.LENNY_TENANT || 'acme';
@@ -55,11 +57,21 @@ function authHeaders(extra) {
   );
 }
 
+// newUploadToken returns a §7.1 upload token for one session, 32 random bytes
+// encoded as base64url without padding, and its digest, the lowercase
+// hexadecimal SHA-256 of the token. A create sends the digest as
+// uploadTokenDigest and the uploads and the finalize carry the token in
+// X-Lenny-Upload-Token.
+function newUploadToken() {
+  const token = encoding.b64encode(crypto.randomBytes(32), 'rawurl');
+  return { token: token, digest: crypto.sha256(token, 'hex') };
+}
+
 export default function () {
   // Sustained session load: in-flight requests must succeed.
   const res = http.post(
     `${BASE}/v1/sessions`,
-    JSON.stringify({ runtimeRef: RUNTIME }),
+    JSON.stringify({ runtimeRef: RUNTIME, uploadTokenDigest: newUploadToken().digest }),
     { headers: authHeaders({ 'Idempotency-Key': `${__VU}-${__ITER}-${Date.now()}` }), tags: { name: 'session' } },
   );
   check(res, { 'session created': (r) => r.status === 201 });

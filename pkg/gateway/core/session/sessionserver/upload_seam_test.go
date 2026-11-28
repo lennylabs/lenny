@@ -21,7 +21,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 )
 
 // seamTestRow is the session the upload seam tests seed: owned by bob in
@@ -118,81 +118,108 @@ func TestAuthorizeSessionAppliesThePermissionGateAndTheOwnershipRule(t *testing.
 	}
 }
 
-// TestVerifyUploadTokenMapsEachRefusalToItsSeamError checks that each
-// verifier refusal matches its seam error and keeps the verifier's
-// message, and that a server with no verifier admits every token.
+// verifierRow is a session row in created with the upload phase secret,
+// the digest of secret, and an expiry at expiry.
+func verifierRow(id, secret string, expiry time.Time) sessionstore.Session {
+	return sessionstore.Session{
+		ID: id, TenantID: "acme", UserID: "alice", State: session.StateCreated,
+		UploadPhase:       sessionstore.UploadPhaseSecret,
+		UploadTokenDigest: uploadtokentest.Digest(secret),
+		UploadTokenExpiry: expiry,
+	}
+}
+
+// TestVerifyUploadTokenMapsEachRefusalToItsSeamError checks the §7.1
+// verification on every wiring, in its order: a missing row, a row with
+// no upload phase whatever the token, an absent token, a token outside the
+// format (too short, too long, outside the base64url alphabet, and the
+// '.'-separated form of an HMAC token issued before the upgrade), a token
+// whose digest differs (a token of another session included), an unset
+// expiry and a passed expiry, and the consumed mark, each mapped to its
+// seam error. The right token is admitted.
 //
-// spec: GWSEAM-VerifyUploadToken
+// spec: §7.1 (Normal Flow) — uploadToken format and security properties,
+// Verification and Session scope binding; §7.4 (Upload Safety);
+// GWSEAM-VerifyUploadToken
 func TestVerifyUploadTokenMapsEachRefusalToItsSeamError(t *testing.T) {
+	ctx := context.Background()
 	now := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	current := now
-	clock := func() time.Time { return current }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k", Secret: []byte("s")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	verifier := uploadtoken.NewVerifier(ring, uploadtoken.NewMemoryTracker(), clock)
-	core := sessionserver.New(memstore.New(), sessionserver.Options{UploadTokenVerifier: verifier}).UploadSeam()
-	ctx := context.Background()
+	store := memstore.New()
+	secretA, _ := uploadtokentest.NewSecret()
+	secretB, _ := uploadtokentest.NewSecret()
+	noExpiry, _ := uploadtokentest.NewSecret()
+	consumed, _ := uploadtokentest.NewSecret()
+	consumedRow := verifierRow("sess-consumed", consumed, now.Add(time.Minute))
+	consumedRow.UploadTokenConsumedAt = now
+	for _, row := range []sessionstore.Session{
+		verifierRow("sess-a", secretA, now.Add(time.Minute)),
+		verifierRow("sess-b", secretB, now.Add(time.Minute)),
+		verifierRow("sess-noexp", noExpiry, time.Time{}),
+		consumedRow,
+		{ID: "sess-none", TenantID: "acme", UserID: "alice", State: session.StateRunning, UploadPhase: sessionstore.UploadPhaseNone},
+	} {
+		if err := store.Create(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	core := sessionserver.New(store, sessionserver.Options{Clock: func() time.Time { return current }}).UploadSeam()
 
-	tok, parsed, err := issuer.IssueDetailed("sess-a", time.Minute)
-	if err != nil {
-		t.Fatal(err)
+	if err := core.VerifyUploadToken(ctx, "acme", "sess-a", secretA); err != nil {
+		t.Fatalf("the right token: %v", err)
 	}
-	if err := core.VerifyUploadToken(ctx, "acme", "sess-a", tok); err != nil {
-		t.Fatalf("a valid token: %v", err)
+	cases := []struct {
+		name, id, token string
+		want            error
+	}{
+		{"missing row", "sess-missing", secretA, seam.ErrUploadTokenInvalid},
+		{"no upload phase", "sess-none", secretA, seam.ErrUploadTokenInvalid},
+		{"no upload phase, no token", "sess-none", "", seam.ErrUploadTokenInvalid},
+		{"absent token", "sess-a", "", seam.ErrUploadTokenInvalid},
+		{"too short", "sess-a", secretA[:42], seam.ErrUploadTokenInvalid},
+		{"too long", "sess-a", strings.Repeat("a", 129), seam.ErrUploadTokenInvalid},
+		{"outside the alphabet", "sess-a", secretA[:42] + "+", seam.ErrUploadTokenInvalid},
+		{"an HMAC token form", "sess-a", "sess-a.1767225600." + strings.Repeat("ab", 32), seam.ErrUploadTokenInvalid},
+		{"digest mismatch", "sess-a", strings.Repeat("A", 43), seam.ErrUploadTokenInvalid},
+		{"another session's token", "sess-a", secretB, seam.ErrUploadTokenInvalid},
+		{"unset expiry", "sess-noexp", noExpiry, seam.ErrUploadTokenExpired},
+		{"consumed", "sess-consumed", consumed, seam.ErrUploadTokenConsumed},
 	}
-	err = core.VerifyUploadToken(ctx, "acme", "sess-a", "")
-	if !errors.Is(err, seam.ErrUploadTokenInvalid) || err.Error() != uploadtoken.ErrInvalid.Error() {
-		t.Errorf("no token: %v, want ErrUploadTokenInvalid with the verifier's message", err)
+	for _, tc := range cases {
+		if err := core.VerifyUploadToken(ctx, "acme", tc.id, tc.token); !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
+		}
 	}
-	if err := core.VerifyUploadToken(ctx, "acme", "sess-a", "garbage"); !errors.Is(err, seam.ErrUploadTokenInvalid) {
-		t.Errorf("malformed token: %v, want ErrUploadTokenInvalid", err)
-	}
-	if err := core.VerifyUploadToken(ctx, "acme", "sess-b", tok); !errors.Is(err, seam.ErrUploadTokenMismatch) {
-		t.Errorf("another session's token: %v, want ErrUploadTokenMismatch", err)
-	}
-	if err := verifier.ConsumeDigest(parsed.Digest, parsed.Expiry); err != nil {
-		t.Fatal(err)
-	}
-	if err := core.VerifyUploadToken(ctx, "acme", "sess-a", tok); !errors.Is(err, seam.ErrUploadTokenConsumed) {
-		t.Errorf("consumed token: %v, want ErrUploadTokenConsumed", err)
-	}
-	fresh, _ := issuer.Issue("sess-a", time.Minute)
 	current = now.Add(2 * time.Minute)
-	if err := core.VerifyUploadToken(ctx, "acme", "sess-a", fresh); !errors.Is(err, seam.ErrUploadTokenExpired) {
-		t.Errorf("expired token: %v, want ErrUploadTokenExpired", err)
-	}
-
-	open := sessionserver.New(memstore.New(), sessionserver.Options{}).UploadSeam()
-	if err := open.VerifyUploadToken(ctx, "acme", "sess-a", ""); err != nil {
-		t.Errorf("no verifier: %v, want nil", err)
+	if err := core.VerifyUploadToken(ctx, "acme", "sess-a", secretA); !errors.Is(err, seam.ErrUploadTokenExpired) {
+		t.Errorf("passed expiry: %v, want ErrUploadTokenExpired", err)
 	}
 }
 
 // TestVerifyUploadTokenRefusesATokenTheSessionRowMarksConsumed checks that
-// the consumed mark on the session row refuses a token that verifies, with
-// a verifier that holds no consumed tracker of its own, as the gateway
-// builds it. A second server over the same store stands for another
-// replica: it holds no in-process record of the consume, and it refuses
-// the token as well. A row without the mark admits the token, and a token
-// for a session the store does not hold passes to the caller's own lookup.
+// every check reads the session row: a second server over the same store
+// stands for another replica, which admits the token a first replica's
+// create recorded and refuses it once the row carries the consumed mark.
 //
-// spec: §7.1 (Normal Flow), §7.4 (Upload Safety), GWSEAM-VerifyUploadToken
+// spec: §7.1 (Normal Flow) — uploadToken format and security properties,
+// Verification and Single-use invalidation; §7.4 (Upload Safety);
+// GWSEAM-VerifyUploadToken
 func TestVerifyUploadTokenRefusesATokenTheSessionRowMarksConsumed(t *testing.T) {
 	ctx := context.Background()
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k", Secret: []byte("s")})
-	issuer := uploadtoken.NewIssuer(ring, nil)
 	store := memstore.New()
-	if err := store.Create(ctx, sessionstore.Session{ID: "sess-a", TenantID: "acme", UserID: "alice", State: session.StateCreated}); err != nil {
-		t.Fatal(err)
+	ids := []string{"sess-a"}
+	replicaA := sessionserver.New(store, sessionserver.Options{DevTenantHeader: true, IDFunc: func() string { id := ids[0]; ids = ids[1:]; return id }})
+	replicaB := sessionserver.New(store, sessionserver.Options{}).UploadSeam()
+	secret, digest := uploadtokentest.NewSecret()
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(`{"runtimeRef":"echo","uploadTokenDigest":"`+digest+`"}`))
+	req.Header.Set("X-Lenny-Tenant-ID", "acme")
+	rr := httptest.NewRecorder()
+	asOwner(replicaA.Handler()).ServeHTTP(rr, req)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("create on replica a: %d %s", rr.Code, rr.Body.String())
 	}
-	tok, _, err := issuer.IssueDetailed("sess-a", time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	replicaA := sessionserver.New(store, sessionserver.Options{UploadTokenVerifier: uploadtoken.NewVerifier(ring, nil, nil)}).UploadSeam()
-	replicaB := sessionserver.New(store, sessionserver.Options{UploadTokenVerifier: uploadtoken.NewVerifier(ring, nil, nil)}).UploadSeam()
-	if err := replicaB.VerifyUploadToken(ctx, "acme", "sess-a", tok); err != nil {
-		t.Fatalf("unconsumed token: %v, want nil", err)
+	if err := replicaB.VerifyUploadToken(ctx, "acme", "sess-a", secret); err != nil {
+		t.Fatalf("replica b, unconsumed token: %v, want nil", err)
 	}
 	if _, err := store.Update(ctx, "acme", "sess-a", func(row *sessionstore.Session) error {
 		row.UploadTokenConsumedAt = time.Now().UTC()
@@ -200,17 +227,10 @@ func TestVerifyUploadTokenRefusesATokenTheSessionRowMarksConsumed(t *testing.T) 
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for name, core := range map[string]*sessionserver.UploadSeam{"replica a": replicaA, "replica b": replicaB} {
-		if err := core.VerifyUploadToken(ctx, "acme", "sess-a", tok); !errors.Is(err, seam.ErrUploadTokenConsumed) {
+	for name, core := range map[string]*sessionserver.UploadSeam{"replica a": replicaA.UploadSeam(), "replica b": replicaB} {
+		if err := core.VerifyUploadToken(ctx, "acme", "sess-a", secret); !errors.Is(err, seam.ErrUploadTokenConsumed) {
 			t.Errorf("%s: consumed token: %v, want ErrUploadTokenConsumed", name, err)
 		}
-	}
-	other, _, err := issuer.IssueDetailed("sess-missing", time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := replicaA.VerifyUploadToken(ctx, "acme", "sess-missing", other); err != nil {
-		t.Errorf("token of a session the store does not hold: %v, want nil", err)
 	}
 }
 
@@ -218,23 +238,19 @@ func TestVerifyUploadTokenRefusesATokenTheSessionRowMarksConsumed(t *testing.T) 
 var errStoreDown = errors.New("store unreachable")
 
 // TestVerifyUploadTokenFailsClosedWhenTheConsumedMarkCannotBeRead checks
-// that a token that verifies is not admitted when the session row cannot
-// be read: the seam returns the read error, which matches no token
-// refusal, so the upload handler answers it as a server error.
+// that a token is not admitted when the session row cannot be read: the
+// seam returns the read error, which matches no token refusal, so the
+// upload handler answers it as a server error.
 //
 // spec: §7.1 (Normal Flow), GWSEAM-VerifyUploadToken
 func TestVerifyUploadTokenFailsClosedWhenTheConsumedMarkCannotBeRead(t *testing.T) {
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k", Secret: []byte("s")})
-	tok, err := uploadtoken.NewIssuer(ring, nil).Issue("sess-a", time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	core := sessionserver.New(failingGetStore{Store: memstore.New(), err: errStoreDown}, sessionserver.Options{UploadTokenVerifier: uploadtoken.NewVerifier(ring, nil, nil)}).UploadSeam()
-	err = core.VerifyUploadToken(context.Background(), "acme", "sess-a", tok)
+	tok, _ := uploadtokentest.NewSecret()
+	core := sessionserver.New(failingGetStore{Store: memstore.New(), err: errStoreDown}, sessionserver.Options{}).UploadSeam()
+	err := core.VerifyUploadToken(context.Background(), "acme", "sess-a", tok)
 	if !errors.Is(err, errStoreDown) {
 		t.Fatalf("err = %v, want the read error", err)
 	}
-	for _, kind := range []error{seam.ErrUploadTokenInvalid, seam.ErrUploadTokenExpired, seam.ErrUploadTokenMismatch, seam.ErrUploadTokenConsumed} {
+	for _, kind := range []error{seam.ErrUploadTokenInvalid, seam.ErrUploadTokenExpired, seam.ErrUploadTokenConsumed} {
 		if errors.Is(err, kind) {
 			t.Errorf("a read failure matches the token refusal %v", kind)
 		}

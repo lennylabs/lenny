@@ -6,44 +6,41 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/lennylabs/lenny/pkg/api/v1/session"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 )
 
-// F-7.4.17: a successful finalize writes a §16.6 session.finalize_workspace
-// audit row with the consumed digest in Detail.
+// TestHandleFinalizeEmitsAuditEvent_spec_7_4_17 pins that a successful
+// finalize writes the session.finalize_workspace audit row, which carries no
+// material derived from the upload token (UPLOAD-I19), and records the
+// consumed mark.
+//
+// spec: §7.1 (Normal Flow) — uploadToken format and security properties,
+// Audit. F-7.4.17.
 func TestHandleFinalizeEmitsAuditEvent_spec_7_4_17(t *testing.T) {
 	store := memstore.New()
 	clock := func() time.Time { return time.Date(2026, 5, 26, 9, 0, 0, 0, time.UTC) }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k", Secret: []byte("s")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	tracker := uploadtoken.NewMemoryTracker()
-	verifier := uploadtoken.NewVerifier(ring, tracker, clock)
 	sink := &captureLifecycleAudit{}
 	srv := New(store, Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: verifier,
-		LifecycleAuditSink:  sink,
+		DevTenantHeader:    true,
+		Clock:              clock,
+		LifecycleAuditSink: sink,
 	})
 
-	// Seed a session row mid-flow (state=created) with a known digest.
-	tok, parsed, err := issuer.IssueDetailed("sess_fin", uploadtoken.DefaultTTL)
-	if err != nil {
-		t.Fatalf("mint: %v", err)
-	}
+	secret, digest := uploadtokentest.NewSecret()
 	row := sessionstore.Session{
 		ID: "sess_fin", TenantID: "default", UserID: testOwner,
 		RuntimeRef: "claude-code", State: session.StateCreated,
 		CreatedAt: clock(), UpdatedAt: clock(),
-		UploadTokenDigest: parsed.Digest,
-		UploadTokenExpiry: parsed.Expiry,
+		UploadPhase:       sessionstore.UploadPhaseSecret,
+		UploadTokenDigest: digest,
+		UploadTokenExpiry: clock().Add(5 * time.Minute),
 	}
 	if err := store.Create(context.Background(), row); err != nil {
 		t.Fatalf("seed: %v", err)
@@ -51,7 +48,7 @@ func TestHandleFinalizeEmitsAuditEvent_spec_7_4_17(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess_fin/finalize", nil)
 	req.Header.Set("X-Lenny-Tenant-ID", "default")
-	req.Header.Set("X-Lenny-Upload-Token", tok)
+	req.Header.Set("X-Lenny-Upload-Token", secret)
 	rr := httptest.NewRecorder()
 	asOwner(srv.Handler()).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
@@ -64,8 +61,13 @@ func TestHandleFinalizeEmitsAuditEvent_spec_7_4_17(t *testing.T) {
 	if ev.EventType != auditSessionWorkspaceFinalized {
 		t.Errorf("eventType = %q, want %q", ev.EventType, auditSessionWorkspaceFinalized)
 	}
-	if ev.Detail != parsed.Digest {
-		t.Errorf("Detail = %q, want digest %q", ev.Detail, parsed.Digest)
+	if ev.SessionID != "sess_fin" {
+		t.Errorf("SessionID = %q, want sess_fin", ev.SessionID)
+	}
+	for _, v := range []string{ev.Detail, ev.Reason, ev.Outcome} {
+		if strings.Contains(v, digest) || strings.Contains(v, secret) {
+			t.Errorf("audit row carries upload token material: %+v", ev)
+		}
 	}
 	stored, err := store.Get(context.Background(), "default", "sess_fin")
 	if err != nil {

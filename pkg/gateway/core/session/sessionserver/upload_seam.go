@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/lennylabs/lenny/pkg/gateway/seam"
 	adapterv1 "github.com/lennylabs/lenny/pkg/proto/adapter/v1"
@@ -146,13 +147,11 @@ func midSessionPlan(files []seam.WorkspaceFile) (*adapterv1.WorkspacePlan, map[s
 	return plan, uploads
 }
 
-// VerifyUploadToken verifies a client's upload token against the session id
-// with the server's verifier, then refuses a token the session's row marks
-// consumed. A refusal matches the seam's upload token error for its kind
-// and keeps the verifier's message. A failure to read the row is returned
-// as it is, matching no token error, so the upload handler answers it as
-// a server error. With no verifier wired, as in a test or the minimal
-// gateway, every token passes.
+// VerifyUploadToken verifies a client's upload token against the session's
+// row (verifyUploadTokenValue). A refusal matches the seam's upload token
+// error for its kind and keeps the verifier's message. A failure to read the
+// row is returned as it is, matching no token error, so the upload handler
+// answers it as a server error.
 //
 // spec: GWSEAM-VerifyUploadToken; §7.1 (uploadToken format and security
 // properties).
@@ -165,8 +164,6 @@ func (u *UploadSeam) VerifyUploadToken(ctx context.Context, tenantID, sessionID,
 	switch {
 	case errors.Is(err, uploadtoken.ErrExpired):
 		kind = seam.ErrUploadTokenExpired
-	case errors.Is(err, uploadtoken.ErrSessionMismatch):
-		kind = seam.ErrUploadTokenMismatch
 	case errors.Is(err, uploadtoken.ErrConsumed):
 		kind = seam.ErrUploadTokenConsumed
 	}
@@ -258,41 +255,53 @@ func (u *UploadSeam) AuditUpload(ctx context.Context, ev seam.UploadAuditEvent) 
 }
 
 // verifyUploadToken verifies the `X-Lenny-Upload-Token` header of a request
-// against the session id in the request's tenant. It returns nil on
-// success, one of uploadtoken.{ErrInvalid, ErrExpired, ErrSessionMismatch,
-// ErrConsumed}, or the error of a failed row read.
+// against the session's row in the request's tenant. It returns nil on
+// success, one of uploadtoken.{ErrInvalid, ErrExpired, ErrConsumed}, or the
+// error of a failed row read.
 func (s *Server) verifyUploadToken(r *http.Request, sessionID string) error {
 	return s.verifyUploadTokenValue(r.Context(), s.resolveTenant(r), r.Header.Get("X-Lenny-Upload-Token"), sessionID)
 }
 
-// verifyUploadTokenValue verifies an upload token against the session id,
-// then reads the session's row and refuses the token with
-// uploadtoken.ErrConsumed when the row carries the consumed mark. The mark
-// lives on the row, so a token one replica invalidated is refused on every
-// replica. A row that does not exist carries no mark: the caller's own
-// lookup reports the missing session. Any other read failure is returned
-// wrapped, and the caller fails the request closed. A server with no
-// verifier, as in a test or the minimal gateway, admits every token;
-// production always wires one. An empty token is uploadtoken.ErrInvalid.
+// verifyUploadTokenValue reads the session's row and checks a presented
+// upload token against it (checkUploadToken). A row that does not exist is
+// refused with uploadtoken.ErrInvalid, so an upload or a finalize never
+// passes for a session the row store does not hold. Any other read failure
+// is returned wrapped, and the caller fails the request closed. Every
+// wiring runs it: the gateway holds no upload token verifier to leave
+// unset.
 //
-// spec: §7.1 (uploadToken format and security properties), §7.4 (Upload
-// Safety)
+// spec: §7.1 (uploadToken format and security properties) Verification,
+// §7.4 (Upload Safety) Upload authorization
 func (s *Server) verifyUploadTokenValue(ctx context.Context, tenantID, tok, sessionID string) error {
-	if s.uploadVerifier == nil {
-		return nil
-	}
-	if tok == "" {
-		return uploadtoken.ErrInvalid
-	}
-	if _, err := s.uploadVerifier.Verify(tok, sessionID); err != nil {
-		return err
-	}
 	row, err := s.store.Get(ctx, tenantID, sessionID)
 	switch {
 	case errors.Is(err, sessionstore.ErrNotFound):
-		return nil
+		return fmt.Errorf("%w: session %s has no row", uploadtoken.ErrInvalid, sessionID)
 	case err != nil:
 		return fmt.Errorf("read upload token state of session %s: %w", sessionID, err)
+	}
+	return checkUploadToken(row, tok, s.clock())
+}
+
+// checkUploadToken applies the §7.1 verification to a session row and a
+// presented token, in order: a row whose upload phase is not secret refuses
+// every token; a token outside the §7.1 format, and a token whose SHA-256
+// differs from the recorded digest (compared in constant time), are
+// uploadtoken.ErrInvalid; an unset expiry, or a now after it, is
+// uploadtoken.ErrExpired; and the consumed mark is uploadtoken.ErrConsumed.
+// Every check reads the row, so every replica answers alike.
+//
+// spec: §7.1 (uploadToken format and security properties) Verification
+func checkUploadToken(row sessionstore.Session, tok string, now time.Time) error {
+	switch {
+	case row.UploadPhase != sessionstore.UploadPhaseSecret:
+		return fmt.Errorf("%w: session has no upload phase", uploadtoken.ErrInvalid)
+	case !uploadtoken.ValidSecret(tok):
+		return fmt.Errorf("%w: the upload token is absent or not 43 to 128 base64url characters", uploadtoken.ErrInvalid)
+	case !uploadtoken.SecretMatches(tok, row.UploadTokenDigest):
+		return fmt.Errorf("%w: the upload token does not match the session", uploadtoken.ErrInvalid)
+	case row.UploadTokenExpiry.IsZero() || now.After(row.UploadTokenExpiry):
+		return uploadtoken.ErrExpired
 	case !row.UploadTokenConsumedAt.IsZero():
 		return uploadtoken.ErrConsumed
 	}
@@ -303,7 +312,7 @@ func (s *Server) verifyUploadTokenValue(ctx context.Context, tenantID, tok, sess
 // refusals, as opposed to a failure to read the token's state.
 func isUploadTokenRefusal(err error) bool {
 	return errors.Is(err, uploadtoken.ErrInvalid) || errors.Is(err, uploadtoken.ErrExpired) ||
-		errors.Is(err, uploadtoken.ErrSessionMismatch) || errors.Is(err, uploadtoken.ErrConsumed)
+		errors.Is(err, uploadtoken.ErrConsumed)
 }
 
 // writeUploadTokenError writes the envelope of an upload token refusal, or
@@ -316,8 +325,6 @@ func (s *Server) writeUploadTokenError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, uploadtoken.ErrExpired):
 		s.writeError(w, http.StatusUnauthorized, "UPLOAD_TOKEN_EXPIRED", "upload token has expired", nil)
-	case errors.Is(err, uploadtoken.ErrSessionMismatch):
-		s.writeError(w, http.StatusForbidden, "UPLOAD_TOKEN_MISMATCH", "upload token does not match session id", nil)
 	case errors.Is(err, uploadtoken.ErrConsumed):
 		s.writeError(w, http.StatusGone, "UPLOAD_TOKEN_CONSUMED", "upload token already consumed", nil)
 	default:
