@@ -82,7 +82,7 @@ func (unboundRestore) Resolve(context.Context, string, string, string) (resumech
 // owner in the World's tenant. The derived session inherits the source's
 // owner.
 func (w *World) deriveRequest(ctx context.Context, sourceID, owner string) *http.Request {
-	// spec: §7.1 — derive requires the digest of an upload token the client
+	// §7.1: derive requires the digest of an upload token the client
 	// generated.
 	_, digest := uploadtokentest.NewSecret()
 	body, _ := json.Marshal(sessionserver.DeriveRequest{UploadTokenDigest: digest})
