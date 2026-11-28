@@ -39,7 +39,7 @@ The secret-probe test waits until the API server's authorizer allows the grant b
 
 The embedded-manifest check runs in the gate image before a code merge, as decision 3 settles.
 
-A gate run with `--cover` also builds the component and contract tests with coverage of the changed packages, and merges their profiles into the unit tier's profile before it hashes the profile. `lenny-test coverage --diff` then reads one profile that holds the lines any of the three tiers reached, under the hash and verdict checks of 0172 decisions 18, 24, and 25. Whether the gate adopts it depends on the time it adds, which open decision O3 settles after the measurement under "Validation owed" in `steps.md`.
+A gate run with `--cover` also builds the component and contract tests with coverage of the changed packages, and merges their profiles into the unit tier's profile before it hashes the profile. `lenny-test coverage --diff` then reads one profile that holds the lines any of the three tiers reached, under the hash and verdict checks of 0172 decisions 18, 24, and 25. The measurement under "Validation owed" in `steps.md` showed no measurable added time, and decision 4 adopts it.
 
 ## Requirements
 
@@ -108,7 +108,7 @@ The verdict records the tiers whose profiles the run merged as `gate.cover_tiers
 
 ## Documentation
 
-No reader-facing behavior changes: the change touches no specification page. The pages for contributors are `TESTING.md` and `cmd/lenny-test/README.md`, which state the `--cover` profile and, under O2, where the embedded-manifest check runs.
+No reader-facing behavior changes: the change touches no specification page. The pages for contributors are `TESTING.md` and `cmd/lenny-test/README.md`, which state the `--cover` profile and where the embedded-manifest check runs (decision 3).
 
 ## Tests
 
