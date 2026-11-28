@@ -51,6 +51,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/sandbox/isolation"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/pkg/workspaceplan"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/containers"
@@ -147,7 +148,9 @@ func (e *wsdOutageEnv) sessionServer(t *testing.T, runtimes runtimestore.Store, 
 	}
 	srv := sessionserver.New(e.sessions, opts)
 	t.Cleanup(srv.Close)
-	return ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice)
+	// spec: §7.1 (Normal Flow) — the test client generates an upload token
+	// for each session it creates and presents it on finalize.
+	return uploadtokentest.Wrap(ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice))
 }
 
 // delegateServer registers lenny/delegate_task over a delegation service

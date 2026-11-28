@@ -29,6 +29,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/containers"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
@@ -214,7 +215,9 @@ func newChunkGateway(t *testing.T, store *miniostore.Store, mstore *partialmanif
 	})
 	// spec: §10.2 (Session ownership) — the requests run as the seeded
 	// rows' owner, so derive and replay pass the ownership check.
-	return ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice), sessions
+	// spec: §7.1 (Normal Flow) — the test client sends the digest of an
+	// upload token on each derive and replay, as a client does.
+	return uploadtokentest.Wrap(ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice)), sessions
 }
 
 // getWorkspace issues GET /v1/sessions/{id}/workspace against the gateway

@@ -27,6 +27,8 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 )
 
 // spec: 15.1 / 6.3
@@ -90,8 +92,12 @@ func TestCloudSessionLifecycle(t *testing.T) {
 	}
 
 	// 1. POST /v1/sessions
+	// spec: §7.1 (Normal Flow) — the create carries the digest of a fresh
+	// upload token, as a client sends it.
+	_, digest := uploadtokentest.NewSecret()
 	status, body := post("/v1/sessions", map[string]any{
-		"runtimeRef": "echo",
+		"runtimeRef":        "echo",
+		"uploadTokenDigest": digest,
 	}, map[string]string{
 		"Idempotency-Key": fmt.Sprintf("tier6-session-lifecycle-%d", time.Now().UnixNano()),
 	})

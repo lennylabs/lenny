@@ -29,6 +29,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantaccessstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 )
@@ -90,7 +91,7 @@ func TestDeriveAndReplayTargetPoolEnforcesTenantAccess_spec_4(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		rr := httptest.NewRecorder()
 		// spec: §10.2 (Session ownership) — the request runs as the source's owner.
-		ownerprincipal.Wrap(apifront.Handler(srv), "alice@acme.com").ServeHTTP(rr, req)
+		ownerprincipal.Wrap(uploadtokentest.Wrap(apifront.Handler(srv)), "alice@acme.com").ServeHTTP(rr, req)
 		return rr
 	}
 	for _, ep := range endpoints {

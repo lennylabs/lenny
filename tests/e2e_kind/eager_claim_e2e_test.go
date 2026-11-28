@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/kind"
 )
 
@@ -195,25 +196,25 @@ func createdSessionOn(t *testing.T, c *kind.Cluster, probe, gatewayIP string, ro
 	return id
 }
 
-// createdSessionWithToken is createdSessionOn returning the §7.1
-// uploadToken from the create response as well, which a later finalize
+// createdSessionWithToken is createdSessionOn returning the §7.1 upload
+// token the test generated and sent the digest of, which a later finalize
 // carries (§7.4 Upload authorization).
 func createdSessionWithToken(t *testing.T, c *kind.Cluster, probe, gatewayIP string, role t5Role, runtimeRef string) (string, string) {
 	t.Helper()
-	body := fmt.Sprintf(`{"runtimeRef":%q,"userId":%q}`, runtimeRef, role.user)
+	secret, digest := uploadtokentest.NewSecret()
+	body := fmt.Sprintf(`{"runtimeRef":%q,"userId":%q,"uploadTokenDigest":%q}`, runtimeRef, role.user, digest)
 	res := t5GatewayRequestRetry(t, c, probe, gatewayIP, "POST", "/v1/sessions", role, body)
 	if res.statusCode != 201 {
 		t.Fatalf("create session: status %d (want 201), body=%s", res.statusCode, res.body)
 	}
 	var created struct {
-		ID          string `json:"id"`
-		UploadToken string `json:"uploadToken"`
+		ID string `json:"id"`
 	}
 	t5DecodeJSON(t, res.body, &created)
 	if created.ID == "" {
 		t.Fatalf("create session returned no id: %s", res.body)
 	}
-	return created.ID, created.UploadToken
+	return created.ID, secret
 }
 
 // finalizeRetry posts /v1/sessions/{id}/finalize carrying the §7.1
@@ -309,7 +310,8 @@ func TestEagerClaimPoolExhaustionAtCreate(t *testing.T) {
 	}
 
 	// One more create than the pool can serve fails fast at /create.
-	body := fmt.Sprintf(`{"runtimeRef":%q,"userId":%q}`, eagerFiniteRuntime, role.user)
+	_, digest := uploadtokentest.NewSecret()
+	body := fmt.Sprintf(`{"runtimeRef":%q,"userId":%q,"uploadTokenDigest":%q}`, eagerFiniteRuntime, role.user, digest)
 	res := t5GatewayRequest(t, c, probe, gatewayIP, "POST", "/v1/sessions", role, body)
 	if res.statusCode != 503 {
 		t.Fatalf("create against an exhausted pool: status %d, want a retryable 503 (fail-fast at /create); body=%s", res.statusCode, res.body)

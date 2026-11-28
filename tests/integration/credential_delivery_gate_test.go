@@ -47,6 +47,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/sandbox/isolation"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/envtest"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
@@ -191,7 +192,9 @@ func TestCredentialDeliveryGateRejectsProxySpiffeDisabledAtFinalize(t *testing.T
 		TenancyMode: direct_mode_isolation.TenancyMulti,
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobs})
-	h := ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice)
+	// spec: §7.1 (Normal Flow) — the test client generates an upload token
+	// for each session it creates and presents it on upload and finalize.
+	h := uploadtokentest.Wrap(ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice))
 
 	post := func(path string, body []byte, headers map[string]string) *httptest.ResponseRecorder {
 		t.Helper()

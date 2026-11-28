@@ -59,6 +59,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/envtest"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
@@ -187,7 +188,7 @@ func TestDenyDelegationDeliversNoLeaseToken(t *testing.T) {
 		CredentialRouter:        credrouter.NewDefault(),
 		Blobs:                   blobs,
 	})
-	h := ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice)
+	h := ownerprincipal.Wrap(uploadtokentest.Wrap(apifront.Handler(srv)), ownerprincipal.Alice)
 
 	// The same sessionserver.Server is the §8.3 delegation-time
 	// credential-availability checker for the MCP delegate_task handler, so the

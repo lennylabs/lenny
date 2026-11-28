@@ -249,9 +249,11 @@ type Harness struct {
 
 	mu       sync.Mutex
 	sessions map[string]bool
-	// uploadTokens holds the §7.1 upload token the harness generated for
-	// each session CreateSession created.
-	uploadTokens map[string]string
+	// uploadClient is the client of the §7.1 upload token in front of every
+	// replica's public path: it sends a digest on each create, derive, and
+	// replay that carries none, and presents the kept token on each upload
+	// and finalize that carries none, whichever replica serves it.
+	uploadClient *uploadtokentest.Handler
 	rc           *redis.Client
 	events       bool
 	recycling    bool
@@ -377,7 +379,7 @@ func New(t testing.TB, opts Options) *Harness {
 		TreeMetrics:       &TreeMetrics{},
 		Claims:            &ClaimLog{},
 		sessions:          map[string]bool{},
-		uploadTokens:      map[string]string{},
+		uploadClient:      uploadtokentest.Wrap(nil),
 		rc:                rc,
 		events:            opts.Events,
 		recycling:         opts.Recycling,
@@ -650,7 +652,7 @@ func (h *Harness) serveReplica(r *Replica) {
 	inner.Handle("/mcp", r.MCP.Handler())
 	inner.HandleFunc("POST /v1/responses", r.serveResponses)
 	inner.Handle("/", apifront.Handler(r.Server))
-	r.public = authmw.Wrap(inner, harnessAuthOptions)
+	r.public = h.uploadClient.Share(authmw.Wrap(inner, harnessAuthOptions))
 	r.forward.serve(sessionserver.HolderForwardServerTLS(h.reloader, h.pki.CAPool),
 		sessionserver.NewHolderForwardHandler(inner, harnessAuthOptions, h.Inner))
 }
@@ -885,30 +887,23 @@ func (h *Harness) TryStartSession(r *Replica) (string, int, map[string]any) {
 func (h *Harness) CreateSession(r *Replica) string {
 	h.T.Helper()
 	// spec: §7.1 (uploadToken format and security properties) — the
-	// harness is the client of the upload phase: it generates the upload
-	// token, sends its digest, and keeps the token (UploadToken).
-	secret, digest := uploadtokentest.NewSecret()
+	// harness's upload client generates the upload token, sends its digest,
+	// and keeps the token (UploadToken).
 	code, body := h.Do(r, http.MethodPost, "/v1/sessions", sessionserver.CreateSessionRequest{
-		RuntimeRef:        RuntimeRef,
-		UploadTokenDigest: digest,
+		RuntimeRef: RuntimeRef,
 	})
 	id, _ := body["id"].(string)
 	if code != http.StatusCreated || id == "" {
 		h.T.Fatalf("create on %s: status %d body %v", r.ID, code, body)
 	}
 	h.Track(id)
-	h.mu.Lock()
-	h.uploadTokens[id] = secret
-	h.mu.Unlock()
 	return id
 }
 
-// UploadToken returns the §7.1 upload token the harness generated for a
-// session CreateSession created, or "".
+// UploadToken returns the §7.1 upload token the harness's upload client
+// generated for a session it created, derived, or replayed, or "".
 func (h *Harness) UploadToken(id string) string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.uploadTokens[id]
+	return h.uploadClient.Secret(id)
 }
 
 // registryBindings is the Sweeper's view of one replica's pod registry.

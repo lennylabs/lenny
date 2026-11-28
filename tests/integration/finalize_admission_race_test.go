@@ -43,6 +43,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/sandbox/isolation"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 	"github.com/lennylabs/lenny/tests/testinfra/uploadwire"
@@ -146,16 +147,19 @@ type admissionHook struct {
 // by the State the mutation writes plus an occurrence count of that State,
 // because the prepare phase adds Updates that write `finalizing` again. A
 // probe whose mutation refuses the row counts nothing, so a refused finalize
-// never consumes a hook. It can also run a one-shot callback after the next
+// never consumes a hook. It can also run a one-shot callback after a later
 // Get, which is how a case pins another call's pre-lock read.
 type admissionHookStore struct {
 	sessionstore.Store
 
-	// mu guards seen, hooks, each hook's fired flag, and afterNextGet.
+	// mu guards seen, hooks, each hook's fired flag, afterNextGet, and
+	// skipGets.
 	mu           sync.Mutex
 	seen         map[session.State]int
 	hooks        []*admissionHook
 	afterNextGet func()
+	// skipGets is the number of Gets that pass before afterNextGet runs.
+	skipGets int
 }
 
 func newAdmissionHookStore(inner sessionstore.Store) *admissionHookStore {
@@ -170,18 +174,27 @@ func (h *admissionHookStore) arm(hooks ...*admissionHook) {
 	h.hooks = append(h.hooks, hooks...)
 }
 
-// onNextGet arms fn to run once, after the next Get has read the row.
-func (h *admissionHookStore) onNextGet(fn func()) {
+// onGetAfter arms fn to run once, after skip Gets have passed and the next
+// one has read the row.
+func (h *admissionHookStore) onGetAfter(skip int, fn func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.afterNextGet = fn
+	h.skipGets = skip
 }
 
 func (h *admissionHookStore) Get(ctx context.Context, tenantID, id string) (sessionstore.Session, error) {
 	row, err := h.Store.Get(ctx, tenantID, id)
 	h.mu.Lock()
-	fn := h.afterNextGet
-	h.afterNextGet = nil
+	var fn func()
+	if h.afterNextGet != nil {
+		if h.skipGets > 0 {
+			h.skipGets--
+		} else {
+			fn = h.afterNextGet
+			h.afterNextGet = nil
+		}
+	}
 	h.mu.Unlock()
 	if fn != nil {
 		fn()
@@ -285,7 +298,7 @@ func newAdmissionFixture(t *testing.T) *admissionFixture {
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobs})
 	f := &admissionFixture{
-		handler: ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice), store: store, cluster: cluster,
+		handler: uploadtokentest.Wrap(ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice)), store: store, cluster: cluster,
 		assigner: assigner, rpcs: rpcs, bus: bus,
 	}
 	createBody, _ := json.Marshal(sessionserver.CreateSessionRequest{RuntimeRef: "echo"})
@@ -449,7 +462,10 @@ func TestFinalizeEntryRaceRefusedCallIssuesNoPodRPC_spec_15_1(t *testing.T) {
 		responses[0] = f.finalize(body)
 	}()
 	waitAdmission(t, atLock, "the first finalize's entry Update")
-	f.store.onNextGet(func() {
+	// spec: §7.4 (Upload Safety) Upload authorization — call 2's first
+	// read is the upload token verification's; the hook pins the second,
+	// the handler's pre-lock read.
+	f.store.onGetAfter(1, func() {
 		close(secondRead)
 		waitAdmission(t, committed, "the first finalize's entry commit")
 	})

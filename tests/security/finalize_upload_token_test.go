@@ -27,6 +27,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
+	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 )
 
 type finalizeTokenProbe struct {
@@ -38,7 +39,7 @@ func newFinalizeTokenProbe(t *testing.T) *finalizeTokenProbe {
 	t.Helper()
 	store := memstore.New()
 	srv := sessionserver.New(store, sessionserver.Options{DevTenantHeader: true})
-	ts := httptest.NewServer(apifront.Handler(srv))
+	ts := httptest.NewServer(ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice))
 	t.Cleanup(ts.Close)
 	return &finalizeTokenProbe{ts: ts, store: store}
 }
@@ -68,7 +69,7 @@ func (p *finalizeTokenProbe) do(t *testing.T, path, tenant, token, body string) 
 func (p *finalizeTokenProbe) create(t *testing.T, tenant string) (string, string) {
 	t.Helper()
 	secret, digest := uploadtokentest.NewSecret()
-	status, body := p.do(t, "/v1/sessions", tenant, "", `{"runtimeRef":"claude-code","userId":"alice@acme.com","uploadTokenDigest":"`+digest+`"}`)
+	status, body := p.do(t, "/v1/sessions", tenant, "", `{"runtimeRef":"claude-code","uploadTokenDigest":"`+digest+`"}`)
 	if status != http.StatusCreated {
 		t.Fatalf("create: status %d body %s", status, body)
 	}
@@ -156,7 +157,7 @@ func TestSessionsWithNoUploadPhaseRefuseEveryToken_spec_7_1(t *testing.T) {
 
 	now := time.Now().UTC()
 	child := sessionstore.Session{
-		ID: "sess_child_no_phase", TenantID: "acme", UserID: "alice@acme.com",
+		ID: "sess_child_no_phase", TenantID: "acme", UserID: ownerprincipal.Alice,
 		ParentSessionID: started.ID, DelegationDepth: 1,
 		RuntimeRef: "claude-code", State: session.StateCreated, CreatedAt: now, UpdatedAt: now,
 	}

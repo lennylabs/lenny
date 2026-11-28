@@ -74,29 +74,42 @@ var (
 // Handler wraps a gateway handler as a client of the upload token. Use
 // Wrap.
 type Handler struct {
-	next    http.Handler
+	next http.Handler
+	kept *keeper
+}
+
+// keeper holds the tokens of one client, which the handlers Share returns
+// have in common.
+type keeper struct {
 	mu      sync.Mutex
 	secrets map[string]string
 }
 
 // Wrap returns next behind a client of the §7.1 upload token.
 func Wrap(next http.Handler) *Handler {
-	return &Handler{next: next, secrets: map[string]string{}}
+	return &Handler{next: next, kept: &keeper{secrets: map[string]string{}}}
+}
+
+// Share returns next behind the same client as h: the two handlers keep and
+// present one set of tokens, as one client that talks to several gateway
+// replicas does.
+func (h *Handler) Share(next http.Handler) *Handler {
+	return &Handler{next: next, kept: h.kept}
 }
 
 // Secret returns the upload token the wrapper keeps for sessionID, or "".
 func (h *Handler) Secret(sessionID string) string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.secrets[sessionID]
+	h.kept.mu.Lock()
+	defer h.kept.mu.Unlock()
+	return h.kept.secrets[sessionID]
 }
 
 // Keep records secret as the upload token of sessionID, for a session the
 // test created through another path.
 func (h *Handler) Keep(sessionID, secret string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.secrets[sessionID] = secret
+	h.kept.mu.Lock()
+	defer h.kept.mu.Unlock()
+	h.kept.secrets[sessionID] = secret
 }
 
 // ServeHTTP adds the digest or the token the request lacks, serves it, and

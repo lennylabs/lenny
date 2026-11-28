@@ -26,6 +26,7 @@ import (
 	"testing"
 
 	pkgauth "github.com/lennylabs/lenny/pkg/auth"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 )
 
 const (
@@ -75,7 +76,8 @@ func (c isoCaller) do(t *testing.T, g *liveGateway, method, path, body string) (
 // returns its id.
 func (c isoCaller) createSession(t *testing.T, g *liveGateway) string {
 	t.Helper()
-	code, raw := c.do(t, g, http.MethodPost, "/v1/sessions", `{"runtimeRef":"echo","userId":"bob@acme.com"}`)
+	_, digest := uploadtokentest.NewSecret()
+	code, raw := c.do(t, g, http.MethodPost, "/v1/sessions", `{"runtimeRef":"echo","userId":"bob@acme.com","uploadTokenDigest":"`+digest+`"}`)
 	if code != http.StatusCreated {
 		t.Fatalf("create as %s = %d %s, want 201", c.sub, code, raw)
 	}
