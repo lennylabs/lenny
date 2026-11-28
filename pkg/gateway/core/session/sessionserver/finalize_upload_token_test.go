@@ -84,6 +84,25 @@ func newFinalizeTokenFixture(t *testing.T) *finalizeTokenFixture {
 	return f
 }
 
+// reseed deletes the fixture session's row and inserts it again with fn
+// applied, through the inner store, for a field such as the upload phase
+// marker that only an insert writes.
+func (f *finalizeTokenFixture) reseed(t *testing.T, fn func(*sessionstore.Session)) {
+	t.Helper()
+	ctx := context.Background()
+	row, err := f.store.Store.Get(ctx, finalizeTokenTenant, finalizeTokenSession)
+	if err != nil {
+		t.Fatalf("read the fixture row: %v", err)
+	}
+	if err := f.store.Delete(ctx, finalizeTokenTenant, finalizeTokenSession); err != nil {
+		t.Fatalf("delete the fixture row: %v", err)
+	}
+	fn(&row)
+	if err := f.store.Create(ctx, row); err != nil {
+		t.Fatalf("insert the fixture row again: %v", err)
+	}
+}
+
 // mutate applies fn to the fixture session's row through the inner store.
 func (f *finalizeTokenFixture) mutate(t *testing.T, fn func(*sessionstore.Session)) {
 	t.Helper()
@@ -167,7 +186,7 @@ func TestFinalizeRequiresUploadToken_spec_7_4(t *testing.T) {
 		}, true, plan, http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID"},
 		{"token for another session", func(_ *testing.T, f *finalizeTokenFixture) string { return f.other }, true, plan, http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID"},
 		{"no upload phase", func(t *testing.T, f *finalizeTokenFixture) string {
-			f.mutate(t, func(row *sessionstore.Session) { row.UploadPhase = sessionstore.UploadPhaseNone })
+			f.reseed(t, func(row *sessionstore.Session) { row.UploadPhase = sessionstore.UploadPhaseNone })
 			return f.token
 		}, true, "", http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID"},
 		{"passed expiry", func(_ *testing.T, f *finalizeTokenFixture) string {
