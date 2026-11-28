@@ -131,7 +131,7 @@ class Helper:
         return {
             "ok": True,
             "result": session_result(
-                result.session, {"upload_token": result.upload_token}
+                result.session, {"upload_token": result.upload_secret}
             ),
         }
 

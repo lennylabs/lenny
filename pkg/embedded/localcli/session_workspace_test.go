@@ -5,6 +5,8 @@ package localcli
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -21,7 +23,7 @@ import (
 type workspaceGateway struct {
 	mu            sync.Mutex
 	calls         []string
-	uploadToken   string
+	createDigest  string
 	gotToken      string
 	finalizeToken string
 	uploadGzip    bool
@@ -32,13 +34,20 @@ type workspaceGateway struct {
 
 func newWorkspaceGateway(t *testing.T) (*httptest.Server, *workspaceGateway) {
 	t.Helper()
-	g := &workspaceGateway{uploadToken: "up-tok"}
+	g := &workspaceGateway{}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		g.record("create")
+		var body struct {
+			UploadTokenDigest string `json:"uploadTokenDigest"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		g.mu.Lock()
+		g.createDigest = body.UploadTokenDigest
+		g.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"sess_ws","state":"created","uploadToken":"` + g.uploadToken + `"}`))
+		_, _ = w.Write([]byte(`{"id":"sess_ws","state":"created"}`))
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/upload-archive", func(w http.ResponseWriter, r *http.Request) {
 		g.record("upload-archive")
@@ -134,13 +143,15 @@ func TestSessionNewWorkspaceStagesAndStarts_spec_26_2(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("call order = %v, want %v", got, want)
 	}
-	if g.gotToken != "up-tok" {
-		t.Errorf("upload token = %q, want up-tok", g.gotToken)
+	// spec: §7.1 (Normal Flow) — the create sends the digest of the upload
+	// token the CLI drew, and the upload presents that token.
+	if sum := sha256.Sum256([]byte(g.gotToken)); g.gotToken == "" || hex.EncodeToString(sum[:]) != g.createDigest {
+		t.Errorf("upload token %q does not match the create digest %q", g.gotToken, g.createDigest)
 	}
 	// spec: §7.4 Upload Safety (Upload authorization) — the finalize request
-	// carries the same uploadToken the upload used.
-	if g.finalizeToken != "up-tok" {
-		t.Errorf("finalize upload token = %q, want up-tok", g.finalizeToken)
+	// carries the same upload token the upload used.
+	if g.finalizeToken != g.gotToken {
+		t.Errorf("finalize upload token = %q, want %q", g.finalizeToken, g.gotToken)
 	}
 	if !g.uploadGzip {
 		t.Error("upload body was not gzip-compressed")

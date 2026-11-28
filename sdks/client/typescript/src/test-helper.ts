@@ -186,7 +186,7 @@ class Helper {
         req,
         key ? { idempotencyKey: key } : {},
       );
-      return { ok: true, result: sessionResult(res, { upload_token: res.uploadToken }) };
+      return { ok: true, result: sessionResult(res, { upload_token: res.uploadSecret }) };
     } catch (err) {
       return errResponse(err);
     }

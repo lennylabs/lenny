@@ -40,7 +40,6 @@ async function createSessionReturning(isolationLevel) {
       JSON.stringify({
         id: 'sess_1',
         state: 'created',
-        uploadToken: 'tok',
         sessionIsolationLevel: isolationLevel,
       }),
     );

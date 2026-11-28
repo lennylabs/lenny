@@ -669,10 +669,11 @@ func TestStaticAssetCacheHeaders(t *testing.T) {
 // TestAppJSWorkspaceUploadWiring asserts the §27.4 item 2 workspace-plan
 // tarball is actually staged and bound, not silently dropped. The SPA
 // bundle must read the file, POST it to the upload-archive endpoint with
-// the §7.1 uploadToken, bind it into a §14 uploadArchive plan at finalize,
+// the §7.1 upload token whose digest the create sent, bind it into a §14
+// uploadArchive plan at finalize,
 // and start the session. There is no JS test runner, so this checks the
 // served bundle carries the functional surface the finding requires.
-// spec: §27.4 item 2 (workspace plan upload / drag-drop tarball), §7.4 (Upload Safety, Upload authorization).
+// spec: §27.4 item 2 (workspace plan upload / drag-drop tarball), §7.4 (Upload Safety, Upload authorization), §7.1 (Normal Flow).
 func TestAppJSWorkspaceUploadWiring_spec_27_4_2(t *testing.T) {
 	h := New(Config{Enabled: true, AuthMode: AuthModeDev, DevTenantID: "acme"}, Options{
 		Signer:   jwtsign.HMAC(devSigner()),
@@ -694,11 +695,15 @@ func TestAppJSWorkspaceUploadWiring_spec_27_4_2(t *testing.T) {
 	js := buf.String()
 
 	// The selected/dropped tarball must reach the upload endpoint with the
-	// uploadToken, and the plan it produces must be finalized and started.
+	// upload token the page generated, and the plan it produces must be
+	// finalized and started.
 	for _, want := range []string{
 		"createSessionWithWorkspace", // the decomposed-lifecycle driver
 		"/upload-archive",            // staging POST
-		"X-Lenny-Upload-Token",       // §7.1 uploadToken header
+		"X-Lenny-Upload-Token",       // §7.1 upload token header
+		"crypto.getRandomValues",     // §7.1 the page generates the token
+		"crypto.subtle.digest",       // §7.1 SHA-256 of the token
+		"uploadTokenDigest",          // §7.1 create body field
 		"uploadArchive",              // §14 plan source type
 		"/finalize",                  // plan binding
 		"/start",                     // run the bound session
@@ -712,7 +717,7 @@ func TestAppJSWorkspaceUploadWiring_spec_27_4_2(t *testing.T) {
 		}
 	}
 	// spec: §7.4 Upload Safety (Upload authorization): the finalize request
-	// carries the uploadToken as well, so the header appears inside the
+	// carries the upload token as well, so the header appears inside the
 	// finalize fetch's options rather than only on the upload.
 	fin := strings.Index(js, `"/finalize", {`)
 	if fin < 0 {
@@ -724,6 +729,11 @@ func TestAppJSWorkspaceUploadWiring_spec_27_4_2(t *testing.T) {
 	}
 	if !strings.Contains(finOpts, `"X-Lenny-Upload-Token": uploadToken`) {
 		t.Errorf("app.js finalize fetch does not send the X-Lenny-Upload-Token header:\n%s", finOpts)
+	}
+	// spec: §7.1 (Normal Flow): no response carries the upload token, so the
+	// page never reads one from the create response.
+	if strings.Contains(js, "body.uploadToken") {
+		t.Errorf("app.js reads an uploadToken from a response")
 	}
 	// The drop must not be a no-op: the bare-input-only state the finding
 	// flagged is gone once a drop handler sets the selected file.

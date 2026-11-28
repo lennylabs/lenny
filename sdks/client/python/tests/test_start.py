@@ -111,7 +111,7 @@ class StartSingleAttemptTest(unittest.TestCase):
 class FinalizeUploadTokenTest(unittest.TestCase):
     """spec: section 7.4 (Upload Safety, Upload authorization), section 15.6.
 
-    Every finalize request carries the section 7.1 uploadToken in the
+    Every finalize request carries the section 7.1 upload token in the
     X-Lenny-Upload-Token header, and an empty token is refused before any
     request is sent.
     """

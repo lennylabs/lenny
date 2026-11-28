@@ -110,6 +110,9 @@ type requestOptions struct {
 	// header. Finalize and FinalizeWorkspace set it; no public option
 	// exposes it, because the token belongs to those calls alone.
 	uploadToken string
+	// uploadSecretSeed, when set, is the seed CreateSession derives the
+	// §7.1 upload token from, with the idempotency key.
+	uploadSecretSeed []byte
 }
 
 // RequestOption customizes a single request.
@@ -124,15 +127,50 @@ func WithIdempotencyKey(key string) RequestOption {
 	return func(o *requestOptions) { o.idempotencyKey = key }
 }
 
-// CreateSession calls POST /v1/sessions. The request is retried on a
-// retryable error per the Client's retry policy. Pass
-// WithIdempotencyKey so a retry is collapsed by the gateway's
-// idempotency middleware rather than producing a duplicate session.
+// WithUploadSecretSeed makes CreateSession derive the session's §7.1
+// upload token from seed and the request's idempotency key (see
+// DeriveUploadSecret), so a client that persists the seed with the key
+// derives the same token after a restart and its retry sends the same
+// body. The seed is at least MinUploadSecretSeedBytes long, and the
+// request also carries WithIdempotencyKey; CreateSession refuses either
+// defect before any request.
+func WithUploadSecretSeed(seed []byte) RequestOption {
+	return func(o *requestOptions) { o.uploadSecretSeed = append([]byte(nil), seed...) }
+}
+
+// createSessionBody is the wire body of POST /v1/sessions: the caller's
+// request and the digest of the upload token the SDK generated.
+type createSessionBody struct {
+	CreateSessionRequest
+	UploadTokenDigest string `json:"uploadTokenDigest"`
+}
+
+// CreateSession calls POST /v1/sessions. It generates the session's §7.1
+// upload token, random by default or derived from WithUploadSecretSeed,
+// sends its digest as uploadTokenDigest, and returns the token in the
+// result's UploadSecret for the uploads and the finalize. The request is
+// retried on a retryable error per the Client's retry policy with the
+// same body. Pass WithIdempotencyKey so a retry is collapsed by the
+// gateway's idempotency middleware rather than producing a duplicate
+// session.
+//
+// spec: §7.1 (Normal Flow) — the client generates the upload token and
+// sends its digest; no response carries a token.
 func (c *Client) CreateSession(ctx context.Context, req CreateSessionRequest, opts ...RequestOption) (*CreateSessionResult, error) {
-	var out CreateSessionResult
-	if err := c.do(ctx, http.MethodPost, "/v1/sessions", req, &out, opts...); err != nil {
+	var ro requestOptions
+	for _, opt := range opts {
+		opt(&ro)
+	}
+	secret, err := uploadSecretFor(ro)
+	if err != nil {
 		return nil, err
 	}
+	body := createSessionBody{CreateSessionRequest: req, UploadTokenDigest: UploadTokenDigest(secret)}
+	var out CreateSessionResult
+	if err := c.do(ctx, http.MethodPost, "/v1/sessions", body, &out, opts...); err != nil {
+		return nil, err
+	}
+	out.UploadSecret = secret
 	return &out, nil
 }
 
@@ -219,9 +257,10 @@ func (c *Client) DeleteSession(ctx context.Context, id string, opts ...RequestOp
 }
 
 // Finalize calls POST /v1/sessions/{id}/finalize, transitioning a
-// created session to ready. uploadToken is the §7.1 token the create
-// response returned; the gateway rejects a finalize request that does not
-// carry it (§7.4 Upload authorization).
+// created session to ready. uploadToken is the §7.1 upload token whose
+// digest the create sent, CreateSessionResult.UploadSecret for a session
+// CreateSession created; the gateway rejects a finalize request that does
+// not carry it (§7.4 Upload authorization).
 //
 // spec: §7.4 Upload Safety (Upload authorization); §7.1 Normal Flow; §15.1.
 func (c *Client) Finalize(ctx context.Context, id, uploadToken string, opts ...RequestOption) (*Session, error) {

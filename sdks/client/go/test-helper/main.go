@@ -155,7 +155,9 @@ func (h *helper) opInit(args map[string]any) response {
 }
 
 // opCreateSession executes the create_session op. It honors an
-// optional idempotency_key arg.
+// optional idempotency_key arg. The SDK generates the session's §7.1
+// upload token and sends its digest; the result reports the token as
+// upload_token, which the finalize op takes back.
 func (h *helper) opCreateSession(ctx context.Context, args map[string]any) response {
 	req := lenny.CreateSessionRequest{
 		RuntimeRef: stringArg(args, "runtime"),
@@ -169,7 +171,7 @@ func (h *helper) opCreateSession(ctx context.Context, args map[string]any) respo
 		return errResponse(err)
 	}
 	return response{OK: true, Result: sessionResult(res.Session, map[string]any{
-		"upload_token": res.UploadToken,
+		"upload_token": res.UploadSecret,
 	})}
 }
 
@@ -224,8 +226,8 @@ func (h *helper) opTransition(ctx context.Context, args map[string]any, fn trans
 	return response{OK: true, Result: sessionResult(*s, nil)}
 }
 
-// opFinalize executes the finalize op, sending the §7.1 uploadToken the
-// create_session op returned (§7.4 Upload authorization).
+// opFinalize executes the finalize op, sending the §7.1 upload token the
+// create_session op generated (§7.4 Upload authorization).
 func (h *helper) opFinalize(ctx context.Context, args map[string]any) response {
 	s, err := h.client.Finalize(ctx, stringArg(args, "id"), stringArg(args, "upload_token"))
 	if err != nil {

@@ -14,6 +14,7 @@ import {
   type StreamEvent,
   type StreamOptions,
 } from './stream.js';
+import { deriveUploadSecret, newUploadSecret, uploadTokenDigest } from './upload-secret.js';
 import type {
   CreateSessionRequest,
   CreateSessionResult,
@@ -79,7 +80,7 @@ export interface ClientOptions {
 }
 
 /**
- * UploadTokenRequestOptions carries the §7.1 uploadToken that finalize
+ * UploadTokenRequestOptions carries the §7.1 upload token that finalize
  * sends in the X-Lenny-Upload-Token header. It is internal: no public
  * option exposes the token, because it belongs to the finalize call alone.
  */
@@ -99,6 +100,16 @@ export interface RequestOptions {
    * session.
    */
   idempotencyKey?: string;
+
+  /**
+   * When set, createSession derives the §7.1 upload token from this seed
+   * and idempotencyKey (see deriveUploadSecret), so a client that
+   * persists the seed with the key derives the same token after a
+   * restart and its retry sends the same body. The seed is at least 32
+   * bytes and requires an idempotencyKey; createSession throws before any
+   * request otherwise.
+   */
+  uploadSecretSeed?: Uint8Array;
 
   /**
    * An AbortSignal that aborts the request. The SDK aborts the request
@@ -150,16 +161,26 @@ export class Client {
   }
 
   /**
-   * createSession calls POST /v1/sessions. The request is retried on a
-   * retryable error per the client's retry policy. Pass an
-   * idempotencyKey so a retry is collapsed by the gateway's
-   * idempotency middleware rather than producing a duplicate session.
+   * createSession calls POST /v1/sessions. It generates the session's
+   * §7.1 upload token, random by default or derived from
+   * opts.uploadSecretSeed, sends its digest as uploadTokenDigest, and
+   * returns the token in the result's uploadSecret for the uploads and
+   * the finalize. The request is retried on a retryable error per the
+   * client's retry policy with the same body. Pass an idempotencyKey so a
+   * retry is collapsed by the gateway's idempotency middleware rather
+   * than producing a duplicate session.
    */
   async createSession(
     req: CreateSessionRequest,
     opts: RequestOptions = {},
   ): Promise<CreateSessionResult> {
-    return this.do<CreateSessionResult>('POST', '/v1/sessions', req, opts);
+    const uploadSecret =
+      opts.uploadSecretSeed !== undefined
+        ? deriveUploadSecret(opts.uploadSecretSeed, opts.idempotencyKey ?? '')
+        : newUploadSecret();
+    const body = { ...req, uploadTokenDigest: uploadTokenDigest(uploadSecret) };
+    const res = await this.do<Omit<CreateSessionResult, 'uploadSecret'>>('POST', '/v1/sessions', body, opts);
+    return { ...res, uploadSecret };
   }
 
   /** getSession calls GET /v1/sessions/{id}. */
@@ -289,8 +310,9 @@ export class Client {
 
   /**
    * finalize calls POST /v1/sessions/{id}/finalize, transitioning a
-   * created session to ready. uploadToken is the §7.1 token the create
-   * response returned; every finalize request carries it in the
+   * created session to ready. uploadToken is the §7.1 upload token whose
+   * digest the create sent, the uploadSecret of a createSession result;
+   * every finalize request carries it in the
    * X-Lenny-Upload-Token header (§7.4 Upload authorization).
    */
   async finalize(id: string, uploadToken: string, opts: RequestOptions = {}): Promise<Session> {

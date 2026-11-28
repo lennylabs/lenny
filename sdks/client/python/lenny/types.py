@@ -139,14 +139,16 @@ class IsolationLevel:
 class CreateSessionResult:
     """The section 15.1 ``POST /v1/sessions`` response.
 
-    It embeds the session envelope and adds the section 7.1
-    ``uploadToken`` and isolation-level fields.
+    It embeds the session envelope and the isolation-level fields, and
+    the client adds the section 7.1 upload token it generated.
     """
 
     session: Session = field(default_factory=Session)
 
-    #: The section 7.1 single-use upload token. Treat it as a secret.
-    upload_token: str = ""
+    #: The section 7.1 upload token ``create_session`` generated and whose
+    #: digest it sent. The response does not carry it. Pass it to
+    #: ``finalize`` and treat it as a secret.
+    upload_secret: str = ""
 
     #: Echoes the section 7.1 ``sessionIsolationLevel`` object.
     isolation_level: IsolationLevel = field(default_factory=IsolationLevel)
@@ -156,7 +158,6 @@ class CreateSessionResult:
         """Decode the section 15.1 create-session response."""
         return cls(
             session=Session.from_wire(raw),
-            upload_token=str(raw.get("uploadToken", "")),
             isolation_level=IsolationLevel.from_wire(
                 raw.get("sessionIsolationLevel") or {}
             ),

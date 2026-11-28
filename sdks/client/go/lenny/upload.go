@@ -13,8 +13,9 @@ import (
 )
 
 // uploadTokenHeader carries the §7.1 session-scoped upload token the
-// gateway issued in the create response. Every /upload, /upload-archive,
-// and /finalize request must present it (§7.4 Upload authorization).
+// client generated and whose digest the create sent. Every /upload,
+// /upload-archive, and /finalize request before start presents it (§7.4
+// Upload authorization).
 const uploadTokenHeader = "X-Lenny-Upload-Token"
 
 // contentHashHeader carries the §7.4 optional client-computed
@@ -51,7 +52,8 @@ type UploadArchiveOptions struct {
 
 // UploadArchive uploads an archive body to POST
 // /v1/sessions/{id}/upload-archive and returns the resulting uploadRef.
-// The upload requires the §7.1 uploadToken from the create response. It
+// The upload requires the §7.1 upload token whose digest the create sent
+// (CreateSessionResult.UploadSecret). It
 // is the §26.2 step that stages a tar'd workspace before the
 // plan referencing it is bound at finalize.
 //
@@ -60,7 +62,7 @@ type UploadArchiveOptions struct {
 // surfaces to the caller, which re-drives the create → upload → finalize
 // flow.
 //
-// spec: §15.1 (upload endpoints); §7.1 (uploadToken); §26.2.
+// spec: §15.1 (upload endpoints); §7.1 (Normal Flow); §26.2.
 func (c *Client) UploadArchive(ctx context.Context, sessionID, uploadToken string, body []byte, opt UploadArchiveOptions) (*UploadResult, error) {
 	if sessionID == "" {
 		return nil, fmt.Errorf("lenny: UploadArchive requires a session id")
@@ -86,7 +88,7 @@ func (c *Client) UploadArchive(ctx context.Context, sessionID, uploadToken strin
 
 // UploadFile uploads a single file body to POST /v1/sessions/{id}/upload
 // and returns its uploadRef for use as an `uploadFile` plan source. Like
-// UploadArchive it requires the §7.1 uploadToken and is issued once.
+// UploadArchive it requires the §7.1 upload token and is issued once.
 //
 // spec: §15.1 (upload endpoint); §26.2.
 func (c *Client) UploadFile(ctx context.Context, sessionID, uploadToken string, body []byte, opt UploadArchiveOptions) (*UploadResult, error) {
@@ -119,7 +121,8 @@ func (c *Client) UploadFile(ctx context.Context, sessionID, uploadToken string, 
 // during finalize, materializes its sources, including the uploads it
 // names; the call returns once the session is ready. Pass a nil plan for
 // a no-plan finalize (equivalent to Finalize). uploadToken is the §7.1
-// token from the create response, which every finalize request carries.
+// upload token whose digest the create sent, which every finalize request
+// carries.
 //
 // spec: §14.1 WorkspacePlan Schema Versioning (Plan binding); §7.1 Normal Flow; §7.4 Upload Safety (Upload authorization); §26.2.
 func (c *Client) FinalizeWorkspace(ctx context.Context, id, uploadToken string, plan json.RawMessage, opts ...RequestOption) (*Session, error) {
