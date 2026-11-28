@@ -57,6 +57,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/sandbox/isolation"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/envtest"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
@@ -228,7 +229,7 @@ func TestCredentialDeliveryGateFailsClosedAtFinalize(t *testing.T) {
 		TenancyMode:             direct_mode_isolation.TenancyMulti,
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobs})
-	h := ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice)
+	h := ownerprincipal.Wrap(uploadtokentest.Wrap(apifront.Handler(srv)), ownerprincipal.Alice)
 
 	post := func(path string, body []byte, headers map[string]string) *httptest.ResponseRecorder {
 		t.Helper()

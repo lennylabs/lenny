@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/gateway"
 )
 
@@ -62,7 +63,13 @@ func TestErasureLeavesNoRawUserIDInTheBillingEventsOfDrainedSessions(t *testing.
 	}
 	create := func(user, path string) string {
 		t.Helper()
-		code, created := erasureDoAs(t, base, http.MethodPost, path, user, "", map[string]any{"runtimeRef": "echo"})
+		body := map[string]any{"runtimeRef": "echo"}
+		if path == "/v1/sessions" {
+			// §7.1 (Normal Flow) — a create that opens an upload phase
+			// carries the digest of a fresh upload token.
+			_, body["uploadTokenDigest"] = uploadtokentest.NewSecret()
+		}
+		code, created := erasureDoAs(t, base, http.MethodPost, path, user, "", body)
 		sid, _ := created["id"].(string)
 		if code != http.StatusCreated || sid == "" {
 			t.Fatalf("%s for %s: %d (%v)", path, user, code, created)

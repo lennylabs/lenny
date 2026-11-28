@@ -181,7 +181,7 @@ func (t ToolsSeam) CreateSession(ctx context.Context, tenantID string, body json
 	if svcErr != nil {
 		return seam.CreatedSession{}, &seam.Refusal{Code: svcErr.Code, Message: svcErr.Message, Details: svcErr.Details}
 	}
-	return seam.CreatedSession{ID: resp.ID, State: state.State(resp.State), UploadToken: resp.UploadToken}, nil
+	return seam.CreatedSession{ID: resp.ID, State: state.State(resp.State)}, nil
 }
 
 // MaterializeChild materializes a delegated child through

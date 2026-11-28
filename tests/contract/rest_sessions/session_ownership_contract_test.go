@@ -19,6 +19,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/platformtools"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/toolwire"
 )
@@ -38,7 +39,7 @@ func ownershipWireServer(t *testing.T) *httptest.Server {
 	}
 	srv := sessionserver.New(store, sessionserver.Options{DevTenantHeader: true})
 	toolwire.Attach(t, srv, platformtools.Options{Store: store})
-	ts := httptest.NewServer(authmw.Wrap(apifront.Handler(srv), authmw.Options{
+	ts := httptest.NewServer(authmw.Wrap(uploadtokentest.Wrap(apifront.Handler(srv)), authmw.Options{
 		AllowDevHeaders: true, DevHeaderNamesTenant: true, AllowDevRoles: true,
 	}))
 	t.Cleanup(ts.Close)

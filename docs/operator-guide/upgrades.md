@@ -302,6 +302,14 @@ kubectl get agentpods -A -l lenny.dev/pool=<pool-name>
 
 ---
 
+## Release-Specific Notes
+
+Some releases change a contract that clients or operators act on at the upgrade.
+
+- **Client-chosen upload tokens.** Session creation requires the digest of an upload token that the client generates, and an upload token issued before the upgrade stops working. Upgrade the clients together with the gateway. [Security](security.md#upgrading-to-client-chosen-upload-tokens) states what the release changes and what migration 0208 adds.
+
+---
+
 ## Upgrade Checklist
 
 Before any upgrade:

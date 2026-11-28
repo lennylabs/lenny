@@ -28,6 +28,8 @@
 
 import http from 'k6/http';
 import { check } from 'k6';
+import crypto from 'k6/crypto';
+import encoding from 'k6/encoding';
 
 const BASE = __ENV.LENNY_BASE_URL || 'http://127.0.0.1:8080';
 const TENANT = __ENV.LENNY_TENANT || 'acme';
@@ -76,11 +78,23 @@ function authHeaders(extra) {
 // cost is the upload, not the allocation.
 const WORKSPACE = 'a'.repeat(SIZE);
 
+// newUploadToken returns a §7.1 upload token for one session, 32 random bytes
+// encoded as base64url without padding, and its digest, the lowercase
+// hexadecimal SHA-256 of the token. A create sends the digest as
+// uploadTokenDigest and the uploads and the finalize carry the token in
+// X-Lenny-Upload-Token.
+function newUploadToken() {
+  const token = encoding.b64encode(crypto.randomBytes(32), 'rawurl');
+  return { token: token, digest: crypto.sha256(token, 'hex') };
+}
+
 export default function () {
-  // Create the session and capture its single-use uploadToken.
+  // Create the session with the digest of a fresh upload token, which the
+  // workspace upload then carries.
+  const upload = newUploadToken();
   const create = http.post(
     `${BASE}/v1/sessions`,
-    JSON.stringify({ runtimeRef: RUNTIME }),
+    JSON.stringify({ runtimeRef: RUNTIME, uploadTokenDigest: upload.digest }),
     { headers: authHeaders({ 'Content-Type': 'application/json', 'Idempotency-Key': `${__VU}-${__ITER}-${Date.now()}` }) },
   );
   if (!check(create, { 'session created': (r) => r.status === 201 })) {
@@ -94,7 +108,6 @@ export default function () {
   }
   const body = JSON.parse(create.body);
   const sessionID = body.id;
-  const uploadToken = body.uploadToken;
 
   // Persist the workspace blob. The upload streams the bytes into the
   // blob store; its duration is the checkpoint-persistence cost.
@@ -104,7 +117,7 @@ export default function () {
     {
       headers: authHeaders({
         'Content-Type': 'application/octet-stream',
-        'X-Lenny-Upload-Token': uploadToken,
+        'X-Lenny-Upload-Token': upload.token,
       }),
       tags: { name: 'checkpoint' },
     },

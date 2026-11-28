@@ -20,6 +20,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 )
@@ -73,7 +74,7 @@ func post(t *testing.T, ts *httptest.Server, path, idemKey string, body any) (*h
 //	store.Put in pkg/idempotency/idempotencymw.
 func TestIdempotencyReplayReturnsCachedResponse(t *testing.T) {
 	ts := newTestServer(t)
-	body := map[string]any{"runtimeRef": "claude-code"}
+	body := createBody("claude-code")
 
 	// First call creates the session.
 	resp1, b1 := post(t, ts, "/v1/sessions", "key-1", body)
@@ -102,7 +103,7 @@ func TestIdempotencyReplayReturnsCachedResponse(t *testing.T) {
 //	mapping in writeError dropped the code.
 func TestIdempotencyDifferentBodyReturns422(t *testing.T) {
 	ts := newTestServer(t)
-	post(t, ts, "/v1/sessions", "key-2", map[string]any{"runtimeRef": "claude-code"})
+	post(t, ts, "/v1/sessions", "key-2", createBody("claude-code"))
 	resp, body := post(t, ts, "/v1/sessions", "key-2", map[string]any{"runtimeRef": "DIFFERENT"})
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("reuse-different-body: want 422, got %d (body %v)", resp.StatusCode, body)
@@ -111,6 +112,19 @@ func TestIdempotencyDifferentBodyReturns422(t *testing.T) {
 	if envelope["code"] != "IDEMPOTENCY_KEY_REUSED" {
 		t.Errorf("error code: want IDEMPOTENCY_KEY_REUSED, got %v", envelope["code"])
 	}
+	// §11.5 (Idempotency) Mechanism — the details carry no hash of
+	// the stored body, which holds the first request's uploadTokenDigest.
+	details, _ := envelope["details"].(map[string]any)
+	if _, ok := details["storedHash"]; ok {
+		t.Errorf("422 details carry storedHash: %v", details)
+	}
+}
+
+// createBody returns a POST /v1/sessions body for runtimeRef with the
+// digest of a fresh upload token, as a client sends it (§7.1).
+func createBody(runtimeRef string) map[string]any {
+	_, digest := uploadtokentest.NewSecret()
+	return map[string]any{"runtimeRef": runtimeRef, "uploadTokenDigest": digest}
 }
 
 // spec: 11.5 (key length bound: 128 octets)
@@ -121,7 +135,7 @@ func TestIdempotencyDifferentBodyReturns422(t *testing.T) {
 func TestIdempotencyOversizeKeyRejected(t *testing.T) {
 	ts := newTestServer(t)
 	oversize := strings.Repeat("a", 129)
-	resp, body := post(t, ts, "/v1/sessions", oversize, map[string]any{"runtimeRef": "claude-code"})
+	resp, body := post(t, ts, "/v1/sessions", oversize, createBody("claude-code"))
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("oversize key: want 400, got %d", resp.StatusCode)
 	}
@@ -139,8 +153,8 @@ func TestIdempotencyOversizeKeyRejected(t *testing.T) {
 func TestIdempotencyNoHeaderIsPassthrough(t *testing.T) {
 	ts := newTestServer(t)
 	// Two calls without idempotency key — both should create.
-	r1, b1 := post(t, ts, "/v1/sessions", "", map[string]any{"runtimeRef": "x"})
-	r2, b2 := post(t, ts, "/v1/sessions", "", map[string]any{"runtimeRef": "x"})
+	r1, b1 := post(t, ts, "/v1/sessions", "", createBody("x"))
+	r2, b2 := post(t, ts, "/v1/sessions", "", createBody("x"))
 	if r1.StatusCode != http.StatusCreated || r2.StatusCode != http.StatusCreated {
 		t.Errorf("no-key calls must succeed")
 	}
@@ -157,7 +171,7 @@ func TestIdempotencyNoHeaderIsPassthrough(t *testing.T) {
 //	both halves of (tenant_id, key) to match.
 func TestIdempotencyTenantScoped(t *testing.T) {
 	ts := newTestServer(t)
-	body := map[string]any{"runtimeRef": "claude-code"}
+	body := createBody("claude-code")
 
 	// Tenant A creates with key-3.
 	req1, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/sessions", bytes.NewReader(mustJSON(body)))
@@ -226,7 +240,7 @@ func postAs(t *testing.T, ts *httptest.Server, user, path, idemKey string, body 
 func TestTheSameKeyAndBodyFromAnotherUserOfTheTenantCreatesASecondSession(t *testing.T) {
 	ts := newTestServer(t)
 	const alice, bob = ownerprincipal.Alice, "bob@acme.com"
-	body := map[string]any{"runtimeRef": "claude-code"}
+	body := createBody("claude-code")
 
 	resp1, b1 := postAs(t, ts, alice, "/v1/sessions", "k1", body)
 	resp2, b2 := postAs(t, ts, bob, "/v1/sessions", "k1", body)

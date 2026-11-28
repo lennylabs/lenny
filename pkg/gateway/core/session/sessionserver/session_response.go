@@ -164,16 +164,11 @@ type SetupOutputEntry struct {
 }
 
 // CreateSessionResponse is the §15.1 POST /v1/sessions response
-// envelope. Carries the regular session fields plus the §7.1
-// uploadToken and the §7.1 sessionIsolationLevel.
+// envelope. Carries the regular session fields and the §7.1
+// sessionIsolationLevel. It carries no upload token: the client generated
+// the token and sent its digest (§7.1).
 type CreateSessionResponse struct {
 	SessionResponse
-
-	// UploadToken is the §7.1 single-use HMAC uploadToken the client
-	// supplies on every `POST /v1/sessions/{id}/upload` and
-	// `POST /v1/sessions/{id}/upload-archive` until the session is
-	// finalized. Treat as a secret per §7.1.
-	UploadToken string `json:"uploadToken"`
 
 	// WorkspacePlanWarnings echoes any §14 consumer-advisory
 	// warnings (unknown source type, path collisions) the parser

@@ -40,10 +40,10 @@ These are the client-facing tools exposed by the Lenny gateway as an MCP server:
 
 | Tool | Description |
 |---|---|
-| `create_session` | Create a new agent session |
+| `create_session` | Create a new agent session. The tool generates the session's upload token and keeps it in the memory of the gateway replica that served the call; its result carries `sessionId` and `state` only |
 | `create_and_start_session` | Create, upload inline files, and start in one call |
-| `upload_files` | Upload one workspace file; returns its `uploadRef` |
-| `finalize_workspace` | Bind the optional `workspacePlan`, materialize the workspace, and run setup |
+| `upload_files` | Upload one workspace file with the upload token `create_session` kept; returns its `uploadRef` |
+| `finalize_workspace` | Bind the optional `workspacePlan`, materialize the workspace, and run setup, with the upload token `create_session` kept |
 | `start_session` | Start the agent runtime |
 | `attach_session` | Attach to a running session (returns streaming task) |
 | `send_message` | Send a message to a session |
@@ -58,6 +58,8 @@ These are the client-facing tools exposed by the Lenny gateway as an MCP server:
 | `resume_session` | Resume a `suspended` session or a session in `awaiting_client_action` |
 | `list_sessions` | List active/recent sessions (filterable) |
 | `list_runtimes` | List available runtimes (identity-filtered, policy-scoped) |
+
+The upload token authorizes a session's uploads and its finalize (see [Upload token](../session-lifecycle.md#upload-token)). Over MCP the client never handles it: `create_session` generates it, and `upload_files` and `finalize_workspace` present it for the session. No tool takes the token or its digest as an argument, and a call whose arguments carry `uploadTokenDigest` is refused with `VALIDATION_ERROR`. The gateway replica that served `create_session` keeps the token for the session's upload phase, `maxCreatedStateTimeoutSeconds` (default 300 seconds). An `upload_files` or `finalize_workspace` call that reaches another replica, or the same replica after it restarted, finds no token and is refused with `UPLOAD_TOKEN_INVALID`, and the client creates a new session. A client that needs uploads to survive a replica change creates the session over REST, which leaves the token with the client.
 
 ---
 
@@ -260,7 +262,6 @@ async function createSessionStepByStep(
     (result.content as Array<{ type: string; text: string }>)[0].text
   );
   const sessionId = data.sessionId;
-  const uploadToken = data.uploadToken;
   console.log(`Created session: ${sessionId}`);
 
   // Step 2: Upload a file; the response carries its uploadRef
@@ -270,7 +271,6 @@ async function createSessionStepByStep(
     name: "upload_files",
     arguments: {
       sessionId,
-      uploadToken,
       contentBase64: Buffer.from(mainTs, "utf-8").toString("base64"),
       mimeType: "text/plain",
     },
@@ -285,7 +285,6 @@ async function createSessionStepByStep(
     name: "finalize_workspace",
     arguments: {
       sessionId,
-      uploadToken,
       workspacePlan: {
         schemaVersion: 1,
         sources: [{ type: "uploadFile", path: "main.ts", uploadRef }],
@@ -1113,7 +1112,6 @@ async def create_session_stepwise(
     )
     data = parse_tool_result(result)
     session_id = data["sessionId"]
-    upload_token = data["uploadToken"]
     print(f"Created: {session_id}")
 
     # Step 2: Upload a file; the response carries its uploadRef
@@ -1126,7 +1124,6 @@ async def create_session_stepwise(
         "upload_files",
         arguments={
             "sessionId": session_id,
-            "uploadToken": upload_token,
             "contentBase64": base64.b64encode(main_py.encode("utf-8")).decode("ascii"),
             "mimeType": "text/x-python",
         },
@@ -1139,7 +1136,6 @@ async def create_session_stepwise(
         "finalize_workspace",
         arguments={
             "sessionId": session_id,
-            "uploadToken": upload_token,
             "workspacePlan": {
                 "schemaVersion": 1,
                 "sources": [

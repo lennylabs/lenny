@@ -33,16 +33,12 @@ func TestHandleUploadRejectsTierStoreMismatch_spec_12_9_1048(t *testing.T) {
 
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return t0 }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("upload-secret")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	verifier := uploadtoken.NewVerifier(ring, uploadtoken.NewMemoryTracker(), clock)
+	issuer := newSecretIssuer()
 	srv := sessionserver.New(store, sessionserver.Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		IDFunc:              func() string { return "sess_t4" },
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: verifier,
-		Blobs:               blobs,
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          func() string { return "sess_t4" },
+		Blobs:           blobs,
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobs})
 

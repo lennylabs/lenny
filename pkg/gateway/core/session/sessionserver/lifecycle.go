@@ -112,8 +112,8 @@ const (
 	// §7.4 / §16.6 workspace lifecycle audit event types. The strings
 	// follow the §16.6 OCSF mapping prefixes — `session.upload` covers the `POST /v1/sessions/{id}/upload` and
 	// `/upload-archive` blob-commit boundary; `session.finalize_workspace`
-	// (line 339) covers the `POST /v1/sessions/{id}/finalize` transition
-	// that consumes the upload token's digest. F-7.4.17.
+	// covers the `POST /v1/sessions/{id}/finalize` transition that
+	// consumes the upload token. F-7.4.17.
 	auditSessionUpload             = "session.upload"
 	auditSessionWorkspaceFinalized = "session.finalize_workspace"
 )

@@ -24,6 +24,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/signingkeys"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
 	"github.com/lennylabs/lenny/pkg/uploadtoken"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 )
@@ -46,17 +47,25 @@ func (c *incidentClock) Advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
+// incidentState is the shared state of the replicas of one test: the
+// session rows, the idempotency records, and the upload-token signing-key
+// table with its KMS master key, which the gateway still loads and rotates
+// although no upload token is signed with it (§7.1).
+type incidentState struct {
+	sharedState
+	keys   signingkeys.Store
+	master []byte
+}
+
 // incidentReplica is one gateway replica on a shared clock: its REST
-// session surface, its key ring, and an issuer over that ring, which
-// stands for a holder of the ring's secrets.
+// session surface and its key ring.
 type incidentReplica struct {
-	ts     *httptest.Server
-	ring   *signingkeys.Ring
-	forger *uploadtoken.Issuer
+	ts   *httptest.Server
+	ring *signingkeys.Ring
 }
 
 // clockedReplica starts one replica over the shared state with clock.
-func (s sharedState) clockedReplica(t *testing.T, clock *incidentClock) incidentReplica {
+func (s incidentState) clockedReplica(t *testing.T, clock *incidentClock) incidentReplica {
 	t.Helper()
 	provider, err := kms.NewLocal(s.master)
 	if err != nil {
@@ -72,64 +81,72 @@ func (s sharedState) clockedReplica(t *testing.T, clock *incidentClock) incident
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys := uploadtoken.NewSharedKeys(ring)
 	srv := sessionserver.New(s.sessions, sessionserver.Options{
-		DevTenantHeader:     true,
-		Clock:               clock.Now,
-		UploadTokenIssuer:   uploadtoken.NewIssuer(keys, clock.Now),
-		UploadTokenVerifier: uploadtoken.NewVerifier(keys, nil, clock.Now),
+		DevTenantHeader: true,
+		Clock:           clock.Now,
 	})
 	ts := httptest.NewServer(ownerprincipal.Wrap(idempotencymw.Wrap(apifront.Handler(srv),
-		idempotencymw.WithCredentials(s.idem, uploadtoken.NewRedactor(keys)),
-		idempotencymw.Options{PrincipalFromRequest: ownerprincipal.Scope}), ownerprincipal.Alice))
+		s.idem, idempotencymw.Options{PrincipalFromRequest: ownerprincipal.Scope}), ownerprincipal.Alice))
 	t.Cleanup(ts.Close)
-	return incidentReplica{ts: ts, ring: ring, forger: uploadtoken.NewIssuer(keys, clock.Now)}
+	return incidentReplica{ts: ts, ring: ring}
 }
 
-func newIncidentState() sharedState {
-	return sharedState{
-		sessions: memstore.New(),
-		idem:     idempotencymw.NewMemoryStore(),
-		keys:     signingkeys.NewMemoryStore(),
-		master:   bytes.Repeat([]byte{0x42}, 32),
+func newIncidentState() incidentState {
+	return incidentState{
+		sharedState: sharedState{sessions: memstore.New(), idem: idempotencymw.NewMemoryStore()},
+		keys:        signingkeys.NewMemoryStore(),
+		master:      bytes.Repeat([]byte{0x42}, 32),
 	}
 }
 
-// createSession creates a session on ts and returns its id and token.
+// createSession creates a session on ts with a fresh upload token and
+// returns its id and the token. A POST /v1/sessions/start body carries no
+// digest, because that route opens no upload phase.
 func createSession(t *testing.T, ts *httptest.Server, path string) (string, string) {
 	t.Helper()
-	resp, body := post(t, ts, path, "", map[string]any{"runtimeRef": "claude-code"})
+	secret, digest := uploadtokentest.NewSecret()
+	body := map[string]any{"runtimeRef": "claude-code"}
+	if path != "/v1/sessions/start" {
+		body["uploadTokenDigest"] = digest
+	}
+	resp, out := post(t, ts, path, "", body)
 	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("POST %s: status %d %v", path, resp.StatusCode, body)
+		t.Fatalf("POST %s: status %d %v", path, resp.StatusCode, out)
 	}
-	id, _ := body["id"].(string)
-	tok, _ := body["uploadToken"].(string)
-	if id == "" || tok == "" {
-		t.Fatalf("POST %s: id=%q uploadToken=%q, want both", path, id, tok)
+	id, _ := out["id"].(string)
+	if id == "" {
+		t.Fatalf("POST %s: no session id", path)
 	}
-	return id, tok
+	if _, ok := out["uploadToken"]; ok {
+		t.Fatalf("POST %s: the response carries uploadToken: %v", path, out)
+	}
+	return id, secret
 }
 
 // spec: §7.1 (uploadToken format and security properties), §7.4 (Upload
 // Safety)
-// diagnosis: a token signed with a ring key for a live session, but not the
-// token the session was issued, was admitted at finalize. The verifier does
-// not compare the presented token's digest with the digest the session row
-// records (isIssuedToken in pkg/gateway/core/session/sessionserver), so a
-// holder of a leaked key can mint tokens with any expiry for any session.
+// diagnosis: a token other than the one whose digest the session row
+// records was admitted at finalize: the token of another session, a token
+// signed with a ring key in the old HMAC form, or no token. The verifier
+// does not compare the presented token's digest with the row's
+// (checkUploadToken in pkg/gateway/core/session/sessionserver).
 func TestAForgedTokenForALiveSessionIsRefusedOnEveryReplica(t *testing.T) {
 	clock := &incidentClock{now: time.Now().UTC().Truncate(time.Second)}
 	state := newIncidentState()
 	a := state.clockedReplica(t, clock)
 	b := state.clockedReplica(t, clock)
 	id, issued := createSession(t, a.ts, "/v1/sessions")
-	forged, err := a.forger.Issue(id, 24*time.Hour)
+	_, otherSessionToken := createSession(t, b.ts, "/v1/sessions")
+	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k", Secret: []byte("held")})
+	hmacForm, err := uploadtoken.NewIssuer(ring, clock.Now).Issue(id, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, r := range map[string]incidentReplica{"a": a, "b": b} {
-		if code, errCode := finalizeWithToken(t, r.ts, id, forged); code != http.StatusUnauthorized || errCode != "UPLOAD_TOKEN_INVALID" {
-			t.Errorf("forged token on replica %s: %d %s, want 401 UPLOAD_TOKEN_INVALID", name, code, errCode)
+		for kind, forged := range map[string]string{"another session's token": otherSessionToken, "an HMAC token": hmacForm, "no token": ""} {
+			if code, errCode := finalizeWithToken(t, r.ts, id, forged); code != http.StatusUnauthorized || errCode != "UPLOAD_TOKEN_INVALID" {
+				t.Errorf("%s on replica %s: %d %s, want 401 UPLOAD_TOKEN_INVALID", kind, name, code, errCode)
+			}
 		}
 	}
 	if code, errCode := finalizeWithToken(t, b.ts, id, issued); code != http.StatusOK {
@@ -139,11 +156,11 @@ func TestAForgedTokenForALiveSessionIsRefusedOnEveryReplica(t *testing.T) {
 
 // spec: §7.1 (uploadToken format and security properties), §15.1 (REST
 // API)
-// diagnosis: the uploadToken that POST /v1/sessions/start returned was
-// admitted after the session started. The create-and-start row write does
-// not set upload_token_consumed_at (consumeAtStart in
-// pkg/gateway/core/session/sessionserver), so the token stays usable for
-// its lifetime on a session that never had an upload phase.
+// diagnosis: a finalize of a session that POST /v1/sessions/start created
+// was admitted, or refused with another code. The create-and-start row
+// write does not record the upload phase marker none (consumeAtStart in
+// pkg/gateway/core/session/sessionserver), or the verifier does not refuse
+// a row with no upload phase whatever the header carries.
 func TestACreateAndStartTokenIsRefusedAfterStart(t *testing.T) {
 	clock := &incidentClock{now: time.Now().UTC().Truncate(time.Second)}
 	state := newIncidentState()
@@ -151,8 +168,8 @@ func TestACreateAndStartTokenIsRefusedAfterStart(t *testing.T) {
 	b := state.clockedReplica(t, clock)
 	id, tok := createSession(t, a.ts, "/v1/sessions/start")
 	for name, r := range map[string]incidentReplica{"a": a, "b": b} {
-		if code, errCode := finalizeWithToken(t, r.ts, id, tok); code != http.StatusGone || errCode != "UPLOAD_TOKEN_CONSUMED" {
-			t.Errorf("create-and-start token on replica %s: %d %s, want 410 UPLOAD_TOKEN_CONSUMED", name, code, errCode)
+		if code, errCode := finalizeWithToken(t, r.ts, id, tok); code != http.StatusUnauthorized || errCode != "UPLOAD_TOKEN_INVALID" {
+			t.Errorf("a token for a create-and-start session on replica %s: %d %s, want 401 UPLOAD_TOKEN_INVALID", name, code, errCode)
 		}
 	}
 }
@@ -160,12 +177,9 @@ func TestACreateAndStartTokenIsRefusedAfterStart(t *testing.T) {
 // spec: §7.1 (uploadToken format and security properties), §15.1 (REST
 // API)
 // diagnosis: a forced rotation through POST /v1/admin/upload-token-keys/rotate
-// made a legitimate token fail: a token issued before the rotation was
-// refused after the new key became active, a token issued after it was
-// refused on the other replica, or the route did not answer with the key it
-// wrote. The rotation does not go through the scheduled write path with its
-// publish lead (signingkeys.Ring.RotateNow), or the replaced key left the
-// ring before its verification time.
+// made a client's upload token fail, which no rotation may do because no
+// upload token is signed with the ring, or the route did not answer with the
+// key it wrote one publish lead ahead (signingkeys.Ring.RotateNow).
 func TestAForcedRotationKeepsEveryLegitimateTokenValid(t *testing.T) {
 	clock := &incidentClock{now: time.Now().UTC().Truncate(time.Second)}
 	state := newIncidentState()

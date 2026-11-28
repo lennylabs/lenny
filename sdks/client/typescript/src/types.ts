@@ -84,11 +84,16 @@ export interface IsolationLevel {
 
 /**
  * The §15.1 POST /v1/sessions response. It extends the session
- * envelope with the §7.1 uploadToken and isolation-level fields.
+ * envelope with the isolation-level fields, and the SDK adds the §7.1
+ * upload token it generated for the session.
  */
 export interface CreateSessionResult extends Session {
-  /** The §7.1 single-use upload token. Treat it as a secret. */
-  uploadToken: string;
+  /**
+   * The §7.1 upload token createSession generated and whose digest it
+   * sent. The response does not carry it. Pass it to finalize and treat
+   * it as a secret.
+   */
+  uploadSecret: string;
 
   /** The §7.1 sessionIsolationLevel object. */
   sessionIsolationLevel?: IsolationLevel;

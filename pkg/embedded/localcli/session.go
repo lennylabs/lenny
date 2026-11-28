@@ -341,7 +341,9 @@ func createStartedSession(ctx context.Context, client *lenny.Client, f sessionFl
 }
 
 // createSessionWithWorkspace runs the §26.2 workspace-staging
-// flow: it creates the session over REST (to obtain the §7.1 uploadToken),
+// flow: it creates the session over REST, where the SDK draws the §7.1
+// upload token at random and sends its digest (the command sends no
+// idempotency key, so no seed applies),
 // tars the `--workspace` directory honoring `.lennyignore`/`.gitignore`
 // and uploads it as an `uploadArchive` source, uploads each `--file` as an
 // `uploadFile` source, binds the resulting §14 plan at finalize, and
@@ -357,7 +359,7 @@ func createSessionWithWorkspace(ctx context.Context, client *lenny.Client, f ses
 		return "", err
 	}
 	id := created.ID
-	token := created.UploadToken
+	token := created.UploadSecret
 
 	var sources []map[string]any
 	if f.workspace != "" {

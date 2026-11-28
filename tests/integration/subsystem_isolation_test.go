@@ -31,6 +31,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/gateway"
 )
 
@@ -147,12 +148,13 @@ func TestUploadHandlerSaturationDoesNotStarveOtherSubsystems(t *testing.T) {
 	}
 }
 
-// createIsolationSession creates a session and returns its id and the
-// single-use §7.1 uploadToken the create response mints.
+// createIsolationSession creates a session with the digest of a fresh §7.1
+// upload token the test generates, and returns its id and the token.
 func createIsolationSession(t *testing.T, base string) (id, uploadToken string) {
 	t.Helper()
+	secret, digest := uploadtokentest.NewSecret()
 	req, _ := http.NewRequest(http.MethodPost, base+"/v1/sessions",
-		strings.NewReader(`{"runtimeRef":"claude-code","userId":"alice@acme.com"}`))
+		strings.NewReader(`{"runtimeRef":"claude-code","userId":"alice@acme.com","uploadTokenDigest":"`+digest+`"}`))
 	req.Header.Set("X-Lenny-Tenant-ID", isolationTenant)
 	req.Header.Set("X-Lenny-User-ID", "alice@acme.com")
 	req.Header.Set("Content-Type", "application/json")
@@ -166,8 +168,7 @@ func createIsolationSession(t *testing.T, base string) (id, uploadToken string) 
 		t.Fatalf("create session: want 201, got %d (body %s)", resp.StatusCode, body)
 	}
 	var created struct {
-		ID          string `json:"id"`
-		UploadToken string `json:"uploadToken"`
+		ID string `json:"id"`
 	}
 	if err := json.Unmarshal(body, &created); err != nil {
 		t.Fatalf("decode create response: %v", err)
@@ -175,7 +176,7 @@ func createIsolationSession(t *testing.T, base string) (id, uploadToken string) 
 	if created.ID == "" {
 		t.Fatalf("create session: empty id (body %s)", body)
 	}
-	return created.ID, created.UploadToken
+	return created.ID, secret
 }
 
 // doIsolationUpload issues a small POST /v1/sessions/{id}/upload and

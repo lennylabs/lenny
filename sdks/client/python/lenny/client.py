@@ -46,6 +46,11 @@ from .types import (
     TranscriptOptions,
     TranscriptResponse,
 )
+from .upload_secret import (
+    derive_upload_secret,
+    new_upload_secret,
+    upload_token_digest,
+)
 
 #: Identifies the SDK in the ``User-Agent`` request header.
 USER_AGENT = "lenny-client-sdk-python"
@@ -64,16 +69,25 @@ class RequestOptions:
     request method.
     """
 
-    def __init__(self, idempotency_key: str = "") -> None:
+    def __init__(
+        self, idempotency_key: str = "", upload_secret_seed: Optional[bytes] = None
+    ) -> None:
         #: When set, attaches an ``Idempotency-Key`` header to the
         #: request. The section 11.5 gateway middleware replays the
         #: cached response when the same key is presented again with the
         #: same body within the key's TTL.
         self.idempotency_key: str = idempotency_key
+        #: When set, ``create_session`` derives the section 7.1 upload
+        #: token from this seed and ``idempotency_key`` (see
+        #: :func:`lenny.upload_secret.derive_upload_secret`), so a client
+        #: that persists the seed with the key derives the same token after
+        #: a restart. The seed is at least 32 bytes and requires an
+        #: ``idempotency_key``.
+        self.upload_secret_seed: Optional[bytes] = upload_secret_seed
 
 
 class _UploadTokenOptions(RequestOptions):
-    """Request options that also carry the section 7.1 ``uploadToken``.
+    """Request options that also carry the section 7.1 upload token.
 
     ``finalize`` builds one so the token reaches the
     ``X-Lenny-Upload-Token`` header; no public option exposes it, because
@@ -146,14 +160,30 @@ class Client:
     ) -> CreateSessionResult:
         """Call ``POST /v1/sessions``.
 
+        The client generates the session's section 7.1 upload token,
+        random by default or derived from ``options.upload_secret_seed``,
+        sends its digest as ``uploadTokenDigest``, and returns the token as
+        the result's ``upload_secret`` for the uploads and the finalize.
         The request is retried on a retryable error per the client's
-        retry policy. Pass a :class:`RequestOptions` with an
-        ``idempotency_key`` so a retry is collapsed by the gateway's
-        idempotency middleware rather than producing a duplicate
+        retry policy with the same body. Pass a :class:`RequestOptions`
+        with an ``idempotency_key`` so a retry is collapsed by the
+        gateway's idempotency middleware rather than producing a duplicate
         session.
+
+        :raises ValueError: when the seed is shorter than 32 bytes or is
+            set without an ``idempotency_key``; no request is sent.
         """
-        raw = self._do("POST", "/v1/sessions", req.to_wire(), options)
-        return CreateSessionResult.from_wire(raw or {})
+        seed = options.upload_secret_seed if options else None
+        if seed is not None:
+            secret = derive_upload_secret(seed, options.idempotency_key if options else "")
+        else:
+            secret = new_upload_secret()
+        body = req.to_wire()
+        body["uploadTokenDigest"] = upload_token_digest(secret)
+        raw = self._do("POST", "/v1/sessions", body, options)
+        result = CreateSessionResult.from_wire(raw or {})
+        result.upload_secret = secret
+        return result
 
     def get_session(
         self, session_id: str, options: Optional[RequestOptions] = None
@@ -290,8 +320,9 @@ class Client:
         """Call ``POST /v1/sessions/{id}/finalize``.
 
         It transitions a created session to ready. ``upload_token`` is the
-        section 7.1 token the create response returned; every finalize
-        request carries it in the ``X-Lenny-Upload-Token`` header
+        section 7.1 upload token whose digest the create sent, the
+        ``upload_secret`` of a :meth:`create_session` result; every
+        finalize request carries it in the ``X-Lenny-Upload-Token`` header
         (section 7.4 Upload authorization).
         """
         if not upload_token:

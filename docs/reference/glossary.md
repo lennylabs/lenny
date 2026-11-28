@@ -424,7 +424,7 @@ A gateway subsystem responsible for file upload proxying, payload validation, st
 ### Upload Token
 {: #upload-token }
 
-A short-lived, session-scoped HMAC-SHA256 signed token issued at session creation. Used to authorize pre-start file uploads. Format: `<session_id>.<expiry_unix_seconds>.<hmac_hex>`. Invalidated on `FinalizeWorkspace`. Must be treated as a secret credential.
+A secret that the client generates for one session to authorize its pre-start file uploads and its `FinalizeWorkspace`, carried in the `X-Lenny-Upload-Token` header. It is 43 to 128 base64url characters, generated from at least 32 random bytes. The session-creating request carries only its SHA-256 digest, in `uploadTokenDigest`, and no response returns it. It expires at the session's creation time plus `maxCreatedStateTimeoutSeconds` and is invalidated on `FinalizeWorkspace`. Must be treated as a secret credential. See [Upload token](../client-guide/session-lifecycle.md#upload-token).
 
 ## W
 

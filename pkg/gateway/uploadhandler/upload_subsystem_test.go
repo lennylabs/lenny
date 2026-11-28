@@ -26,29 +26,24 @@ import (
 // newUploadServerWithSubsystem builds a sessionserver wired with the
 // supplied §4.1 Upload Handler subsystem so the tests can drive
 // limiter saturation and breaker trips deterministically.
-func newUploadServerWithSubsystem(t *testing.T, sub *subsystem.Subsystem) (*sessionserver.Server, *uploadtoken.Issuer, blobstore.Store, sessionstore.Store, time.Time) {
+func newUploadServerWithSubsystem(t *testing.T, sub *subsystem.Subsystem) (*sessionserver.Server, *secretIssuer, blobstore.Store, sessionstore.Store, time.Time) {
 	t.Helper()
 	store := memstore.New()
 	blobs := blobstore.NewMemoryStore(nil)
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return t0 }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("upload-secret")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	tracker := uploadtoken.NewMemoryTracker()
-	verifier := uploadtoken.NewVerifier(ring, tracker, clock)
+	issuer := newSecretIssuer()
 	srv := sessionserver.New(store, sessionserver.Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		IDFunc:              func() string { return "sess_subsystem" },
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: verifier,
-		Blobs:               blobs,
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          func() string { return "sess_subsystem" },
+		Blobs:           blobs,
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobs, Subsystem: sub})
 	return srv, issuer, blobs, store, t0
 }
 
-func seedAndMintUploadSubsystem(t *testing.T, store sessionstore.Store, issuer *uploadtoken.Issuer, id, tenant string) string {
+func seedAndMintUploadSubsystem(t *testing.T, store sessionstore.Store, issuer *secretIssuer, id, tenant string) string {
 	t.Helper()
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	row := sessionstore.Session{

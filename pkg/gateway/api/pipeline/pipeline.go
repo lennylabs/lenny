@@ -113,7 +113,7 @@ func (p *Pipeline) handler(l seam.Listener) *gate {
 	g := &gate{p: p, mux: http.NewServeMux(), open: map[string]bool{}}
 	for _, r := range p.cfg.Table.PipelineRoutes(l) {
 		pattern := r.MuxPattern()
-		g.mux.Handle(pattern, p.guard(r.Access, r.Handler))
+		g.mux.Handle(pattern, p.guard(r.Access, refuseUploadDigest(pattern, r.Handler)))
 		g.patterns = append(g.patterns, pattern+" ["+accessName(r.Access)+"]")
 		if r.Access == seam.AccessHandler {
 			g.open[pattern] = true

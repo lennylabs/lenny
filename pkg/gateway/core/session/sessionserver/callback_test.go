@@ -21,7 +21,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 )
 
 // spec: §14; §15.1. F-14.1.11 / F-15.1.11.
@@ -53,16 +52,12 @@ func fakeSeal(_ context.Context, _ string, pt []byte) ([]byte, error) {
 
 func callbackServer(t *testing.T, store sessionstore.Store, opts sessionserver.Options) *sessionserver.Server {
 	t.Helper()
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("test-secret")})
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
 	if opts.Clock == nil {
 		opts.Clock = clock
 	}
 	if opts.IDFunc == nil {
 		opts.IDFunc = func() string { return "sess_cb" }
-	}
-	if opts.UploadTokenIssuer == nil {
-		opts.UploadTokenIssuer = uploadtoken.NewIssuer(ring, opts.Clock)
 	}
 	if opts.CallbackValidator == nil {
 		opts.CallbackValidator = callbackValidator()

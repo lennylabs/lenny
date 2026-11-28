@@ -39,6 +39,10 @@ type CreateAndStartRequest struct {
 	// CallbackSecret is the §14 write-only HMAC signing secret for the
 	// callback. spec: §14. F-15.1.11.
 	CallbackSecret string `json:"callbackSecret,omitempty"`
+
+	// UploadTokenDigest is decoded only so that a request carrying it is
+	// refused: a create-and-start session has no upload phase (§7.1).
+	UploadTokenDigest json.RawMessage `json:"uploadTokenDigest,omitempty"`
 }
 
 // CreateAndStartResponse is the convenience reply. Mirrors the
@@ -48,11 +52,12 @@ type CreateAndStartResponse = CreateSessionResponse
 // handleCreateAndStart implements POST /v1/sessions/start per §15.1:
 // the gateway runs the create → finalize → start chain in one call.
 // The response is the regular CreateSessionResponse with State =
-// "running" so callers receive the uploadToken + sessionIsolationLevel
-// in the same envelope they would from POST /v1/sessions.
+// "running" so callers receive the sessionIsolationLevel in the same
+// envelope they would from POST /v1/sessions. The session has no upload
+// phase, so the request may not carry uploadTokenDigest.
 //
-// Workspace plan validation, isolation profile resolution, the admission
-// gates, and upload token minting all run as in handleCreate; the extra
+// Workspace plan validation, isolation profile resolution, and the admission
+// gates all run as in handleCreate; the extra
 // work here is to advance the row through the §15.1 precondition table to
 // running before returning. The permission check runs before this handler:
 // in the API front's request pipeline for the REST route, and in
@@ -76,7 +81,7 @@ func (s *Server) handleCreateAndStart(w http.ResponseWriter, r *http.Request) {
 	// §4.8 PreRoute/PostRoute interceptor chains and the §10.7 experiment
 	// router. This holds both the §11.1 concurrency-and-rate-before-policy
 	// ordering and the §4.8 PostAuth-before-PreRoute phase order that the
-	// two-step create path holds, and always runs before mintClaimStartPersist
+	// two-step create path holds, and always runs before claimStartPersist
 	// claims a pod.
 	req, ok := s.decodeCreateAndStartRequest(w, r)
 	if !ok {
@@ -92,7 +97,7 @@ func (s *Server) handleCreateAndStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	level, uploadToken, ok := s.mintClaimStartPersist(w, r, &row, build)
+	level, ok := s.claimStartPersist(w, r, &row, build)
 	if !ok {
 		return
 	}
@@ -102,7 +107,7 @@ func (s *Server) handleCreateAndStart(w http.ResponseWriter, r *http.Request) {
 	// subscribers (e.g. a parent watching a delegated child) on parity
 	// with the explicit POST /start transition.
 	s.emitStatusChange(row.TenantID, row.ID, row.State)
-	s.writeCreateSessionResponse(w, row, level, uploadToken, build.planWarnings)
+	s.writeCreateSessionResponse(w, row, level, build.planWarnings)
 }
 
 // createAndStartGates runs the §15.1 admission gates on the combined
@@ -180,7 +185,7 @@ func (s *Server) createAndStartGates(w http.ResponseWriter, r *http.Request, ten
 }
 
 // createAndStartBuild carries the per-create resolution
-// buildCreateAndStartRow produced that mintClaimStartPersist and the
+// buildCreateAndStartRow produced that claimStartPersist and the
 // response render consume: the pool-derived isolation level, the parsed
 // workspace plan the same-call claim/start materialize, and the §14
 // plan-parse warnings the response echoes and the parse-warning publish
@@ -211,6 +216,13 @@ func (s *Server) decodeCreateAndStartRequest(w http.ResponseWriter, r *http.Requ
 	if req.RuntimeRef == "" {
 		s.writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "runtimeRef is required",
 			map[string]any{"field": "runtimeRef"})
+		return CreateAndStartRequest{}, false
+	}
+	// §7.1 (uploadToken format and security properties) — a
+	// create-and-start session has no upload phase, so the request may not
+	// carry an upload token digest.
+	if len(req.UploadTokenDigest) > 0 {
+		s.refuseUploadDigestField(w)
 		return CreateAndStartRequest{}, false
 	}
 	return req, true
@@ -386,45 +398,35 @@ func (s *Server) buildCreateAndStartRow(w http.ResponseWriter, r *http.Request, 
 	return row, createAndStartBuild{level: level, parsedPlan: parsedPlan, planWarnings: planWarnings}, true
 }
 
-// consumeAtStart marks the upload token of a create-and-start session
-// consumed at the session's creation instant. The session enters running
-// with no upload phase, so the row write that creates it is the point at
-// which its token leaves the upload phase, and every replica then refuses
-// the token with UPLOAD_TOKEN_CONSUMED.
+// consumeAtStart marks a create-and-start session as having no upload
+// phase: the row records the marker none, no digest, and the consumed mark
+// at the session's creation instant, so every replica refuses an upload or
+// a finalize for it.
 //
 // spec: §7.1 (uploadToken format and security properties)
 func consumeAtStart(row *sessionstore.Session) {
+	row.UploadPhase = sessionstore.UploadPhaseNone
+	row.UploadTokenDigest = ""
 	row.UploadTokenConsumedAt = row.CreatedAt
 }
 
-// mintClaimStartPersist runs the §7.1 atomic create-and-start
-// unit: the §7.1 step 8 uploadToken mint, the same-call §7.1
-// Claim → Prepare → Launch sequence on the pod binder, the store INSERT,
-// and the post-persist registration (lease tree, binding, parse-warning
-// publish). A mint, claim, prepare, launch, or persist failure leaves no
-// row behind and reclaims the pod and any credential lease, and it returns
-// the resolved isolation level and minted uploadToken the response echoes.
+// claimStartPersist runs the §7.1 atomic create-and-start
+// unit: the same-call §7.1 Claim → Prepare → Launch sequence on the pod
+// binder, the store INSERT, and the post-persist registration (lease tree,
+// binding, parse-warning publish). A claim, prepare, launch, or persist
+// failure leaves no row behind and reclaims the pod and any credential
+// lease, and it returns the resolved isolation level the response echoes.
 // spec: §7.1, §6.2, §8.6, §14.
-func (s *Server) mintClaimStartPersist(w http.ResponseWriter, r *http.Request, row *sessionstore.Session, build createAndStartBuild) (SessionIsolationLevel, string, bool) {
+func (s *Server) claimStartPersist(w http.ResponseWriter, r *http.Request, row *sessionstore.Session, build createAndStartBuild) (SessionIsolationLevel, bool) {
 	level := build.level
 
-	// spec: §7.1 — atomicity. Mint the §7.1 step 8 uploadToken
-	// and run the pod claim BEFORE the row is persisted: a failure in any
-	// step of the create-and-start atomic unit (mint, pre-claim,
-	// claim, bind) returns `SESSION_CREATION_FAILED` to the client with
-	// no session row left behind, matching the §7.1 "does NOT persist
-	// the session row" contract. On store.Create failure the bound pod
-	// is released to the §6.2 reclaim path so no pod or credential
-	// lease leaks past the failure.
-	// spec: §7.1 — TTL = maxCreatedStateTimeoutSeconds. F-7.4.7.
-	tok, parsed, err := s.uploadIssuer.IssueDetailed(row.ID, s.uploadTokenTTL)
-	if err != nil {
-		s.writeSessionCreationFailed(w, "upload_token_issuance_failed",
-			"upload token issuance failed: "+err.Error())
-		return level, "", false
-	}
-	row.UploadTokenDigest = parsed.Digest
-	row.UploadTokenExpiry = parsed.Expiry
+	// §7.1 — atomicity. Run the pod claim BEFORE the row is
+	// persisted: a failure in any step of the create-and-start atomic unit
+	// (pre-claim, claim, bind) returns `SESSION_CREATION_FAILED` to the
+	// client with no session row left behind (§7.1 atomicity of session
+	// creation). On store.Create failure the bound
+	// pod is released to the §6.2 reclaim path so no pod or credential lease
+	// leaks past the failure. The row opens no upload phase (§7.1).
 	consumeAtStart(row)
 
 	// When the gateway is wired with a pod binder, the §15.1
@@ -447,7 +449,7 @@ func (s *Server) mintClaimStartPersist(w http.ResponseWriter, r *http.Request, r
 		if err != nil {
 			s.writePodClaimError(w, err, "SESSION_CREATION_FAILED",
 				"could not place the session on a warm pod")
-			return level, "", false
+			return level, false
 		}
 		level = outcome.Level
 		row.ExecutionMode = level.ExecutionMode
@@ -482,7 +484,7 @@ func (s *Server) mintClaimStartPersist(w http.ResponseWriter, r *http.Request, r
 			}
 			s.writePodClaimError(w, err, "SESSION_CREATION_FAILED",
 				"could not place the session on a warm pod")
-			return level, "", false
+			return level, false
 		}
 		bound = result
 		if bound != nil {
@@ -505,7 +507,7 @@ func (s *Server) mintClaimStartPersist(w http.ResponseWriter, r *http.Request, r
 		if err := s.acquireCoordinationLease(r.Context(), row.TenantID, row.ID); err != nil {
 			s.rollbackBinding(r.Context(), bound)
 			s.writeSessionCreationFailed(w, "coordination_lease_held", err.Error())
-			return level, "", false
+			return level, false
 		}
 	}
 
@@ -527,10 +529,10 @@ func (s *Server) mintClaimStartPersist(w http.ResponseWriter, r *http.Request, r
 		var ref *sessionstore.CreationRefusal
 		if errors.As(err, &ref) {
 			s.writeCreationRefusal(w, ref)
-			return level, "", false
+			return level, false
 		}
 		s.writeSessionCreationFailed(w, "row_persistence_failed", err.Error())
-		return level, "", false
+		return level, false
 	}
 	s.recordSessionCreated(r.Context(), *row)
 	// The coordination lease was already acquired above, ahead of the
@@ -549,5 +551,5 @@ func (s *Server) mintClaimStartPersist(w http.ResponseWriter, r *http.Request, r
 	// them asynchronously, parity with the two-step create path.
 	// F-14.1.17.
 	s.publishParsePlanWarnings(row.TenantID, row.ID, build.planWarnings)
-	return level, tok, true
+	return level, true
 }

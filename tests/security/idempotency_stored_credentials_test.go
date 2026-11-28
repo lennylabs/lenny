@@ -2,14 +2,12 @@
 
 //go:build security
 
-// The security tier probe for the idempotency store's handling of the
-// uploadToken credential. A reader of the idempotency table holds the
-// redaction reference of every stored create response. The probe plays
-// that reader: it copies the reference of another session's create
-// response into the env of a create request of its own, which the create
-// response echoes, and replays that request. The replay must not turn the
-// copied reference into the other session's token, and the table must hold
-// no token at any point.
+// The security tier probe for the idempotency store and the client-chosen
+// upload token. No create response carries the upload token, so a stored
+// record and a replay carry none; the 422 IDEMPOTENCY_KEY_REUSED refusal
+// carries no hash of the stored body, which holds the first request's
+// uploadTokenDigest; and the digest_in_use refusal is not stored, so it
+// cannot occupy a key.
 package security_test
 
 import (
@@ -26,35 +24,38 @@ import (
 	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 )
 
-// createWithKey posts a CreateSession body with an Idempotency-Key and
-// returns the decoded response.
-func createWithKey(t *testing.T, ts *httptest.Server, key string, body map[string]any) map[string]any {
-	t.Helper()
-	return createAs(t, ts, ownerprincipal.Alice, key, body)
-}
-
-// createAs is createWithKey with the caller's subject named by user.
-func createAs(t *testing.T, ts *httptest.Server, user, key string, body map[string]any) map[string]any {
+// postCreateAs posts a CreateSession body with an Idempotency-Key as user
+// and returns the status and the raw response.
+func postCreateAs(t *testing.T, ts *httptest.Server, user, key string, body map[string]any) (int, []byte) {
 	t.Helper()
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/sessions", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Lenny-Tenant-ID", "acme")
 	req.Header.Set(ownerprincipal.UserHeader, user)
-	req.Header.Set(idempotencymw.HeaderName, key)
+	if key != "" {
+		req.Header.Set(idempotencymw.HeaderName, key)
+	}
 	resp, err := ts.Client().Do(req)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("create %s: status %d, body %s", key, resp.StatusCode, out)
+	return resp.StatusCode, out
+}
+
+// createAs posts a create that must succeed and returns the decoded body.
+func createAs(t *testing.T, ts *httptest.Server, user, key string, body map[string]any) map[string]any {
+	t.Helper()
+	status, out := postCreateAs(t, ts, user, key, body)
+	if status != http.StatusCreated {
+		t.Fatalf("create %s: status %d, body %s", key, status, out)
 	}
 	var decoded map[string]any
 	if err := json.Unmarshal(out, &decoded); err != nil {
@@ -63,96 +64,102 @@ func createAs(t *testing.T, ts *httptest.Server, user, key string, body map[stri
 	return decoded
 }
 
+// scopedIdempotency mounts h behind the idempotency middleware over table,
+// with the record scope of the caller's principal, which
+// ownerprincipal.WrapFromHeader attaches from the X-Lenny-User-ID header
+// before the middleware runs.
+func scopedIdempotency(h http.Handler, table idempotencymw.Store) http.Handler {
+	return ownerprincipal.WrapFromHeader(idempotencymw.Wrap(h, table,
+		idempotencymw.Options{PrincipalFromRequest: ownerprincipal.Scope}), ownerprincipal.Alice)
+}
+
 // spec: §11.5 (Idempotency), §7.1 (Normal Flow)
-// diagnosis: A replayed create response turned a redaction reference that
-// the request carried, copied from another session's idempotency record,
-// into that session's uploadToken, or an idempotency record held an
-// uploadToken. Strip in pkg/uploadtoken/redact.go must give every reference
-// it did not write the mark no key reproduces before it strips the tokens.
-func TestACopiedRedactionReferenceDoesNotReplayAsTheVictimsUploadToken(t *testing.T) {
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("security-secret")})
-	srv := sessionserver.New(memstore.New(), sessionserver.Options{
-		DevTenantHeader:     true,
-		UploadTokenIssuer:   uploadtoken.NewIssuer(ring, nil),
-		UploadTokenVerifier: uploadtoken.NewVerifier(ring, uploadtoken.NewMemoryTracker(), nil),
-	})
+// diagnosis: A stored create record or its replay carried a credential, the
+// 422 IDEMPOTENCY_KEY_REUSED refusal of a retry with another digest carried
+// the stored body's hash or digest, or a digest_in_use refusal was stored
+// and replayed after the other session left created. See
+// writeCreateSessionResponse in pkg/gateway/core/session/sessionserver,
+// and maybePersist and the reuse envelope in
+// pkg/idempotency/idempotencymw/idempotency.go.
+func TestStoredCreatesCarryNoCredentialAndRefusalsLeakNoDigest(t *testing.T) {
+	srv := sessionserver.New(memstore.New(), sessionserver.Options{DevTenantHeader: true})
 	table := idempotencymw.NewMemoryStore()
-	ts := httptest.NewServer(scopedIdempotency(apifront.Handler(srv), table, ring))
+	ts := httptest.NewServer(scopedIdempotency(apifront.Handler(srv), table))
 	t.Cleanup(ts.Close)
 
-	victim := createWithKey(t, ts, "victim", map[string]any{"runtimeRef": "claude-code"})
-	victimToken, _ := victim["uploadToken"].(string)
-	if victimToken == "" {
-		t.Fatal("victim create returned no uploadToken")
-	}
-	rec, found, err := table.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Value: "victim"})
+	secret, digest := uploadtokentest.NewSecret()
+	body := map[string]any{"runtimeRef": "claude-code", "uploadTokenDigest": digest}
+	first := createAs(t, ts, ownerprincipal.Alice, "k1", body)
+	replay := createAs(t, ts, ownerprincipal.Alice, "k1", body)
+	rec, found, err := table.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Value: "k1"})
 	if err != nil || !found {
-		t.Fatalf("victim record: found=%v err=%v", found, err)
+		t.Fatalf("record: found=%v err=%v", found, err)
 	}
-	if strings.Contains(string(rec.Response.Body), victimToken) {
-		t.Fatalf("the idempotency table holds the victim's uploadToken: %s", rec.Response.Body)
-	}
-	var stored struct{ UploadToken string }
-	if err := json.Unmarshal(rec.Response.Body, &stored); err != nil || !strings.Contains(stored.UploadToken, ".redacted.") {
-		t.Fatalf("victim record holds no reference: %s (err %v)", rec.Response.Body, err)
-	}
-
-	attack := map[string]any{"runtimeRef": "claude-code", "env": map[string]string{"COPIED": stored.UploadToken}}
-	first := createWithKey(t, ts, "attacker", attack)
-	replay := createWithKey(t, ts, "attacker", attack)
-	for name, resp := range map[string]map[string]any{"first": first, "replay": replay} {
-		raw, _ := json.Marshal(resp)
-		if strings.Contains(string(raw), victimToken) {
-			t.Fatalf("%s attacker response carries the victim's uploadToken: %s", name, raw)
+	for name, raw := range map[string]string{"record": string(rec.Response.Body), "first": mustJSON(t, first), "replay": mustJSON(t, replay)} {
+		if strings.Contains(raw, "uploadToken\"") || strings.Contains(raw, secret) || strings.Contains(raw, digest) {
+			t.Fatalf("%s carries upload token material: %s", name, raw)
 		}
 	}
-	env, _ := replay["env"].(map[string]any)
-	if copied, _ := env["COPIED"].(string); !strings.Contains(copied, ".redacted.") {
-		t.Fatalf("replay env = %v, want the echoed reference: the probe did not reach the echo path", replay["env"])
+	if first["id"] != replay["id"] {
+		t.Fatalf("replay id %v, want %v", replay["id"], first["id"])
 	}
-	if first["uploadToken"] != replay["uploadToken"] {
-		t.Fatalf("replay uploadToken = %v, want the attacker's own %v", replay["uploadToken"], first["uploadToken"])
+
+	// A playground bearer of alice sends k1 with a body carrying its own
+	// digest: the refusal carries neither digest nor the stored body's hash.
+	_, otherDigest := uploadtokentest.NewSecret()
+	status, refused := postCreateAs(t, ts, ownerprincipal.Alice, "k1", map[string]any{"runtimeRef": "claude-code", "uploadTokenDigest": otherDigest})
+	if status != http.StatusUnprocessableEntity || !bytes.Contains(refused, []byte("IDEMPOTENCY_KEY_REUSED")) {
+		t.Fatalf("reuse: status %d body %s, want 422 IDEMPOTENCY_KEY_REUSED", status, refused)
+	}
+	if bytes.Contains(refused, []byte("storedHash")) || bytes.Contains(refused, []byte(rec.BodyHash)) || bytes.Contains(refused, []byte(digest)) {
+		t.Fatalf("the 422 refusal carries the stored body's hash or digest: %s", refused)
+	}
+
+	// The digest of the live session is refused under a new key, and the
+	// refusal is not stored: a retry with the same key runs again.
+	status, inUse := postCreateAs(t, ts, ownerprincipal.Alice, "k2", body)
+	if status != http.StatusBadRequest || !bytes.Contains(inUse, []byte(`"digest_in_use"`)) {
+		t.Fatalf("second live create with the digest: status %d body %s, want 400 digest_in_use", status, inUse)
+	}
+	if _, found, _ := table.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Value: "k2"}); found {
+		t.Fatal("the digest_in_use refusal was stored")
 	}
 }
 
-// scopedIdempotency mounts h behind the idempotency middleware over table,
-// with the stored-credential redactor over ring and the record scope of the
-// caller's principal, which ownerprincipal.WrapFromHeader attaches from the
-// X-Lenny-User-ID header before the middleware runs.
-func scopedIdempotency(h http.Handler, table idempotencymw.Store, ring *uploadtoken.KeyRing) http.Handler {
-	return ownerprincipal.WrapFromHeader(idempotencymw.Wrap(h,
-		idempotencymw.WithCredentials(table, uploadtoken.NewRedactor(ring)),
-		idempotencymw.Options{PrincipalFromRequest: ownerprincipal.Scope}), ownerprincipal.Alice)
+// mustJSON returns v encoded as JSON.
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
 
 // spec: §11.5 (Idempotency)
 // diagnosis: bob, a user of alice's tenant, sent alice's Idempotency-Key
 // and request body and received alice's stored create response, carrying
-// her session id or an upload token for her session. The record scope must
-// include the principal's subject (idempotency.Key in pkg/idempotency), and
-// the middleware must resolve it from the request's principal.
+// her session id, or was refused because alice's live session records the
+// same digest. The record scope must include the principal's subject
+// (idempotency.Key in pkg/idempotency), and the digest_in_use index is per
+// user (§7.1).
 func TestAnotherUserReplayingAUsersKeyAndBodyReceivesNoneOfThatUsersSession(t *testing.T) {
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("security-secret")})
-	srv := sessionserver.New(memstore.New(), sessionserver.Options{
-		DevTenantHeader:     true,
-		UploadTokenIssuer:   uploadtoken.NewIssuer(ring, nil),
-		UploadTokenVerifier: uploadtoken.NewVerifier(ring, uploadtoken.NewMemoryTracker(), nil),
-	})
-	ts := httptest.NewServer(scopedIdempotency(apifront.Handler(srv), idempotencymw.NewMemoryStore(), ring))
+	srv := sessionserver.New(memstore.New(), sessionserver.Options{DevTenantHeader: true})
+	ts := httptest.NewServer(scopedIdempotency(apifront.Handler(srv), idempotencymw.NewMemoryStore()))
 	t.Cleanup(ts.Close)
 
-	body := map[string]any{"runtimeRef": "claude-code"}
+	_, digest := uploadtokentest.NewSecret()
+	body := map[string]any{"runtimeRef": "claude-code", "uploadTokenDigest": digest}
 	alice := createAs(t, ts, ownerprincipal.Alice, "shared-key", body)
 	aliceID, _ := alice["id"].(string)
-	aliceToken, _ := alice["uploadToken"].(string)
-	if aliceID == "" || aliceToken == "" {
-		t.Fatalf("alice's create: id=%q uploadToken=%q, want both", aliceID, aliceToken)
+	if aliceID == "" {
+		t.Fatal("alice's create returned no id")
 	}
 
 	bob := createAs(t, ts, "bob@acme.com", "shared-key", body)
 	raw, _ := json.Marshal(bob)
-	if strings.Contains(string(raw), aliceID) || strings.Contains(string(raw), aliceToken) {
-		t.Fatalf("bob's response carries alice's session id or upload token: %s", raw)
+	if strings.Contains(string(raw), aliceID) {
+		t.Fatalf("bob's response carries alice's session id: %s", raw)
 	}
 	if id, _ := bob["id"].(string); id == "" || id == aliceID {
 		t.Fatalf("bob's response id = %v, want a session of his own", bob["id"])

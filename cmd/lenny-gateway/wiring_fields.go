@@ -528,9 +528,11 @@ type gatewayWiringFields struct {
 	storeRouter          storerouter.StoreRouter
 	toolApprovalWaits    *toolapproval.Registry
 	treeBudgetReserver   delegation.TreeBudgetReserver
-	uploadIssuer         *uploadtoken.Issuer
-	uploadVerifier       *uploadtoken.Verifier
 	users                userstore.Store
+	// uploadTokenTTL is the §7.1 upload token lifetime,
+	// maxCreatedStateTimeoutSeconds, which the edge lenny/create_session
+	// tool keeps the token it generated for.
+	uploadTokenTTL time.Duration
 	// erasureJobs is the §12.8 erasure job store buildPersistenceStores
 	// builds for the posture: the Postgres store over the primary pool, or
 	// erasurejob.Memory writing the flag through the branch's user store.

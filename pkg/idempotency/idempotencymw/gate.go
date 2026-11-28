@@ -4,6 +4,8 @@ package idempotencymw
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"sync/atomic"
 )
 
@@ -11,6 +13,11 @@ import (
 // reason the middleware records when a handler marked its response as not
 // to be stored because a forward to the coordinating replica was refused.
 const SkipReasonForwardRefused = "forward_refused"
+
+// SkipReasonDigestInUse is the lenny_idempotency_cache_skipped_total reason
+// the middleware records when it leaves a 400 VALIDATION_ERROR refusal whose
+// details.reason is digest_in_use unstored (§7.1, §11.5).
+const SkipReasonDigestInUse = "digest_in_use"
 
 // SkipReasonCredential is the lenny_idempotency_cache_skipped_total reason
 // the middleware records when a handler marked its response as not to be
@@ -74,4 +81,28 @@ func credentialNotStored(ctx context.Context) bool {
 func NotStored(ctx context.Context) bool {
 	g, ok := ctx.Value(gateCtxKey{}).(*gate)
 	return ok && g.refused.Load()
+}
+
+// digestInUseRefusal reports whether a captured response is the §7.1
+// refusal of an upload token digest that another live session of the
+// caller records: 400 VALIDATION_ERROR with details.reason digest_in_use.
+//
+// spec: §11.5 (Idempotency) Mechanism; §7.1 (uploadToken format and
+// security properties) Digest in use
+func digestInUseRefusal(status int, body []byte) bool {
+	if status != http.StatusBadRequest {
+		return false
+	}
+	var env struct {
+		Error struct {
+			Code    string `json:"code"`
+			Details struct {
+				Reason string `json:"reason"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		return false
+	}
+	return env.Error.Code == "VALIDATION_ERROR" && env.Error.Details.Reason == "digest_in_use"
 }

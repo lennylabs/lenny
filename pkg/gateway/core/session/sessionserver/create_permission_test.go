@@ -28,7 +28,7 @@ type createEntryPoint struct {
 // each calling with the echo runtime in tenant acme.
 var createEntryPoints = []createEntryPoint{
 	{"CreateSessionService", "/v1/sessions", func(s *sessionserver.Server, ctx context.Context) (sessionserver.CreateSessionResponse, *sessionserver.ServiceError) {
-		return s.CreateSessionService(ctx, "acme", sessionserver.CreateSessionRequest{RuntimeRef: "echo"})
+		return s.CreateSessionService(ctx, "acme", withDigest(sessionserver.CreateSessionRequest{RuntimeRef: "echo"}))
 	}},
 	{"CreateAndStartService", "/v1/sessions/start", func(s *sessionserver.Server, ctx context.Context) (sessionserver.CreateSessionResponse, *sessionserver.ServiceError) {
 		return s.CreateAndStartService(ctx, "acme", sessionserver.CreateSessionRequest{RuntimeRef: "echo"})

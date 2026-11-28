@@ -20,6 +20,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -83,6 +84,10 @@ type helper struct {
 	gatewayURL string
 	tenantID   string
 	client     *lenny.Client
+	// seed is the upload token seed the helper keeps for its lifetime, as
+	// a client that retries a keyed create persists one (§7.1), so a
+	// create retried under the same idempotency key sends the same digest.
+	seed []byte
 }
 
 // connect builds the SDK client against the configured gateway URL.
@@ -154,22 +159,34 @@ func (h *helper) opInit(args map[string]any) response {
 	return response{OK: true, Result: map[string]any{"gateway_url": h.gatewayURL}}
 }
 
+// uploadSeed returns the helper's upload token seed, drawing it on first
+// use.
+func (h *helper) uploadSeed() []byte {
+	if h.seed == nil {
+		h.seed = make([]byte, lenny.MinUploadSecretSeedBytes)
+		_, _ = rand.Read(h.seed)
+	}
+	return h.seed
+}
+
 // opCreateSession executes the create_session op. It honors an
-// optional idempotency_key arg.
+// optional idempotency_key arg. The SDK generates the session's §7.1
+// upload token and sends its digest; the result reports the token as
+// upload_token, which the finalize op takes back.
 func (h *helper) opCreateSession(ctx context.Context, args map[string]any) response {
 	req := lenny.CreateSessionRequest{
 		RuntimeRef: stringArg(args, "runtime"),
 	}
 	var opts []lenny.RequestOption
 	if key := stringArg(args, "idempotency_key"); key != "" {
-		opts = append(opts, lenny.WithIdempotencyKey(key))
+		opts = append(opts, lenny.WithIdempotencyKey(key), lenny.WithUploadSecretSeed(h.uploadSeed()))
 	}
 	res, err := h.client.CreateSession(ctx, req, opts...)
 	if err != nil {
 		return errResponse(err)
 	}
 	return response{OK: true, Result: sessionResult(res.Session, map[string]any{
-		"upload_token": res.UploadToken,
+		"upload_token": res.UploadSecret,
 	})}
 }
 
@@ -224,8 +241,8 @@ func (h *helper) opTransition(ctx context.Context, args map[string]any, fn trans
 	return response{OK: true, Result: sessionResult(*s, nil)}
 }
 
-// opFinalize executes the finalize op, sending the §7.1 uploadToken the
-// create_session op returned (§7.4 Upload authorization).
+// opFinalize executes the finalize op, sending the §7.1 upload token the
+// create_session op generated (§7.4 Upload authorization).
 func (h *helper) opFinalize(ctx context.Context, args map[string]any) response {
 	s, err := h.client.Finalize(ctx, stringArg(args, "id"), stringArg(args, "upload_token"))
 	if err != nil {

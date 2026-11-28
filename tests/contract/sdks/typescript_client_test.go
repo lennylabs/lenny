@@ -50,6 +50,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/streamproxy"
 	"github.com/lennylabs/lenny/pkg/gateway/streamproxy/sessionevents"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/contract/sdks/harness"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
@@ -225,7 +226,8 @@ func TestTypeScriptClientWireFormat(t *testing.T) {
 		{"terminate", "completed"},
 	} {
 		// spec: §7.4 (Upload authorization) — finalize carries the
-		// uploadToken the create op returned; the other ops ignore it.
+		// upload token the SDK generated at create, which the create op
+		// returns as upload_token; the other ops ignore it.
 		resp := send(t, h, harness.Command{Op: step.op, Args: map[string]any{"id": id, "upload_token": uploadToken}})
 		if !resp.OK {
 			t.Fatalf("%s failed: %v", step.op, resp.Error)
@@ -464,7 +466,8 @@ func runSDKMCPProbe(t *testing.T, name string, cmd []string) {
 // consumes that session's event stream.
 func createSessionForStreaming(t *testing.T, gatewayURL, tenant string) string {
 	t.Helper()
-	body := `{"runtimeRef":"claude-code"}`
+	_, digest := uploadtokentest.NewSecret()
+	body := `{"runtimeRef":"claude-code","uploadTokenDigest":"` + digest + `"}`
 	req, err := http.NewRequest(http.MethodPost, gatewayURL+"/v1/sessions", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("build create-session request: %v", err)
