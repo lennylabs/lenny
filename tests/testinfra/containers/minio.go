@@ -141,11 +141,7 @@ func StartMinIO(t testing.TB, opts MinIOOptions) *MinIO {
 	if err != nil {
 		t.Fatalf("StartMinIO: %v", err)
 	}
-	t.Cleanup(func() {
-		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer stopCancel()
-		_ = container.Terminate(stopCtx)
-	})
+	t.Cleanup(func() { _ = terminateContainer(container) })
 
 	ctx, cancel := context.WithTimeout(context.Background(), opts.StartupTimeout)
 	defer cancel()
@@ -184,9 +180,7 @@ func StartMinIO(t testing.TB, opts MinIOOptions) *MinIO {
 // by StartMinIO tolerates a double Terminate.
 func (m *MinIO) Stop(t testing.TB) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := m.container.Terminate(ctx); err != nil {
+	if err := terminateContainer(m.container); err != nil {
 		t.Fatalf("MinIO.Stop: terminate: %v", err)
 	}
 }

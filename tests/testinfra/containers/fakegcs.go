@@ -82,11 +82,7 @@ func StartFakeGCS(t testing.TB, opts FakeGCSOptions) *FakeGCS {
 	if err != nil {
 		t.Fatalf("StartFakeGCS: %v", err)
 	}
-	t.Cleanup(func() {
-		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer stopCancel()
-		_ = container.Terminate(stopCtx)
-	})
+	t.Cleanup(func() { _ = terminateContainer(container) })
 
 	ctx, cancel := context.WithTimeout(context.Background(), opts.StartupTimeout)
 	defer cancel()
