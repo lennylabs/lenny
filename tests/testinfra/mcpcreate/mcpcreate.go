@@ -38,9 +38,14 @@ func (c StartingCreator) CreateSession(ctx context.Context, tenantID string, bod
 	if err := json.Unmarshal(body, &req); err != nil {
 		return seam.CreatedSession{}, &seam.Refusal{Code: "VALIDATION_ERROR", Message: "invalid arguments: " + err.Error()}
 	}
+	// spec: §7.1 (uploadToken format and security properties) — the
+	// create_session tool sends the digest of the upload token it generated;
+	// a create-and-start session has no upload phase and refuses the field,
+	// so the adapter drops it.
+	req.UploadTokenDigest = ""
 	resp, svcErr := c.Srv.CreateAndStartService(ctx, tenantID, req)
 	if svcErr != nil {
 		return seam.CreatedSession{}, &seam.Refusal{Code: svcErr.Code, Message: svcErr.Message, Details: svcErr.Details}
 	}
-	return seam.CreatedSession{ID: resp.ID, State: state.State(resp.State), UploadToken: resp.UploadToken}, nil
+	return seam.CreatedSession{ID: resp.ID, State: state.State(resp.State)}, nil
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/streamproxy"
 	"github.com/lennylabs/lenny/pkg/gateway/uploadhandler"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 	"github.com/lennylabs/lenny/tests/testinfra/streamwire"
@@ -47,7 +48,7 @@ func newTestServer(t *testing.T) *httptest.Server {
 	uploadwire.Attach(t, srv, uploadhandler.Options{})
 	streamwire.Attach(t, srv, streamproxy.Options{})
 	toolwire.Attach(t, srv, platformtools.Options{Store: store})
-	ts := httptest.NewServer(ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice))
+	ts := httptest.NewServer(ownerprincipal.Wrap(uploadtokentest.Wrap(apifront.Handler(srv)), ownerprincipal.Alice))
 	t.Cleanup(ts.Close)
 	return ts
 }
@@ -259,19 +260,24 @@ func TestInterruptRejectsFromCreated(t *testing.T) {
 	assertInvalidStateTransition(t, body, "created", []string{"running"})
 }
 
-// spec: 15.1 (finalize requires state=created)
-// diagnosis: Finalize from ready returned non-409. The transition
+// spec: 15.1 (finalize requires state=created), 7.1 (Normal Flow, uploadToken format and security properties)
+// diagnosis: A second finalize of a ready session returned other than 410
 //
-//	table accepted a forbidden transition.
+//	UPLOAD_TOKEN_CONSUMED. The first finalize consumed the session's upload
+//	token, and the verifier, which runs before the precondition check,
+//	refuses a consumed token; a 200 means the finalize transition ran
+//	again.
 func TestFinalizeRejectsFromReady(t *testing.T) {
 	ts := newTestServer(t)
 	id := createSession(t, ts)
 	transition(t, ts, id, "finalize") // → ready
 	resp, body := transition(t, ts, id, "finalize")
-	if resp.StatusCode != http.StatusConflict {
-		t.Errorf("finalize-from-ready: want 409, got %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusGone {
+		t.Errorf("finalize-from-ready: want 410, got %d", resp.StatusCode)
 	}
-	assertInvalidStateTransition(t, body, "ready", []string{"created"})
+	if errObj, _ := body["error"].(map[string]any); errObj["code"] != "UPLOAD_TOKEN_CONSUMED" {
+		t.Errorf("finalize-from-ready: error %v, want UPLOAD_TOKEN_CONSUMED", body["error"])
+	}
 }
 
 // spec: 15.1 (resume admits awaiting_client_action and suspended), 7.3

@@ -24,7 +24,7 @@
 //     `401 UPLOAD_TOKEN_EXPIRED`).
 //   - Session scope — the embedded `session_id` must equal the
 //     session being uploaded to; mismatches return ErrSessionMismatch
-//     (`403 UPLOAD_TOKEN_MISMATCH`).
+//     (the gateway maps it to no response).
 //   - Single-use invalidation — the production gateway records the
 //     invalidation on the session row and checks it in the session
 //     core, so every replica sees it. A Verifier built with a
@@ -102,7 +102,8 @@ var (
 	// ErrExpired corresponds to `401 UPLOAD_TOKEN_EXPIRED`.
 	ErrExpired = errors.New("uploadtoken: token expired")
 
-	// ErrSessionMismatch corresponds to `403 UPLOAD_TOKEN_MISMATCH`.
+	// ErrSessionMismatch reports an HMAC token whose embedded session id
+	// differs from the target. No gateway path maps it to a response.
 	ErrSessionMismatch = errors.New("uploadtoken: session-id mismatch")
 
 	// ErrConsumed corresponds to `410 UPLOAD_TOKEN_CONSUMED`.

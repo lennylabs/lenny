@@ -12,45 +12,25 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/lennylabs/lenny/pkg/api/v1/session"
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
-	"github.com/lennylabs/lenny/pkg/kms"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/signingkeys"
 	"github.com/lennylabs/lenny/pkg/uploadtoken"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 )
 
 // uploadReplica builds one gateway replica's session surface over the
-// shared session store and signing-key store, with its own ring, issuer,
-// and verifier, as a gateway process builds them.
-func uploadReplica(t *testing.T, sessions sessionstore.Store, keys signingkeys.Store, master []byte) (http.Handler, *uploadtoken.Issuer) {
+// shared session store, as a gateway process builds it. The replicas share
+// no signing key: each verifies the client's upload token against the row.
+func uploadReplica(t *testing.T, sessions sessionstore.Store) http.Handler {
 	t.Helper()
-	provider, err := kms.NewLocal(master)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sealer, err := signingkeys.NewEnvelopeSealer(provider, signingkeys.AliasUploadTokenSigning)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ring, err := signingkeys.Open(context.Background(),
-		signingkeys.UploadTokenPolicy(uploadtoken.DefaultRotationInterval, uploadtoken.DefaultOverlapWindow, uploadtoken.DefaultTTL),
-		keys, sealer, signingkeys.Options{StaleAfter: uploadtoken.DefaultOverlapWindow})
-	if err != nil {
-		t.Fatal(err)
-	}
-	shared := uploadtoken.NewSharedKeys(ring)
-	issuer := uploadtoken.NewIssuer(shared, nil)
-	srv := sessionserver.New(sessions, sessionserver.Options{
-		DevTenantHeader:     true,
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: uploadtoken.NewVerifier(shared, nil, nil),
-	})
-	return ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice), issuer
+	srv := sessionserver.New(sessions, sessionserver.Options{DevTenantHeader: true})
+	return ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice)
 }
 
 // finalizeOutcome posts a finalize with tok to h and returns the status and
@@ -71,28 +51,23 @@ func finalizeOutcome(h http.Handler, id, tok string) (int, string) {
 }
 
 // spec: §7.1 (Normal Flow), §15.1 (REST API)
-// diagnosis: Concurrent finalize calls on two gateway replicas, each
-// holding its own ring over one shared signing-key store and one session
-// store, consumed the upload token more than once: more than one call
+// diagnosis: Concurrent finalize calls on two gateway replicas over one
+// session store consumed the client's upload token more than once: more than one call
 // answered 200, the row moved to `ready` more than once, a loser answered
 // something other than 409 or 410, or the ready write did not record the
 // consumed mark that refuses the token on both replicas afterwards. Run
 // under -race; a data race fails the run.
 func TestConcurrentFinalizeOnTwoReplicasConsumesTheTokenOnce(t *testing.T) {
 	sessions := &transitionStore{Store: memstore.New()}
-	keys := signingkeys.NewMemoryStore()
-	master := bytes.Repeat([]byte{0x31}, 32)
-	a, issuer := uploadReplica(t, sessions, keys, master)
-	b, _ := uploadReplica(t, sessions, keys, master)
+	a := uploadReplica(t, sessions)
+	b := uploadReplica(t, sessions)
 
 	const id = "sess-upload-replicas"
-	tok, parsed, err := issuer.IssueDetailed(id, uploadtoken.DefaultTTL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tok, digest := uploadtokentest.NewSecret()
 	if err := sessions.Create(context.Background(), sessionstore.Session{
 		ID: id, TenantID: finalizeRaceTenant, UserID: ownerprincipal.Alice, RuntimeRef: "claude-code",
-		State: session.StateCreated, UploadTokenDigest: parsed.Digest, UploadTokenExpiry: parsed.Expiry,
+		State: session.StateCreated, UploadPhase: sessionstore.UploadPhaseSecret,
+		UploadTokenDigest: digest, UploadTokenExpiry: time.Now().Add(uploadtoken.DefaultTTL),
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -14,20 +14,17 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 )
 
 // Helper: build a server with retry caps and a seeded session row.
 func failureTestServer(t *testing.T, caps session.RetryPolicyCaps) (*sessionserver.Server, sessionstore.Store) {
 	t.Helper()
 	clock := func() time.Time { return time.Date(2026, 5, 26, 10, 0, 0, 0, time.UTC) }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("test-secret")})
 	store := memstore.New()
 	srv := sessionserver.New(store, sessionserver.Options{
-		DevTenantHeader:   true,
-		Clock:             clock,
-		UploadTokenIssuer: uploadtoken.NewIssuer(ring, clock),
-		RetryPolicyCaps:   caps,
+		DevTenantHeader: true,
+		Clock:           clock,
+		RetryPolicyCaps: caps,
 	})
 	return srv, store
 }

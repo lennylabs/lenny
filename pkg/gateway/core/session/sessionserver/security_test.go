@@ -20,7 +20,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/uploadhandler"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/uploadwire"
 )
 
@@ -86,34 +86,25 @@ func TestFinalizeConsumesUploadToken(t *testing.T) {
 	// upload with the same token → ErrConsumed.
 	store := memstore.New()
 	blobs := blobstore.NewMemoryStore(nil)
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("test")})
-	tracker := uploadtoken.NewMemoryTracker()
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
 
 	srv := sessionserver.New(store, sessionserver.Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		IDFunc:              func() string { return "sess_X" },
-		UploadTokenIssuer:   uploadtoken.NewIssuer(ring, clock),
-		UploadTokenVerifier: uploadtoken.NewVerifier(ring, tracker, clock),
-		Blobs:               blobs,
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          func() string { return "sess_X" },
+		Blobs:           blobs,
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobs})
 
-	// 1. Create session — captures the upload token from the response.
-	createBody, _ := json.Marshal(sessionserver.CreateSessionRequest{RuntimeRef: "echo"})
+	// 1. Create session with the digest of a token the client generated.
+	tok, digest := uploadtokentest.NewSecret()
+	createBody, _ := json.Marshal(sessionserver.CreateSessionRequest{RuntimeRef: "echo", UploadTokenDigest: digest})
 	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewReader(createBody))
 	req.Header.Set("X-Lenny-Tenant-ID", "acme")
 	rr := httptest.NewRecorder()
 	asOwner(srv.Handler()).ServeHTTP(rr, req)
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("create: %d, body=%s", rr.Code, rr.Body.String())
-	}
-	var createResp sessionserver.CreateSessionResponse
-	_ = json.Unmarshal(rr.Body.Bytes(), &createResp)
-	tok := createResp.UploadToken
-	if tok == "" {
-		t.Fatal("create response missing uploadToken")
 	}
 
 	// 2. Upload using the token — should succeed.

@@ -53,7 +53,7 @@ func (f *fakeSessionCreator) CreateSession(_ context.Context, tenantID string, b
 	if f.err != nil {
 		return seam.CreatedSession{}, &seam.Refusal{Code: f.err.Code, Message: f.err.Message, Details: f.err.Details}
 	}
-	return seam.CreatedSession{ID: f.resp.ID, State: state.State(f.resp.State), UploadToken: f.resp.UploadToken}, nil
+	return seam.CreatedSession{ID: f.resp.ID, State: state.State(f.resp.State)}, nil
 }
 
 func newMCPWithCreator(t *testing.T, creator seam.ChildSessions) *mcp.Server {
@@ -78,14 +78,12 @@ func newMCPWithCreator(t *testing.T, creator seam.ChildSessions) *mcp.Server {
 // lenny/create_session tool forwards the request (runtimeRef and
 // environment) under the caller-resolved tenant to the shared §15.1
 // service rather than writing the session row directly, and projects the
-// service response onto the {sessionId, state, uploadToken} envelope —
-// returning the same `created` state and §7.1 uploadToken the REST surface
-// returns. F-15.2.4.
+// service response onto the {sessionId, state} envelope, returning the same
+// `created` state the REST surface returns and no upload token. F-15.2.4.
 func TestCreateSessionRoutesThroughSharedService_spec_15_2_1_1380(t *testing.T) {
 	creator := &fakeSessionCreator{}
 	creator.resp.ID = "sess_created"
 	creator.resp.State = "created"
-	creator.resp.UploadToken = "tok_abc123"
 
 	srv := newMCPWithCreator(t, creator)
 	resp := call(t, srv.Handler(), "lenny/create_session",
@@ -110,8 +108,8 @@ func TestCreateSessionRoutesThroughSharedService_spec_15_2_1_1380(t *testing.T) 
 	if payload["state"] != "created" {
 		t.Errorf("state: got %v, want created (REST/MCP parity)", payload["state"])
 	}
-	if payload["uploadToken"] != "tok_abc123" {
-		t.Errorf("uploadToken: got %v (must carry the §7.1 token)", payload["uploadToken"])
+	if _, ok := payload["uploadToken"]; ok {
+		t.Errorf("the result carries uploadToken: %v", payload)
 	}
 }
 

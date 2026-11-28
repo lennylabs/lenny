@@ -128,7 +128,7 @@ func TestCreateServicesRequirePrincipalSubject_spec_10_2(t *testing.T) {
 	type createFn func(*sessionserver.Server, context.Context, sessionserver.CreateSessionRequest) (sessionserver.CreateSessionResponse, *sessionserver.ServiceError)
 	services := map[string]createFn{
 		"CreateSessionService": func(s *sessionserver.Server, ctx context.Context, req sessionserver.CreateSessionRequest) (sessionserver.CreateSessionResponse, *sessionserver.ServiceError) {
-			return s.CreateSessionService(ctx, "acme", req)
+			return s.CreateSessionService(ctx, "acme", withDigest(req))
 		},
 		"CreateAndStartService": func(s *sessionserver.Server, ctx context.Context, req sessionserver.CreateSessionRequest) (sessionserver.CreateSessionResponse, *sessionserver.ServiceError) {
 			return s.CreateAndStartService(ctx, "acme", req)

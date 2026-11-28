@@ -31,6 +31,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/session/memorystore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 	"github.com/lennylabs/lenny/tests/testinfra/toolseam"
@@ -49,7 +50,10 @@ func newConsistencyServers(t *testing.T, tenant string) (*httptest.Server, *http
 
 	rest := sessionserver.New(store, sessionserver.Options{DevTenantHeader: true})
 	toolwire.Attach(t, rest, platformtools.Options{Store: store, Memory: mem})
-	tsREST := httptest.NewServer(ownerprincipal.Wrap(apifront.Handler(rest), ownerprincipal.Alice))
+	// spec: §7.1 — the REST client of these parity tests generates an
+	// upload token for each session it creates and presents it on finalize,
+	// as an SDK does.
+	tsREST := httptest.NewServer(ownerprincipal.Wrap(uploadtokentest.Wrap(apifront.Handler(rest)), ownerprincipal.Alice))
 	t.Cleanup(tsREST.Close)
 
 	mcpSrv := mcp.NewServer()
@@ -238,15 +242,15 @@ func TestRESTMCPSessionLifecycle(t *testing.T) {
 	if mcpID == "" {
 		t.Fatalf("MCP create returned no sessionId: %v", mcpPayload)
 	}
-	// spec: §15.2.1 rule 1 — the MCP tool now routes through the
-	// shared §15.1 service, so it returns the same initial `created` state
-	// the REST surface returns and mints the §7.1 uploadToken (previously
-	// the MCP path jumped straight to `running` with no token). F-15.2.4.
+	// spec: §15.2.1 rule 1 — the MCP tool routes through the shared §15.1
+	// service, so it returns the same initial `created` state the REST
+	// surface returns. F-15.2.4. spec: §7.1 — no result carries the upload
+	// token, which the tool generated and keeps.
 	if got, _ := mcpPayload["state"].(string); got != string(session.StateCreated) {
 		t.Errorf("MCP create state: got %q, want %q (REST/MCP parity)", got, session.StateCreated)
 	}
-	if tok, _ := mcpPayload["uploadToken"].(string); tok == "" {
-		t.Errorf("MCP create did not mint a §7.1 uploadToken: %v", mcpPayload)
+	if _, ok := mcpPayload["uploadToken"]; ok {
+		t.Errorf("MCP create result carries an uploadToken: %v", mcpPayload)
 	}
 
 	// Both sessions land in the shared store.

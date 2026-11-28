@@ -39,6 +39,7 @@ func seedCreated(t *testing.T, store sessionstore.Store, id string, plan string)
 		CreatedAt: time.Date(2026, 6, 8, 9, 0, 0, 0, time.UTC),
 	}
 	row.UpdatedAt = row.CreatedAt
+	SeedUploadPhase(&row)
 	if plan != "" {
 		row.WorkspacePlan = []byte(plan)
 	}

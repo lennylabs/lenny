@@ -32,6 +32,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/sandbox/isolation"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/pkg/workspaceplan"
 )
 
@@ -189,10 +190,12 @@ func (f *wdFixture) post(t *testing.T, path, id, runtime, plan string) *httptest
 func (f *wdFixture) seed(t *testing.T, id, runtime string) {
 	t.Helper()
 	at := time.Date(2026, 6, 8, 9, 0, 0, 0, time.UTC)
-	if err := f.store.Create(context.Background(), sessionstore.Session{
+	row := sessionstore.Session{
 		ID: id, TenantID: wdTenant, UserID: testOwner, RuntimeRef: runtime,
 		State: session.StateCreated, CreatedAt: at, UpdatedAt: at,
-	}); err != nil {
+	}
+	SeedUploadPhase(&row)
+	if err := f.store.Create(context.Background(), row); err != nil {
 		t.Fatalf("seed %s: %v", id, err)
 	}
 }
@@ -369,6 +372,7 @@ func TestCreateAndStartComposesDefaults_spec_14_1(t *testing.T) {
 	f.nextID = "sess_direct_create"
 	row, cbuild, ok := f.srv.validateAndBuildCreateRow(rec, req, CreateSessionRequest{
 		RuntimeRef: wdRuntime, WorkspacePlan: json.RawMessage(wdClientPlan),
+		UploadTokenDigest: uploadtokentest.Digest(SeededUploadSecret("sess_direct_create")),
 	}, wdTenant, "alice", trace.SpanFromContext(req.Context()))
 	if !ok {
 		t.Fatalf("validateAndBuildCreateRow rejected: %s", rec.Body.String())

@@ -14,7 +14,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/seam/subsystem"
 	"github.com/lennylabs/lenny/pkg/gateway/uploadhandler"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/uploadwire"
 )
@@ -68,17 +67,12 @@ func newOutageReplica(t *testing.T, blobs blobstore.Store, threshold int) replic
 	store := memstore.New()
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return t0 }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("upload-secret")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	tracker := uploadtoken.NewMemoryTracker()
-	verifier := uploadtoken.NewVerifier(ring, tracker, clock)
+	issuer := newSecretIssuer()
 	srv := sessionserver.New(store, sessionserver.Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		IDFunc:              func() string { return "sess_convergence" },
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: verifier,
-		Blobs:               blobs,
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          func() string { return "sess_convergence" },
+		Blobs:           blobs,
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobs, Subsystem: sub})
 

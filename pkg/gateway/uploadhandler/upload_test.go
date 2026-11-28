@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -37,27 +38,37 @@ func blobURL(ref string) string {
 
 // spec: §7.1 uploadToken, §4.5 blob URI, §15.1 upload + blobs.
 
-func newUploadServer(t *testing.T) (*sessionserver.Server, *uploadtoken.Issuer, *uploadtoken.Verifier, blobstore.Store, sessionstore.Store, time.Time) {
+func newUploadServer(t *testing.T) (*sessionserver.Server, *secretIssuer, *uploadtoken.Verifier, blobstore.Store, sessionstore.Store, time.Time) {
 	t.Helper()
 	store := memstore.New()
 	blobs := blobstore.NewMemoryStore(nil)
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return t0 }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("upload-secret")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	tracker := uploadtoken.NewMemoryTracker()
-	verifier := uploadtoken.NewVerifier(ring, tracker, clock)
+	issuer := newSecretIssuer()
 
 	srv := sessionserver.New(store, sessionserver.Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		IDFunc:              func() string { return "sess_upload" },
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: verifier,
-		Blobs:               blobs,
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          func() string { return "sess_upload" },
+		Blobs:           blobs,
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobs})
-	return srv, issuer, verifier, blobs, store, t0
+	return srv, issuer, nil, blobs, store, t0
+}
+
+// secretIssuer stands in for a client that generates upload tokens: Issue
+// returns a token in the §7.1 format determined by the session id, so a test
+// that issues twice for one session presents the token whose digest
+// recordIssuedToken recorded.
+type secretIssuer struct{}
+
+func newSecretIssuer() *secretIssuer { return &secretIssuer{} }
+
+// Issue returns the session's upload token. The lifetime is ignored: the
+// row records the token's expiry.
+func (*secretIssuer) Issue(sessionID string, _ time.Duration) (string, error) {
+	sum := sha256.Sum256([]byte("uploadhandler-test/" + sessionID))
+	return base64.RawURLEncoding.EncodeToString(sum[:]), nil
 }
 
 func seedCreatedSession(t *testing.T, store sessionstore.Store, id, tenant string) {
@@ -76,14 +87,17 @@ func seedCreatedSession(t *testing.T, store sessionstore.Store, id, tenant strin
 	}
 }
 
-// recordIssuedToken records tok's digest on the session row, as session
-// creation does for the token it issues, so the gateway accepts tok as the
-// session's issued token. A session the store does not hold is left alone.
+// recordIssuedToken records tok's digest, the upload phase marker, and an
+// expiry far ahead on the session row, as session creation does for the
+// digest a client sends, so the gateway accepts tok as the session's upload
+// token. A session the store does not hold is left alone.
 func recordIssuedToken(t *testing.T, store sessionstore.Store, tenant, id, tok string) {
 	t.Helper()
 	sum := sha256.Sum256([]byte(tok))
 	_, err := store.Update(context.Background(), tenant, id, func(row *sessionstore.Session) error {
+		row.UploadPhase = sessionstore.UploadPhaseSecret
 		row.UploadTokenDigest = hex.EncodeToString(sum[:])
+		row.UploadTokenExpiry = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
 		return nil
 	})
 	if err != nil && !errors.Is(err, sessionstore.ErrNotFound) {
@@ -197,14 +211,20 @@ func TestUploadResponseNeverEchoesToken_spec_7_1_15(t *testing.T) {
 	}
 }
 
+// TestUploadRejectsSessionMismatch pins that a token whose digest the
+// session's row does not record, such as another session's token, is
+// refused with 401 UPLOAD_TOKEN_INVALID.
+//
+// spec: §7.1 (Normal Flow)
 func TestUploadRejectsSessionMismatch(t *testing.T) {
 	srv, issuer, _, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
-	// Token issued for a different session id.
-	tok, _ := issuer.Issue("sess_other", 0)
-	rr := uploadRequest(t, asOwner(apifront.Handler(srv)), "sess_upload", "acme", tok, []byte("data"), "text/plain")
-	if rr.Code != http.StatusForbidden {
-		t.Errorf("status: got %d, want 403", rr.Code)
+	own, _ := issuer.Issue("sess_upload", 0)
+	recordIssuedToken(t, store, "acme", "sess_upload", own)
+	other, _ := issuer.Issue("sess_other", 0)
+	rr := uploadRequest(t, asOwner(apifront.Handler(srv)), "sess_upload", "acme", other, []byte("data"), "text/plain")
+	if rr.Code != http.StatusUnauthorized || !strings.Contains(rr.Body.String(), "UPLOAD_TOKEN_INVALID") {
+		t.Errorf("status: got %d %s, want 401 UPLOAD_TOKEN_INVALID", rr.Code, rr.Body.String())
 	}
 }
 

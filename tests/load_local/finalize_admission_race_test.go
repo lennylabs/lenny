@@ -10,8 +10,8 @@
 // precondition is authoritative only when the handler re-checks it inside the
 // store Update that commits `finalizing`, and the closing `ready` write admits
 // only a row that is still `finalizing`. These cases race real HTTP calls
-// through the sessionserver handler on a memstore, with no pod binder and no
-// upload-token verifier, and read every committed State change from a store
+// through the sessionserver handler on a memstore, with no pod binder, each
+// carrying the session's upload token, and read every committed State change from a store
 // wrapper, so a second admission or a write over a terminal state shows up as
 // a recorded transition rather than only as a final value.
 //
@@ -37,6 +37,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 )
@@ -162,19 +163,25 @@ func (g *peerGate) wait() {
 type finalizeRaceFixture struct {
 	h     http.Handler
 	store *transitionStore
+	// token is the session's §7.1 upload token, which every call carries.
+	token string
 }
 
-// newFinalizeRaceFixture builds the server with no pod binder and no
-// upload-token verifier, so the prepare phase materializes nothing and the
-// finalize call runs only its state writes. entryPeers, when positive, arms
+// newFinalizeRaceFixture builds the server with no pod binder, so the
+// prepare phase materializes nothing and the finalize call runs only its
+// state writes. The seeded row records the digest of the fixture's upload
+// token, which every call presents. entryPeers, when positive, arms
 // the entry gate for that many finalize calls.
 func newFinalizeRaceFixture(t *testing.T, entryPeers int) *finalizeRaceFixture {
 	t.Helper()
 	inner := memstore.New()
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	token, digest := uploadtokentest.NewSecret()
 	if err := inner.Create(context.Background(), sessionstore.Session{
 		ID: finalizeRaceSession, TenantID: finalizeRaceTenant, State: session.StateCreated,
 		UserID: "alice@acme.com", CreatedAt: now, UpdatedAt: now,
+		UploadPhase: sessionstore.UploadPhaseSecret, UploadTokenDigest: digest,
+		UploadTokenExpiry: time.Now().Add(time.Hour),
 	}); err != nil {
 		t.Fatalf("seed session: %v", err)
 	}
@@ -183,7 +190,7 @@ func newFinalizeRaceFixture(t *testing.T, entryPeers int) *finalizeRaceFixture {
 		store.entryGate = newPeerGate(entryPeers)
 	}
 	srv := sessionserver.New(store, sessionserver.Options{DevTenantHeader: true})
-	return &finalizeRaceFixture{h: ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice), store: store}
+	return &finalizeRaceFixture{h: ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice), store: store, token: token}
 }
 
 // call serves one request against the session and returns its status and
@@ -191,6 +198,7 @@ func newFinalizeRaceFixture(t *testing.T, entryPeers int) *finalizeRaceFixture {
 func (f *finalizeRaceFixture) call(method, suffix string) (int, []byte) {
 	req := httptest.NewRequest(method, "/v1/sessions/"+finalizeRaceSession+suffix, nil)
 	req.Header.Set("X-Lenny-Tenant-ID", finalizeRaceTenant)
+	req.Header.Set("X-Lenny-Upload-Token", f.token)
 	rr := httptest.NewRecorder()
 	f.h.ServeHTTP(rr, req)
 	return rr.Code, rr.Body.Bytes()

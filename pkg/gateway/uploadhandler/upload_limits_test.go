@@ -17,7 +17,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/uploadhandler"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/uploadwire"
 )
@@ -29,19 +28,15 @@ import (
 // newUploadLimitServer builds an upload server for the acme tenant whose
 // §11.1 upload-admission caps are set as supplied (zero leaves a scope
 // unlimited), seeded with a created session sess_upload.
-func newUploadLimitServer(t *testing.T, perSession, global int, maxBytes int64) (*sessionserver.Server, *uploadtoken.Issuer, sessionstore.Store) {
+func newUploadLimitServer(t *testing.T, perSession, global int, maxBytes int64) (*sessionserver.Server, *secretIssuer, sessionstore.Store) {
 	t.Helper()
 	store := memstore.New()
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("upload-secret")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	verifier := uploadtoken.NewVerifier(ring, uploadtoken.NewMemoryTracker(), clock)
+	issuer := newSecretIssuer()
 	srv := sessionserver.New(store, sessionserver.Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		IDFunc:              func() string { return "sess_upload" },
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: verifier,
+		DevTenantHeader: true,
+		Clock:           clock,
+		IDFunc:          func() string { return "sess_upload" },
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{
 		Blobs:                          blobstore.NewMemoryStore(nil),

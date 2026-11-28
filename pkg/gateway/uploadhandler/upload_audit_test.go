@@ -43,7 +43,7 @@ func (m *fakeUploadMetrics) AddExtractionAbort(errorType string) {
 // one session store, with a fixed clock and a token issuer.
 type auditStack struct {
 	store   sessionstore.Store
-	issuer  *uploadtoken.Issuer
+	issuer  *secretIssuer
 	clock   func() time.Time
 	handler http.Handler
 }
@@ -55,12 +55,9 @@ type auditStack struct {
 func newAuditStack(t *testing.T, core sessionserver.Options, up uploadhandler.Options) auditStack {
 	t.Helper()
 	clock := func() time.Time { return time.Date(2026, 5, 26, 9, 0, 0, 0, time.UTC) }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k", Secret: []byte("s")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
+	issuer := newSecretIssuer()
 	core.DevTenantHeader = true
 	core.Clock = clock
-	core.UploadTokenIssuer = issuer
-	core.UploadTokenVerifier = uploadtoken.NewVerifier(ring, uploadtoken.NewMemoryTracker(), clock)
 	if up.Blobs == nil {
 		up.Blobs = blobstore.NewMemoryStore(nil)
 	}

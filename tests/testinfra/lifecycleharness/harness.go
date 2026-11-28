@@ -52,6 +52,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/session/interactionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/envtest"
 	"github.com/lennylabs/lenny/tests/testinfra/gatewaypki"
@@ -246,12 +247,15 @@ type Harness struct {
 	// reclaims (§4.6.1 Orphaned PodClaim detection).
 	RelaxEmptySetClaims bool
 
-	mu          sync.Mutex
-	sessions    map[string]bool
-	rc          *redis.Client
-	events      bool
-	recycling   bool
-	idleSeconds int
+	mu       sync.Mutex
+	sessions map[string]bool
+	// uploadTokens holds the §7.1 upload token the harness generated for
+	// each session CreateSession created.
+	uploadTokens map[string]string
+	rc           *redis.Client
+	events       bool
+	recycling    bool
+	idleSeconds  int
 	// createdSeconds and finalizingSeconds are the watchdog's created- and
 	// finalizing-state bounds.
 	createdSeconds    int
@@ -373,6 +377,7 @@ func New(t testing.TB, opts Options) *Harness {
 		TreeMetrics:       &TreeMetrics{},
 		Claims:            &ClaimLog{},
 		sessions:          map[string]bool{},
+		uploadTokens:      map[string]string{},
 		rc:                rc,
 		events:            opts.Events,
 		recycling:         opts.Recycling,
@@ -879,15 +884,31 @@ func (h *Harness) TryStartSession(r *Replica) (string, int, map[string]any) {
 // concurrent pool the create already reserved the session's slot.
 func (h *Harness) CreateSession(r *Replica) string {
 	h.T.Helper()
+	// spec: §7.1 (uploadToken format and security properties) — the
+	// harness is the client of the upload phase: it generates the upload
+	// token, sends its digest, and keeps the token (UploadToken).
+	secret, digest := uploadtokentest.NewSecret()
 	code, body := h.Do(r, http.MethodPost, "/v1/sessions", sessionserver.CreateSessionRequest{
-		RuntimeRef: RuntimeRef,
+		RuntimeRef:        RuntimeRef,
+		UploadTokenDigest: digest,
 	})
 	id, _ := body["id"].(string)
 	if code != http.StatusCreated || id == "" {
 		h.T.Fatalf("create on %s: status %d body %v", r.ID, code, body)
 	}
 	h.Track(id)
+	h.mu.Lock()
+	h.uploadTokens[id] = secret
+	h.mu.Unlock()
 	return id
+}
+
+// UploadToken returns the §7.1 upload token the harness generated for a
+// session CreateSession created, or "".
+func (h *Harness) UploadToken(id string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.uploadTokens[id]
 }
 
 // registryBindings is the Sweeper's view of one replica's pod registry.

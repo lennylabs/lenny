@@ -84,6 +84,14 @@ func TestFinalizePlanBindRejectionParity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tsREST, tsMCP, store := newConsistencyServers(t, "acme")
 			id := createForFinalizeParity(t, tsREST.URL, []byte(tc.createBody))
+			// spec: §7.1 — lenny/finalize_workspace presents only a token
+			// lenny/create_session kept, so the MCP leg runs on a session the
+			// tool created from the same body.
+			var mcpArgs map[string]any
+			if err := json.Unmarshal([]byte(tc.createBody), &mcpArgs); err != nil {
+				t.Fatalf("decode create body: %v", err)
+			}
+			mcpID := mcpCreateID(t, tsMCP.URL, mcpArgs)
 
 			restBody, err := json.Marshal(map[string]json.RawMessage{"workspacePlan": uploadPlan})
 			if err != nil {
@@ -98,9 +106,7 @@ func TestFinalizePlanBindRejectionParity(t *testing.T) {
 			}
 			rest := decodeRESTError(t, raw)
 			mcpRes := decodeMCPError(t, mcpCall(t, tsMCP.URL+"/mcp", "lenny/finalize_workspace", map[string]any{
-				// The consistency servers wire no upload-token verifier, so
-				// any non-empty token reaches the plan-bind check.
-				"sessionId": id, "uploadToken": "tok-parity", "workspacePlan": uploadPlan,
+				"sessionId": mcpID, "workspacePlan": uploadPlan,
 			}))
 
 			if rest.Code != "VALIDATION_ERROR" {
@@ -116,8 +122,21 @@ func TestFinalizePlanBindRejectionParity(t *testing.T) {
 				t.Errorf("retryable parity: REST=%v MCP=%v", rest.Retryable, mcpRes.Retryable)
 			}
 			assertStillCreated(t, store, id)
+			assertStillCreated(t, store, mcpID)
 		})
 	}
+}
+
+// mcpCreateID creates a session through lenny/create_session with args and
+// returns its id.
+func mcpCreateID(t *testing.T, mcpURL string, args map[string]any) string {
+	t.Helper()
+	res := mcpCall(t, mcpURL+"/mcp", "lenny/create_session", args)
+	id, _ := mcpToolPayload(t, res)["sessionId"].(string)
+	if id == "" {
+		t.Fatalf("lenny/create_session returned no sessionId: %v", res)
+	}
+	return id
 }
 
 // assertStillCreated fails unless the session is still in created after
