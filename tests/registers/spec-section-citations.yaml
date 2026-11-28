@@ -370,7 +370,7 @@ packages:
     - package: pkg/gateway/api/deprecation
       count: 5
     - package: pkg/gateway/api/pipeline
-      count: 16
+      count: 18
     - package: pkg/gateway/api/ratelimit
       count: 49
     - package: pkg/gateway/api/recover
@@ -546,7 +546,7 @@ packages:
     - package: pkg/gateway/platformtools/mcp
       count: 131
     - package: pkg/gateway/platformtools/mcptools
-      count: 684
+      count: 686
     - package: pkg/gateway/platformtools/mcptools/internal/genmcpschemas
       count: 1
     - package: pkg/gateway/platformtools/orphancleanup
@@ -860,7 +860,7 @@ packages:
     - package: pkg/session/sessionstore
       count: 115
     - package: pkg/session/sessionstore/memstore
-      count: 136
+      count: 138
     - package: pkg/session/sessionstore/pgstore
       count: 126
     - package: pkg/session/state
