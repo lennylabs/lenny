@@ -17,6 +17,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/core/checkpoint/resumechunks"
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 )
 
@@ -81,7 +82,10 @@ func (unboundRestore) Resolve(context.Context, string, string, string) (resumech
 // owner in the World's tenant. The derived session inherits the source's
 // owner.
 func (w *World) deriveRequest(ctx context.Context, sourceID, owner string) *http.Request {
-	body, _ := json.Marshal(sessionserver.DeriveRequest{})
+	// spec: §7.1 — derive requires the digest of an upload token the client
+	// generated.
+	_, digest := uploadtokentest.NewSecret()
+	body, _ := json.Marshal(sessionserver.DeriveRequest{UploadTokenDigest: digest})
 	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sourceID+"/derive", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	return req.WithContext(authmw.WithPrincipal(ctx, authmw.Principal{Subject: owner, TenantID: w.Tenant}))

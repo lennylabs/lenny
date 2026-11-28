@@ -94,13 +94,23 @@ func seedCreatedSession(t *testing.T, store sessionstore.Store, id, tenant strin
 func recordIssuedToken(t *testing.T, store sessionstore.Store, tenant, id, tok string) {
 	t.Helper()
 	sum := sha256.Sum256([]byte(tok))
-	_, err := store.Update(context.Background(), tenant, id, func(row *sessionstore.Session) error {
-		row.UploadPhase = sessionstore.UploadPhaseSecret
-		row.UploadTokenDigest = hex.EncodeToString(sum[:])
-		row.UploadTokenExpiry = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
-		return nil
-	})
-	if err != nil && !errors.Is(err, sessionstore.ErrNotFound) {
+	ctx := context.Background()
+	// The upload phase marker is written only at insert (§7.1), so the row
+	// is inserted again with the marker, the digest, and an expiry.
+	row, err := store.Get(ctx, tenant, id)
+	if errors.Is(err, sessionstore.ErrNotFound) {
+		return
+	}
+	if err != nil {
+		t.Fatalf("read the session row: %v", err)
+	}
+	if err := store.Delete(ctx, tenant, id); err != nil {
+		t.Fatalf("delete the session row: %v", err)
+	}
+	row.UploadPhase = sessionstore.UploadPhaseSecret
+	row.UploadTokenDigest = hex.EncodeToString(sum[:])
+	row.UploadTokenExpiry = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := store.Create(ctx, row); err != nil {
 		t.Fatalf("record the issued token: %v", err)
 	}
 }
