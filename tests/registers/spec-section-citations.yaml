@@ -42,7 +42,7 @@ packages:
     - package: cmd/lenny-egress-capture
       count: 1
     - package: cmd/lenny-gateway
-      count: 1539
+      count: 1540
     - package: cmd/lenny-migrate
       count: 4
     - package: cmd/lenny-ocsf-mapping-gen
@@ -134,7 +134,7 @@ packages:
     - package: pkg/alerting/rules
       count: 116
     - package: pkg/api/errorclassify
-      count: 85
+      count: 86
     - package: pkg/api/openapi
       count: 49
     - package: pkg/api/openapi/internal/genopsschemas
@@ -338,7 +338,7 @@ packages:
     - package: pkg/embedded/k3s
       count: 91
     - package: pkg/embedded/localcli
-      count: 53
+      count: 54
     - package: pkg/embedded/manifests
       count: 6
     - package: pkg/embedded/stack
@@ -370,7 +370,7 @@ packages:
     - package: pkg/gateway/api/deprecation
       count: 5
     - package: pkg/gateway/api/pipeline
-      count: 12
+      count: 16
     - package: pkg/gateway/api/ratelimit
       count: 49
     - package: pkg/gateway/api/recover
@@ -452,7 +452,7 @@ packages:
     - package: pkg/gateway/core/session/sessioninbox
       count: 73
     - package: pkg/gateway/core/session/sessionserver
-      count: 3001
+      count: 3022
     - package: pkg/gateway/core/session/slotcounter
       count: 125
     - package: pkg/gateway/core/session/slothealth
@@ -504,7 +504,7 @@ packages:
     - package: pkg/gateway/mcpfabric/mcpruntimes
       count: 18
     - package: pkg/gateway/mcpfabric/mcpschemagen
-      count: 11
+      count: 14
     - package: pkg/gateway/meteringproxy/llmproxy
       count: 71
     - package: pkg/gateway/meteringproxy/metering
@@ -544,9 +544,9 @@ packages:
     - package: pkg/gateway/platformtools/leasecontrol/leaseelicit
       count: 13
     - package: pkg/gateway/platformtools/mcp
-      count: 129
+      count: 132
     - package: pkg/gateway/platformtools/mcptools
-      count: 679
+      count: 685
     - package: pkg/gateway/platformtools/mcptools/internal/genmcpschemas
       count: 1
     - package: pkg/gateway/platformtools/orphancleanup
@@ -564,7 +564,7 @@ packages:
     - package: pkg/gateway/platformtools/treerecovery
       count: 16
     - package: pkg/gateway/playground
-      count: 122
+      count: 124
     - package: pkg/gateway/replica/devmode
       count: 4
     - package: pkg/gateway/replica/gatewayleader
@@ -606,11 +606,11 @@ packages:
     - package: pkg/gateway/streamproxy/sessionevents
       count: 25
     - package: pkg/gateway/uploadhandler
-      count: 90
+      count: 91
     - package: pkg/idempotency
       count: 11
     - package: pkg/idempotency/idempotencymw
-      count: 65
+      count: 73
     - package: pkg/idempotency/idempotencymw/pgstore
       count: 2
     - package: pkg/kms
@@ -858,11 +858,11 @@ packages:
     - package: pkg/session/sessionrow
       count: 48
     - package: pkg/session/sessionstore
-      count: 113
+      count: 115
     - package: pkg/session/sessionstore/memstore
-      count: 130
+      count: 137
     - package: pkg/session/sessionstore/pgstore
-      count: 126
+      count: 127
     - package: pkg/session/state
       count: 14
     - package: pkg/session/transcriptstore
@@ -962,7 +962,9 @@ packages:
     - package: pkg/upload/archive
       count: 15
     - package: pkg/uploadtoken
-      count: 28
+      count: 36
+    - package: pkg/uploadtoken/uploadtokentest
+      count: 1
     - package: pkg/webhookdelivery
       count: 1
     - package: pkg/workspacepack
@@ -994,11 +996,11 @@ packages:
     - package: scripts/specshift/pass
       count: 3
     - package: sdks/client/go/lenny
-      count: 93
+      count: 104
     - package: sdks/runtime/go/runtime
       count: 129
     - package: tests/chaos
-      count: 346
+      count: 348
     - package: tests/component/admission
       count: 20
     - package: tests/component/auditintegrity
@@ -1034,7 +1036,7 @@ packages:
     - package: tests/component/lifecycle
       count: 9
     - package: tests/component/migrations
-      count: 87
+      count: 89
     - package: tests/component/observability
       count: 17
     - package: tests/component/opsaudit
@@ -1072,7 +1074,7 @@ packages:
     - package: tests/component/storagequota
       count: 1
     - package: tests/component/stores
-      count: 341
+      count: 343
     - package: tests/component/tenantsalt
       count: 4
     - package: tests/component/tokenproperties
@@ -1182,9 +1184,9 @@ packages:
     - package: tests/contract/rest_circuitbreaker
       count: 6
     - package: tests/contract/rest_idempotency
-      count: 19
+      count: 20
     - package: tests/contract/rest_mcp_consistency
-      count: 76
+      count: 78
     - package: tests/contract/rest_openai_chat
       count: 4
     - package: tests/contract/rest_openai_responses
@@ -1192,7 +1194,7 @@ packages:
     - package: tests/contract/rest_pools
       count: 21
     - package: tests/contract/rest_sessions
-      count: 109
+      count: 110
     - package: tests/contract/runtimeops_emitted
       count: 3
     - package: tests/contract/sdks
@@ -1210,11 +1212,11 @@ packages:
     - package: tests/docs
       count: 1187
     - package: tests/e2e_cloud
-      count: 77
+      count: 78
     - package: tests/e2e_kind
-      count: 236
+      count: 237
     - package: tests/integration
-      count: 744
+      count: 754
     - package: tests/load_cloud
       count: 13
     - package: tests/load_kind
@@ -1238,7 +1240,7 @@ packages:
     - package: tests/load_local/usagemeter_contention
       count: 4
     - package: tests/security
-      count: 589
+      count: 588
     - package: tests/security/pentest
       count: 6
     - package: tests/static/build
@@ -1306,13 +1308,13 @@ packages:
     - package: tests/testinfra/lifecyclefence
       count: 86
     - package: tests/testinfra/lifecycleharness
-      count: 120
+      count: 121
     - package: tests/testinfra/load
       count: 18
     - package: tests/testinfra/matrix
       count: 3
     - package: tests/testinfra/mcpcreate
-      count: 3
+      count: 4
     - package: tests/testinfra/mcpschema
       count: 2
     - package: tests/testinfra/opsprocess
@@ -1338,7 +1340,7 @@ packages:
     - package: tests/testinfra/runtimes/conformance-fixtures/sdk-delayed-response
       count: 2
     - package: tests/testinfra/sessiondriver
-      count: 23
+      count: 24
     - package: tests/testinfra/stackkey
       count: 9
     - package: tests/testinfra/stubs/externalmcp
