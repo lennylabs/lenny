@@ -222,7 +222,7 @@ func TestStandardBearerGatesSessionCreation(t *testing.T) {
 	bearer := freshAdminBearer(t, d, c)
 
 	t.Run("valid bearer creates and reads a session", func(t *testing.T) {
-		// spec: §7.1 (Normal Flow) — the create carries the digest of a
+		// §7.1 (Normal Flow) — the create carries the digest of a
 		// fresh upload token, as a client sends it.
 		_, digest := uploadtokentest.NewSecret()
 		body := []byte(`{"runtimeRef":"echo-runtime-sidecar","isolationProfile":"standard","uploadTokenDigest":"` + digest + `"}`)

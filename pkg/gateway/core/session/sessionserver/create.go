@@ -175,7 +175,7 @@ func (s *Server) requireStoresAvailable(w http.ResponseWriter) bool {
 // response stages consume, writing the §15.1 error envelope and returning
 // ok=false on any rejection. spec: §4.8, §5.3, §15.1, §14, §7.5, §7.3, §7.1, §10.7.
 func (s *Server) validateAndBuildCreateRow(w http.ResponseWriter, r *http.Request, req CreateSessionRequest, tenantID, owner string, span trace.Span) (sessionstore.Session, createBuild, bool) {
-	// spec: §7.1 (uploadToken format and security properties) — the create
+	// §7.1 (uploadToken format and security properties) — the create
 	// opens an upload phase, so it requires the digest of the upload token
 	// the client generated, in its §7.1 format, before any side effect.
 	if !s.requireUploadDigest(w, req.UploadTokenDigest) {
@@ -389,7 +389,7 @@ func (s *Server) claimPersist(w http.ResponseWriter, r *http.Request, row *sessi
 	}
 
 	if err := s.store.Create(r.Context(), *row); err != nil {
-		// spec: §7.1 — persistence failure leaves no row behind. Roll back
+		// §7.1 — persistence failure leaves no row behind. Roll back
 		// the create-time pod claim so no pod leaks past the failure.
 		s.rollbackClaim(r.Context(), createClaim, row.ID)
 		s.writeCreatePersistError(w, err, span)
@@ -421,7 +421,7 @@ func (s *Server) writeCreatePersistError(w http.ResponseWriter, err error, span 
 		s.writeUploadDigestInUse(w)
 		return
 	}
-	// spec: §12.8 (Lifecycle fence and drain) — a fence refusal in the
+	// §12.8 (Lifecycle fence and drain) — a fence refusal in the
 	// insert transaction answers 403 with its code rather than the
 	// retryable 503.
 	var ref *sessionstore.CreationRefusal
@@ -430,7 +430,7 @@ func (s *Server) writeCreatePersistError(w http.ResponseWriter, err error, span 
 		s.writeCreationRefusal(w, ref)
 		return
 	}
-	// spec: §16.3 — a store INSERT failure is retryable (TRANSIENT: the
+	// §16.3 — a store INSERT failure is retryable (TRANSIENT: the
 	// client receives a 503 + Retry-After).
 	tracing.RecordError(span, tracing.CategorizeError(err, tracing.CategoryTransient))
 	s.writeSessionCreationFailed(w, "row_persistence_failed", err.Error())

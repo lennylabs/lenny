@@ -148,7 +148,7 @@ func (e *wsdOutageEnv) sessionServer(t *testing.T, runtimes runtimestore.Store, 
 	}
 	srv := sessionserver.New(e.sessions, opts)
 	t.Cleanup(srv.Close)
-	// spec: §7.1 (Normal Flow) — the test client generates an upload token
+	// §7.1 (Normal Flow) — the test client generates an upload token
 	// for each session it creates and presents it on finalize.
 	return uploadtokentest.Wrap(ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice))
 }

@@ -225,7 +225,7 @@ func (w *gatewayWiring) buildMCPSurface(
 	tools := toolTenants(w.tenants, w.users)
 	mcptools.Register(mcpSrv, mcptools.Deps{
 		Store: w.sessions,
-		// spec: §7.1 — the edge lenny/create_session tool keeps the upload
+		// §7.1 — the edge lenny/create_session tool keeps the upload
 		// token it generated for the token's lifetime,
 		// maxCreatedStateTimeoutSeconds.
 		UploadTokenTTL: w.uploadTokenTTL,

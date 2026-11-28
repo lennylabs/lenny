@@ -45,7 +45,7 @@ const maxDigestScanBytes = 1 << 20
 //
 // spec: §7.1 (uploadToken format and security properties) Upload phase
 func refuseUploadDigest(pattern string, next http.Handler) http.Handler {
-	if uploadDigestRoutes[pattern] {
+	if uploadDigestRoutes[pattern] || rawBodyRoute(pattern) {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +69,13 @@ func refuseUploadDigest(pattern string, next http.Handler) http.Handler {
 	})
 }
 
+// rawBodyRoute reports whether pattern is an upload route, whose body is
+// file content that the route reads only after it has verified the upload
+// token.
+func rawBodyRoute(pattern string) bool {
+	return strings.HasSuffix(pattern, "/upload") || strings.HasSuffix(pattern, "/upload-archive")
+}
+
 // jsonBodyMethod reports whether r is a POST, PUT, or PATCH whose body is
 // JSON, or whose content type is unset.
 func jsonBodyMethod(r *http.Request) bool {
@@ -85,11 +92,13 @@ func jsonBodyMethod(r *http.Request) bool {
 	return err == nil && (mt == "application/json" || strings.HasSuffix(mt, "+json"))
 }
 
-// carriesUploadDigest reports whether body is a JSON object with a
-// top-level member named uploadTokenDigest, compared without case.
+// carriesUploadDigest reports whether body starts with a JSON object with a
+// top-level member named uploadTokenDigest, compared without case. It reads
+// the first JSON value only, as the handlers' decoders do, so bytes after
+// the object do not hide the member.
 func carriesUploadDigest(body []byte) bool {
 	var m map[string]json.RawMessage
-	if err := json.Unmarshal(body, &m); err != nil {
+	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&m); err != nil {
 		return false
 	}
 	for k := range m {

@@ -112,7 +112,7 @@ func DefaultOverlaps() []OverlapSpec {
 				ExtraProperties: map[string]json.RawMessage{
 					"idempotencyKey": json.RawMessage(`{"type":"string","maxLength":128,"description":"§11.5 idempotency key: a duplicate request with the same key (within 24h) replays the cached result without re-executing."}`),
 				},
-				// spec: §7.1 (uploadToken format and security properties)
+				// §7.1 (uploadToken format and security properties)
 				// — the tool generates the upload token and sends its
 				// digest itself, so uploadTokenDigest is no argument.
 				OmitProperties: []string{"uploadTokenDigest"},
@@ -136,7 +136,7 @@ func perSessionOverlaps() []OverlapSpec {
 	byID := Options{Params: map[string]ParamOptions{"id": sessionIDParam}}
 	return []OverlapSpec{
 		{ToolName: "lenny/start_session", OperationID: "postV1SessionsByIdStart", Options: byID},
-		// spec: §7.4 Upload Safety (Upload authorization) — the finalize
+		// §7.4 Upload Safety (Upload authorization) — the finalize
 		// request's X-Lenny-Upload-Token header is no argument: the tool
 		// presents the upload token lenny/create_session kept (§7.1).
 		{ToolName: "lenny/finalize_workspace", OperationID: "postV1SessionsByIdFinalize", Options: byID},

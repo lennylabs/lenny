@@ -42,7 +42,7 @@ type CreateAndStartRequest struct {
 
 	// UploadTokenDigest is decoded only so that a request carrying it is
 	// refused: a create-and-start session has no upload phase (§7.1).
-	UploadTokenDigest *json.RawMessage `json:"uploadTokenDigest,omitempty"`
+	UploadTokenDigest json.RawMessage `json:"uploadTokenDigest,omitempty"`
 }
 
 // CreateAndStartResponse is the convenience reply. Mirrors the
@@ -218,10 +218,10 @@ func (s *Server) decodeCreateAndStartRequest(w http.ResponseWriter, r *http.Requ
 			map[string]any{"field": "runtimeRef"})
 		return CreateAndStartRequest{}, false
 	}
-	// spec: §7.1 (uploadToken format and security properties) — a
+	// §7.1 (uploadToken format and security properties) — a
 	// create-and-start session has no upload phase, so the request may not
 	// carry an upload token digest.
-	if req.UploadTokenDigest != nil {
+	if len(req.UploadTokenDigest) > 0 {
 		s.refuseUploadDigestField(w)
 		return CreateAndStartRequest{}, false
 	}
@@ -420,11 +420,11 @@ func consumeAtStart(row *sessionstore.Session) {
 func (s *Server) claimStartPersist(w http.ResponseWriter, r *http.Request, row *sessionstore.Session, build createAndStartBuild) (SessionIsolationLevel, bool) {
 	level := build.level
 
-	// spec: §7.1 — atomicity. Run the pod claim BEFORE the row is
+	// §7.1 — atomicity. Run the pod claim BEFORE the row is
 	// persisted: a failure in any step of the create-and-start atomic unit
 	// (pre-claim, claim, bind) returns `SESSION_CREATION_FAILED` to the
-	// client with no session row left behind, matching the §7.1 "does NOT
-	// persist the session row" contract. On store.Create failure the bound
+	// client with no session row left behind (§7.1 atomicity of session
+	// creation). On store.Create failure the bound
 	// pod is released to the §6.2 reclaim path so no pod or credential lease
 	// leaks past the failure. The row opens no upload phase (§7.1).
 	consumeAtStart(row)

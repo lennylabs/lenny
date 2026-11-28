@@ -140,7 +140,7 @@ func TestFinalizeRefusesForeignAndReplayedUploadTokens_spec_7_4(t *testing.T) {
 // that create it refuse the field. Inspect consumeAtStart in
 // pkg/gateway/core/session/sessionserver/create_and_start.go and the
 // upload phase branch of checkUploadToken.
-func TestSessionsWithNoUploadPhaseRefuseEveryToken_spec_7_1(t *testing.T) {
+func TestSessionsWithNoUploadPhaseRefuseEveryToken(t *testing.T) {
 	p := newFinalizeTokenProbe(t)
 	secret, digest := uploadtokentest.NewSecret()
 	if status, body := p.do(t, "/v1/sessions/start", "acme", "", `{"runtimeRef":"claude-code","uploadTokenDigest":"`+digest+`"}`); status != http.StatusBadRequest || !strings.Contains(body, "uploadTokenDigest") {

@@ -127,7 +127,7 @@ func registerClientFacingTools(srv *mcp.Server, deps Deps, tenant string, secret
 			return mcp.ToolResult{}, err
 		}
 		return dispatch(ctx, "POST", "/v1/sessions/"+url.PathEscape(id)+"/finalize", body, jsonBody,
-			uploadTokenHeader(secrets, callerTenantID(ctx, deps, tenant), id))
+			uploadTokenHeader(ctx, deps, secrets, callerTenantID(ctx, deps, tenant), id))
 	})
 	postByID("lenny/terminate_session", "End a session gracefully (marks completed).", "/terminate", GeneratedTerminateSessionInputSchema)
 	postByID("lenny/resume_session", "Resume a suspended or paused session.", "/resume", GeneratedResumeSessionInputSchema)
@@ -275,7 +275,7 @@ func registerClientFacingTools(srv *mcp.Server, deps Deps, tenant string, secret
 			ct = "application/octet-stream"
 		}
 		return dispatch(ctx, "POST", "/v1/sessions/"+url.PathEscape(in.SessionID)+"/upload",
-			body, ct, uploadTokenHeader(secrets, callerTenantID(ctx, deps, tenant), in.SessionID))
+			body, ct, uploadTokenHeader(ctx, deps, secrets, callerTenantID(ctx, deps, tenant), in.SessionID))
 	})
 }
 

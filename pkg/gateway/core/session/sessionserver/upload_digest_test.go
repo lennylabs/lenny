@@ -51,14 +51,14 @@ func createBody(digest string) string {
 	return `{"runtimeRef":"claude-code","uploadTokenDigest":"` + digest + `"}`
 }
 
-// TestCreateRoutesRecordTheClientDigest_spec_7_1 pins that POST
+// TestCreateRoutesRecordTheClientDigest pins that POST
 // /v1/sessions and POST /v1/environments/{name}/sessions record the digest
 // the client sent with the marker secret and the expiry, and that neither
 // response carries an upload token or echoes the digest.
 //
 // spec: §7.1 (Normal Flow) — uploadToken format and security properties,
 // Digest, Upload phase, and TTL; §15.1 (REST API) Upload token digest.
-func TestCreateRoutesRecordTheClientDigest_spec_7_1(t *testing.T) {
+func TestCreateRoutesRecordTheClientDigest(t *testing.T) {
 	for _, path := range []string{"/v1/sessions", "/v1/environments/security-team/sessions"} {
 		t.Run(path, func(t *testing.T) {
 			store := memstore.New()
@@ -84,14 +84,14 @@ func TestCreateRoutesRecordTheClientDigest_spec_7_1(t *testing.T) {
 	}
 }
 
-// TestCreateRefusesAMissingOrMalformedDigest_spec_7_1 pins that a create
+// TestCreateRefusesAMissingOrMalformedDigest pins that a create
 // without uploadTokenDigest, and one whose digest is not 64 lowercase
 // hexadecimal characters, is refused with 400 VALIDATION_ERROR naming the
 // field, and that no row is written.
 //
 // spec: §7.1 (Normal Flow) — uploadToken format and security properties,
 // Digest; §15.1 (REST API) Upload token digest.
-func TestCreateRefusesAMissingOrMalformedDigest_spec_7_1(t *testing.T) {
+func TestCreateRefusesAMissingOrMalformedDigest(t *testing.T) {
 	_, good := uploadtokentest.NewSecret()
 	cases := map[string]string{
 		"absent":       "-",
@@ -116,7 +116,7 @@ func TestCreateRefusesAMissingOrMalformedDigest_spec_7_1(t *testing.T) {
 	}
 }
 
-// TestCreateRefusesADigestInUseByTheSameUser_spec_7_1 pins the refusal of
+// TestCreateRefusesADigestInUseByTheSameUser pins the refusal of
 // a digest in use: a second create of the same user with the digest of a
 // session still in created, or in finalizing, is refused with 400
 // VALIDATION_ERROR, reason digest_in_use, naming no session; another user
@@ -125,7 +125,7 @@ func TestCreateRefusesAMissingOrMalformedDigest_spec_7_1(t *testing.T) {
 //
 // spec: §7.1 (Normal Flow) — uploadToken format and security properties,
 // Digest in use; §12.3 (Upload token columns).
-func TestCreateRefusesADigestInUseByTheSameUser_spec_7_1(t *testing.T) {
+func TestCreateRefusesADigestInUseByTheSameUser(t *testing.T) {
 	ctx := context.Background()
 	store := memstore.New()
 	h := digestServer(store, "sess_first", "sess_second", "sess_bob", "sess_third", "sess_fourth")
@@ -162,14 +162,14 @@ func TestCreateRefusesADigestInUseByTheSameUser_spec_7_1(t *testing.T) {
 	}
 }
 
-// TestCreateAndStartRefusesTheDigest_spec_7_1 pins that POST
+// TestCreateAndStartRefusesTheDigest pins that POST
 // /v1/sessions/start, which opens no upload phase, refuses a body that
 // carries uploadTokenDigest with 400 VALIDATION_ERROR naming the field, and
 // writes no row.
 //
 // spec: §7.1 (Normal Flow) — uploadToken format and security properties,
 // Upload phase; §15.1 (REST API) Upload token digest.
-func TestCreateAndStartRefusesTheDigest_spec_7_1(t *testing.T) {
+func TestCreateAndStartRefusesTheDigest(t *testing.T) {
 	store := memstore.New()
 	h := digestServer(store, "sess_start")
 	_, digest := uploadtokentest.NewSecret()
@@ -177,6 +177,7 @@ func TestCreateAndStartRefusesTheDigest_spec_7_1(t *testing.T) {
 		`{"runtimeRef":"echo","uploadTokenDigest":"` + digest + `"}`,
 		`{"runtimeRef":"echo","uploadTokenDigest":""}`,
 		`{"runtimeRef":"echo","UploadTokenDigest":"` + digest + `"}`,
+		`{"runtimeRef":"echo","uploadTokenDigest":null}`,
 	} {
 		assertDigestFieldRefusal(t, postRaw(t, h, "/v1/sessions/start", body, testOwner), "")
 	}

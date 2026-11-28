@@ -158,7 +158,7 @@ func registerSessionLifecycleTools(srv *mcp.Server, deps Deps, env registerEnv) 
 			return mcp.ToolResult{}, mcp.NewToolError("INTERNAL_ERROR",
 				"session creation is not configured on this server", nil)
 		}
-		// spec: §7.1 (uploadToken format and security properties) Upload
+		// §7.1 (uploadToken format and security properties) Upload
 		// phase — the tool is the client of the upload phase it opens: it
 		// generates the upload token, sends its digest, and keeps the token
 		// on this replica for lenny/upload_files and
@@ -181,7 +181,8 @@ func registerSessionLifecycleTools(srv *mcp.Server, deps Deps, env registerEnv) 
 		if err != nil {
 			return mcp.ToolResult{}, err
 		}
-		env.uploadSecrets.put(tenant, resp.ID, secret)
+		caller, _ := requestCaller(ctx, deps)
+		env.uploadSecrets.put(tenant, resp.ID, holderOf(caller), secret)
 		// Project the shared response onto the MCP create_session
 		// envelope: the `sessionId`/`state` fields the MCP clients and
 		// SDKs read. F-15.2.4.

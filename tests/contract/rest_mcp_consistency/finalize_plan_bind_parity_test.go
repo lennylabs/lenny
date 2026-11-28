@@ -84,7 +84,7 @@ func TestFinalizePlanBindRejectionParity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tsREST, tsMCP, store := newConsistencyServers(t, "acme")
 			id := createForFinalizeParity(t, tsREST.URL, []byte(tc.createBody))
-			// spec: §7.1 — lenny/finalize_workspace presents only a token
+			// §7.1 — lenny/finalize_workspace presents only a token
 			// lenny/create_session kept, so the MCP leg runs on a session the
 			// tool created from the same body.
 			var mcpArgs map[string]any

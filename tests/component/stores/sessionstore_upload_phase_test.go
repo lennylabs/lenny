@@ -18,7 +18,7 @@ import (
 
 // spec: §7.1 (Normal Flow), §12.3 (Postgres HA Requirements)
 // diagnosis: the Postgres session store did not hold the upload phase rules
-// of migration 0209. Either upload_phase did not round-trip (secret as
+// of migration 0208. Either upload_phase did not round-trip (secret as
 // written, none for a row that wrote no marker), concurrent creates of one
 // user with one digest both committed or the loser did not come back as
 // sessionstore.ErrUploadDigestInUse (pgstore maps the unique violation of

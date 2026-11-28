@@ -184,7 +184,7 @@ func (s *Store) createLocked(ctx context.Context, sess sessionstore.Session, bef
 	if s.uploadDigestInUseLocked(sess) {
 		return sessionstore.ErrUploadDigestInUse
 	}
-	// spec: §7.1 (uploadToken format and security properties) — a row that
+	// §7.1 (uploadToken format and security properties) — a row that
 	// sets no upload phase marker has none, as the Postgres column default.
 	sess.UploadPhase = sessionstore.UploadPhaseOf(sess.UploadPhase)
 	if sess.CreatedAt.IsZero() {
@@ -303,6 +303,7 @@ func (s *Store) Update(_ context.Context, tenantID, id string, mutate func(*sess
 	prevRetryCount := row.RetryCount
 	prevLastSeq := row.LastSeq
 	prevConsumed := row.UploadTokenConsumedAt
+	prevPhase := row.UploadPhase
 	row = cloneRow(row)
 	if err := mutate(&row); err != nil {
 		return sessionstore.Session{}, err
@@ -334,6 +335,9 @@ func (s *Store) Update(_ context.Context, tenantID, id string, mutate func(*sess
 	if !prevConsumed.IsZero() {
 		row.UploadTokenConsumedAt = prevConsumed
 	}
+	// The upload phase marker (§7.1) is written at insert and never
+	// changes, as the pgstore's UPDATE never writes upload_phase.
+	row.UploadPhase = prevPhase
 	if row.SchemaVersion == 0 {
 		row.SchemaVersion = 1
 	}

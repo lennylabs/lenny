@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -206,15 +207,17 @@ func (s *Server) handleDerive(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req DeriveRequest
-	if r.ContentLength > 0 {
+	if r.Body != nil && r.Body != http.NoBody {
 		body := jsonReader(w, r)
 		defer body.Close()
-		if err := json.NewDecoder(body).Decode(&req); err != nil {
+		// An empty body decodes to io.EOF and leaves req empty, which the
+		// digest check below refuses.
+		if err := json.NewDecoder(body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 			s.writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "request body is not valid JSON", nil)
 			return
 		}
 	}
-	// spec: §7.1 (uploadToken format and security properties); §15.1 —
+	// §7.1 (uploadToken format and security properties); §15.1 —
 	// derive opens an upload phase for the derived session, so it requires
 	// the digest of the upload token the client generated, as create does.
 	if !s.requireUploadDigest(w, req.UploadTokenDigest) {
@@ -414,7 +417,7 @@ func (s *Server) handleDerive(w http.ResponseWriter, r *http.Request) {
 		s.undoDerivedWrites(r.Context(), tenantID, derivedID)
 		return
 	}
-	// spec: §7.1 (uploadToken format and security properties), §7.4
+	// §7.1 (uploadToken format and security properties), §7.4
 	// (Upload Safety) — the derived session goes through the standard
 	// upload → finalize → start lifecycle behind the upload token whose
 	// digest the client sent.
@@ -424,7 +427,7 @@ func (s *Server) handleDerive(w http.ResponseWriter, r *http.Request) {
 		// insert failure releases the create-time claim, as the create path
 		// does, so no pod leaks past a response that carries no session_id.
 		s.rollbackClaim(r.Context(), createClaim, derivedID)
-		// spec: §7.1 (uploadToken format and security properties) — a
+		// §7.1 (uploadToken format and security properties) — a
 		// digest another live session of the user records inserts nothing,
 		// so the copy and the reservation are undone.
 		if errors.Is(err, sessionstore.ErrUploadDigestInUse) {

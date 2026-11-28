@@ -42,7 +42,7 @@ func TestStoredCreateRecordsHoldNoUploadToken(t *testing.T) {
 			body := map[string]any{"runtimeRef": "claude-code", "uploadTokenDigest": digest}
 			resp1, b1 := post(t, ts, tc.path, tc.key, body)
 			if resp1.StatusCode != http.StatusCreated {
-				t.Skipf("%s: status %d (%v); the route is not admitted in this wiring", tc.path, resp1.StatusCode, b1)
+				t.Fatalf("%s: status %d (%v), want 201", tc.path, resp1.StatusCode, b1)
 			}
 			rec, found, err := idem.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Value: tc.key})
 			if err != nil || !found {

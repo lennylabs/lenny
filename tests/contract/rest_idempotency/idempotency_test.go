@@ -112,7 +112,7 @@ func TestIdempotencyDifferentBodyReturns422(t *testing.T) {
 	if envelope["code"] != "IDEMPOTENCY_KEY_REUSED" {
 		t.Errorf("error code: want IDEMPOTENCY_KEY_REUSED, got %v", envelope["code"])
 	}
-	// spec: §11.5 (Idempotency) Mechanism — the details carry no hash of
+	// §11.5 (Idempotency) Mechanism — the details carry no hash of
 	// the stored body, which holds the first request's uploadTokenDigest.
 	details, _ := envelope["details"].(map[string]any)
 	if _, ok := details["storedHash"]; ok {

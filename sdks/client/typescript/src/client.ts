@@ -180,7 +180,12 @@ export class Client {
         : newUploadSecret();
     const body = { ...req, uploadTokenDigest: uploadTokenDigest(uploadSecret) };
     const res = await this.do<Omit<CreateSessionResult, 'uploadSecret'>>('POST', '/v1/sessions', body, opts);
-    return { ...res, uploadSecret };
+    // The token is a non-enumerable property, so JSON.stringify and
+    // console.log of the result leave it out (§7.1: the token is not
+    // logged).
+    const result = { ...res } as CreateSessionResult;
+    Object.defineProperty(result, 'uploadSecret', { value: uploadSecret, enumerable: false });
+    return result;
   }
 
   /** getSession calls GET /v1/sessions/{id}. */

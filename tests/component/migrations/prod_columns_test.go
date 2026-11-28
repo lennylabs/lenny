@@ -692,10 +692,10 @@ var prodMigrationSchema = []struct {
 	// rotation wrote the key, which bounds forced rotations to one per
 	// publish lead.
 	{migration: "0207", table: "platform_signing_keys", columns: []string{"forced"}},
-	// 0209 adds sessions.upload_phase, the §7.1 marker of a session's upload
+	// 0208 adds sessions.upload_phase, the §7.1 marker of a session's upload
 	// phase, and the partial unique index of live upload token digests per
-	// user. Its behavior is asserted in TestSessionUploadPhaseMigration_spec_7_1.
-	{migration: "0209", table: "sessions", columns: []string{"upload_phase"}},
+	// user. Its behavior is asserted in TestSessionUploadPhaseMigration.
+	{migration: "0208", table: "sessions", columns: []string{"upload_phase"}},
 }
 
 // renamedTables maps a table an earlier migration created or altered to
@@ -1405,10 +1405,10 @@ func columnExists(t *testing.T, ctx context.Context, pg *containers.Postgres, ta
 
 // uploadPhasePriorVersion is the schema version immediately below the upload
 // phase migration.
-const uploadPhasePriorVersion = 208
+const uploadPhasePriorVersion = 207
 
 // spec: §7.1 (Normal Flow), §12.3 (Postgres HA Requirements)
-// diagnosis: migration 0209 did not add sessions.upload_phase as a text
+// diagnosis: migration 0208 did not add sessions.upload_phase as a text
 //
 //	column defaulting to 'none' and constrained to 'secret' and 'none', did
 //	not create idx_sessions_upload_token_digest_live as a unique index on
@@ -1416,7 +1416,7 @@ const uploadPhasePriorVersion = 208
 //	digest in created or finalizing, or its .down.sql did not drop both.
 //	Without the default, an insert site that writes no marker fails; without
 //	the index, two concurrent creates of one user can record one digest.
-func TestSessionUploadPhaseMigration_spec_7_1(t *testing.T) {
+func TestSessionUploadPhaseMigration(t *testing.T) {
 	t.Parallel()
 	dir := prodMigrations(t)
 	pg := containers.StartPostgres(t, containers.PostgresOptions{MigrationsDir: dir})
@@ -1445,7 +1445,7 @@ func TestSessionUploadPhaseMigration_spec_7_1(t *testing.T) {
 
 	pg.MigrateTo(t, dir, uploadPhasePriorVersion)
 	if got := indexDef(t, ctx, pg, "idx_sessions_upload_token_digest_live"); got != "" {
-		t.Errorf("after rolling 0209 back the index still exists: %q", got)
+		t.Errorf("after rolling 0208 back the index still exists: %q", got)
 	}
 	mustNotHaveColumn(t, ctx, pg, "sessions", "upload_phase")
 }

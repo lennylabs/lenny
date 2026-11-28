@@ -92,7 +92,7 @@ func TestCloudSessionLifecycle(t *testing.T) {
 	}
 
 	// 1. POST /v1/sessions
-	// spec: §7.1 (Normal Flow) — the create carries the digest of a fresh
+	// §7.1 (Normal Flow) — the create carries the digest of a fresh
 	// upload token, as a client sends it.
 	_, digest := uploadtokentest.NewSecret()
 	status, body := post("/v1/sessions", map[string]any{

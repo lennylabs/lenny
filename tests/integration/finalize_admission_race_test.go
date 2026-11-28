@@ -462,7 +462,7 @@ func TestFinalizeEntryRaceRefusedCallIssuesNoPodRPC_spec_15_1(t *testing.T) {
 		responses[0] = f.finalize(body)
 	}()
 	waitAdmission(t, atLock, "the first finalize's entry Update")
-	// spec: §7.4 (Upload Safety) Upload authorization — call 2's first
+	// §7.4 (Upload Safety) Upload authorization — call 2's first
 	// read is the upload token verification's; the hook pins the second,
 	// the handler's pre-lock read.
 	f.store.onGetAfter(1, func() {

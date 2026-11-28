@@ -203,9 +203,9 @@ type ReuseError struct {
 }
 
 // Error names the key and the inbound body's hash. It omits the stored
-// body's hash, because the message reaches the caller in the 422 envelope
-// and the stored body holds the uploadTokenDigest of the request that
-// created the record (§11.5).
+// body's hash: the message reaches the caller in the 422 envelope, and a
+// stored create body carries the digest of the first caller's upload token
+// (§11.5).
 func (e *ReuseError) Error() string {
 	return fmt.Sprintf("idempotency: key %s/%s was previously used with a different body (inbound hash %s) — §11.5 IDEMPOTENCY_KEY_REUSED", e.Key.TenantID, e.Key.Value, e.InboundHash)
 }

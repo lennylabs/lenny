@@ -227,7 +227,7 @@ func TestCreateMintsUploadTokenAndIsolationLevel(t *testing.T) {
 	if resp.ID != "sess_new" {
 		t.Errorf("id: got %q", resp.ID)
 	}
-	// spec: §7.1 — the response carries no upload token: the client
+	// §7.1 — the response carries no upload token: the client
 	// generated it and sent its digest.
 	if strings.Contains(rr.Body.String(), `"uploadToken"`) {
 		t.Errorf("the create response carries an uploadToken field: %s", rr.Body.String())

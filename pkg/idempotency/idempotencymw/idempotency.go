@@ -412,7 +412,7 @@ func (m *middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if derr != nil {
 			var reuseErr *idempotency.ReuseError
 			if asReuseError(derr, &reuseErr) {
-				// spec: §11.5 (Idempotency) Mechanism — the details carry
+				// §11.5 (Idempotency) Mechanism — the details carry
 				// no hash of the stored body, which holds the
 				// uploadTokenDigest of the request that created the record.
 				writeError(w, reuseErr.Code(), reuseErr.ErrorCode(), reuseErr.Error(), map[string]any{
@@ -485,9 +485,9 @@ func (m *middleware) maybePersist(ctx context.Context, idemKey idempotency.Key, 
 		return
 	}
 	if digestInUseRefusal(captured.status, captured.body.Bytes()) {
-		// spec: §11.5 (Idempotency) Mechanism — the digest_in_use refusal
-		// is not stored, so a retry with the same key after the other
-		// session leaves created and finalizing runs the operation.
+		// §11.5 (Idempotency) Mechanism — the digest_in_use refusal is
+		// released like a 5xx: a later retry under the key runs again once
+		// the session holding the digest has moved on.
 		m.skipAndRelease(ctx, idemKey, SkipReasonDigestInUse)
 		return
 	}

@@ -39,7 +39,7 @@ import (
 // deriveVia posts a derive of source and returns the derived session's id.
 func deriveVia(t *testing.T, h http.Handler, tenant, source string, allowStale bool) string {
 	t.Helper()
-	// spec: §7.1 (Normal Flow) — derive requires the digest of a fresh
+	// §7.1 (Normal Flow) — derive requires the digest of a fresh
 	// upload token the client generated.
 	_, digest := uploadtokentest.NewSecret()
 	buf, _ := json.Marshal(sessionserver.DeriveRequest{AllowStale: allowStale, UploadTokenDigest: digest})

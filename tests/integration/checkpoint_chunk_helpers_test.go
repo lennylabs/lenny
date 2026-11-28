@@ -215,7 +215,7 @@ func newChunkGateway(t *testing.T, store *miniostore.Store, mstore *partialmanif
 	})
 	// spec: §10.2 (Session ownership) — the requests run as the seeded
 	// rows' owner, so derive and replay pass the ownership check.
-	// spec: §7.1 (Normal Flow) — the test client sends the digest of an
+	// §7.1 (Normal Flow) — the test client sends the digest of an
 	// upload token on each derive and replay, as a client does.
 	return uploadtokentest.Wrap(ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice)), sessions
 }

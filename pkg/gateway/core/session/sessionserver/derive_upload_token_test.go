@@ -131,14 +131,14 @@ func TestDeriveAndReplayMintAnUploadToken_spec_15_1(t *testing.T) {
 	}
 }
 
-// TestDeriveAndReplayRequireTheDigest_spec_15_1 pins that derive and both
+// TestDeriveAndReplayRequireTheDigest pins that derive and both
 // replay modes refuse a body without uploadTokenDigest, and one with a
 // malformed digest, with 400 VALIDATION_ERROR naming the field, and persist
 // no row.
 //
 // spec: §7.1 (Normal Flow) — uploadToken format and security properties,
 // Digest and Upload phase; §15.1 (REST API) Upload token digest.
-func TestDeriveAndReplayRequireTheDigest_spec_15_1(t *testing.T) {
+func TestDeriveAndReplayRequireTheDigest(t *testing.T) {
 	t.Parallel()
 	for _, rt := range tokenRoutes() {
 		for _, digest := range []string{"", strings.Repeat("A", 64)} {

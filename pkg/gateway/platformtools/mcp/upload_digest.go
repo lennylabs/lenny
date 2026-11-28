@@ -14,11 +14,10 @@ const uploadDigestArg = "uploadTokenDigest"
 
 // refuseUploadDigest wraps a tool handler so that a call whose arguments
 // carry uploadTokenDigest is refused with VALIDATION_ERROR naming the field
-// before the handler runs. It applies to every registered tool, the edge
-// client tools and the platform tools a pod calls alike: the edge
-// lenny/create_session generates the upload token and its digest itself,
-// and no other tool opens an upload phase, so a parent runtime cannot set
-// the digest of a child session.
+// before the handler runs. It wraps every registered tool: the edge
+// lenny/create_session generates the token and its digest itself, no other
+// tool opens an upload phase, and the platform tools that create a child
+// session take no digest from the calling runtime.
 //
 // spec: §7.1 (uploadToken format and security properties) Upload phase
 func refuseUploadDigest(h ToolHandler) ToolHandler {

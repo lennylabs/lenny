@@ -232,7 +232,7 @@ func (s *Server) handleFinalize(w http.ResponseWriter, r *http.Request) {
 	// token. It carries no material derived from the upload token: an
 	// analyst correlates it with the session.upload rows of the session,
 	// refused or admitted, through session_id.
-	// spec: §7.1 (uploadToken format and security properties) Audit; §11.7.
+	// §7.1 (uploadToken format and security properties) Audit; §11.7.
 	// F-7.4.17.
 	if s.lifecycleAudit != nil {
 		s.lifecycleAudit.EmitSessionLifecycle(r.Context(), SessionLifecycleEvent{

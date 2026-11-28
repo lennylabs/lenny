@@ -286,7 +286,7 @@ func (s *Server) RegisterTool(t Tool, h ToolHandler) {
 		s.order = append(s.order, t.Name)
 	}
 	s.tools[t.Name] = t
-	// spec: §7.1 (uploadToken format and security properties) — no tool
+	// §7.1 (uploadToken format and security properties) — no tool
 	// takes uploadTokenDigest.
 	s.handlers[t.Name] = refuseUploadDigest(h)
 }

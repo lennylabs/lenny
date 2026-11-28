@@ -147,8 +147,9 @@ class CreateSessionResult:
 
     #: The section 7.1 upload token ``create_session`` generated and whose
     #: digest it sent. The response does not carry it. Pass it to
-    #: ``finalize`` and treat it as a secret.
-    upload_secret: str = ""
+    #: ``finalize`` and treat it as a secret; ``repr`` leaves it out, so a
+    #: logged result does not show it.
+    upload_secret: str = field(default="", repr=False)
 
     #: Echoes the section 7.1 ``sessionIsolationLevel`` object.
     isolation_level: IsolationLevel = field(default_factory=IsolationLevel)

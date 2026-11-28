@@ -730,7 +730,7 @@ func TestAppJSWorkspaceUploadWiring_spec_27_4_2(t *testing.T) {
 	if !strings.Contains(finOpts, `"X-Lenny-Upload-Token": uploadToken`) {
 		t.Errorf("app.js finalize fetch does not send the X-Lenny-Upload-Token header:\n%s", finOpts)
 	}
-	// spec: §7.1 (Normal Flow): no response carries the upload token, so the
+	// §7.1 (Normal Flow): no response carries the upload token, so the
 	// page never reads one from the create response.
 	if strings.Contains(js, "body.uploadToken") {
 		t.Errorf("app.js reads an uploadToken from a response")

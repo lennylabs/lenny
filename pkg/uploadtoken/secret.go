@@ -20,9 +20,9 @@ const (
 // hexadecimal SHA-256 of the token.
 const DigestLen = 64
 
-// ValidSecret reports whether s has the §7.1 format of an upload token: 43
-// to 128 characters from the base64url alphabet (A-Z, a-z, 0-9, '-', and
-// '_'). The HMAC tokens of the signing-key ring contain '.', so ValidSecret
+// ValidSecret reports whether s has the §7.1 format of an upload token:
+// between MinSecretLen and MaxSecretLen bytes, each a letter, a digit, '-',
+// or '_'. The HMAC tokens of the signing-key ring contain '.', so ValidSecret
 // refuses every one of them.
 //
 // spec: §7.1 (uploadToken format and security properties)

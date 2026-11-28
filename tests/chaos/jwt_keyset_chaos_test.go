@@ -415,7 +415,7 @@ func TestJWTSigningKMSOutageBreakerAndRecovery(t *testing.T) {
 // bearer and returns the answer.
 func keySetChaosCreateSession(t *testing.T, gw *gateway.Process, bearer string) keySetChaosResponse {
 	t.Helper()
-	// spec: §7.1 (Normal Flow) — the create carries the digest of a fresh
+	// §7.1 (Normal Flow) — the create carries the digest of a fresh
 	// upload token, as a client sends it.
 	_, digest := uploadtokentest.NewSecret()
 	return keySetChaosDo(t, http.MethodPost, gw.BaseURL()+"/v1/sessions", bearer, map[string]any{"runtimeRef": "echo", "uploadTokenDigest": digest}, nil)

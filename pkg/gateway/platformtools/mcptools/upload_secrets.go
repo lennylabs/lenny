@@ -3,6 +3,7 @@
 package mcptools
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lennylabs/lenny/pkg/gateway/platformtools/mcp"
+	"github.com/lennylabs/lenny/pkg/gateway/seam"
 )
 
 // defaultUploadTokenLifetime is the §7.1 default upload token lifetime
@@ -46,12 +48,30 @@ type uploadSecrets struct {
 // uploadSecretKey names one session in one tenant.
 type uploadSecretKey struct{ tenant, session string }
 
-// keptSecret is an upload token and the instant after which the gateway
-// refuses it.
+// keptSecret is an upload token, the caller that lenny/create_session
+// generated it for, and the instant after which the gateway refuses it.
 type keptSecret struct {
 	secret  string
+	holder  secretHolder
 	expires time.Time
 }
+
+// secretHolder identifies the caller a kept token belongs to: the subject,
+// the session a session-bound bearer acts for, the caller type, and the
+// bearer's origin. A token is presented only for a caller with the same
+// holder, so another credential of the same user, such as a playground
+// bearer or a runtime that reaches the tools through the pod tool bridge,
+// gains nothing from a token another caller's create kept.
+type secretHolder struct{ subject, session, callerType, origin string }
+
+// holderOf returns the holder of caller.
+func holderOf(caller seam.Caller) secretHolder {
+	return secretHolder{subject: caller.Subject, session: caller.SessionID, callerType: caller.CallerType, origin: caller.Origin}
+}
+
+// agentCallerType is the seam.Caller type of a platform tool call from a
+// session's pod, which never holds a kept token.
+const agentCallerType = "agent"
 
 // newUploadSecrets returns an empty keeper whose tokens expire ttl after
 // they are kept, or after the default lifetime when ttl is not positive.
@@ -62,8 +82,9 @@ func newUploadSecrets(now func() time.Time, ttl time.Duration) *uploadSecrets {
 	return &uploadSecrets{now: now, ttl: ttl, byKey: map[uploadSecretKey]keptSecret{}}
 }
 
-// put keeps secret for the session and drops every expired token.
-func (k *uploadSecrets) put(tenant, session, secret string) {
+// put keeps secret for the session and its holder, and drops every expired
+// token.
+func (k *uploadSecrets) put(tenant, session string, holder secretHolder, secret string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := k.now()
@@ -72,16 +93,20 @@ func (k *uploadSecrets) put(tenant, session, secret string) {
 			delete(k.byKey, key)
 		}
 	}
-	k.byKey[uploadSecretKey{tenant, session}] = keptSecret{secret: secret, expires: now.Add(k.ttl)}
+	k.byKey[uploadSecretKey{tenant, session}] = keptSecret{secret: secret, holder: holder, expires: now.Add(k.ttl)}
 }
 
-// get returns the token kept for the session, or "" when none is kept or
-// it has expired.
-func (k *uploadSecrets) get(tenant, session string) string {
+// get returns the token kept for the session when holder is the caller it
+// was kept for, or "" when none is kept, it has expired, the holder
+// differs, or the holder is a pod's runtime.
+func (k *uploadSecrets) get(tenant, session string, holder secretHolder) string {
+	if holder.callerType == agentCallerType {
+		return ""
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	kept, ok := k.byKey[uploadSecretKey{tenant, session}]
-	if !ok || k.now().After(kept.expires) {
+	if !ok || k.now().After(kept.expires) || kept.holder != holder {
 		return ""
 	}
 	return kept.secret
@@ -126,10 +151,12 @@ func withUploadDigest(args json.RawMessage, digest string) (json.RawMessage, err
 }
 
 // uploadTokenHeader returns the X-Lenny-Upload-Token header carrying the
-// token kept for the session, or no header when none is kept, so the REST
-// handler refuses the request with UPLOAD_TOKEN_INVALID.
-func uploadTokenHeader(secrets *uploadSecrets, tenant, session string) map[string]string {
-	if tok := secrets.get(tenant, session); tok != "" {
+// token kept for the session and the request's caller, or no header when
+// none is kept for that caller, so the REST handler refuses the request with
+// UPLOAD_TOKEN_INVALID.
+func uploadTokenHeader(ctx context.Context, deps Deps, secrets *uploadSecrets, tenant, session string) map[string]string {
+	caller, _ := requestCaller(ctx, deps)
+	if tok := secrets.get(tenant, session, holderOf(caller)); tok != "" {
 		return map[string]string{"X-Lenny-Upload-Token": tok}
 	}
 	return nil

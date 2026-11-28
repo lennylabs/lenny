@@ -511,8 +511,8 @@ func (s *Store) create(ctx context.Context, sess sessionstore.Session, before be
 	})
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		// spec: §7.1 (uploadToken format and security properties) — the
-		// partial unique index of migration 0209 refuses a second live
+		// §7.1 (uploadToken format and security properties) — the
+		// partial unique index of migration 0208 refuses a second live
 		// session of one user with one upload token digest.
 		if pgErr.ConstraintName == uploadDigestIndex {
 			return sessionstore.ErrUploadDigestInUse
@@ -522,7 +522,7 @@ func (s *Store) create(ctx context.Context, sess sessionstore.Session, before be
 	return err
 }
 
-// uploadDigestIndex is the partial unique index of migration 0209 over
+// uploadDigestIndex is the partial unique index of migration 0208 over
 // (tenant_id, user_id, upload_token_digest) for sessions in created or
 // finalizing.
 const uploadDigestIndex = "idx_sessions_upload_token_digest_live"
@@ -1817,7 +1817,7 @@ func scanSession(row pgx.Row) (sessionstore.Session, error) {
 		// §7.1 — upload_token_consumed_at from migration 0205. NULL until
 		// FinalizeWorkspace consumes the uploadToken.
 		&uploadTokenConsumedAt,
-		// §7.1 — upload_phase from migration 0209.
+		// §7.1 — upload_phase from migration 0208.
 		&s.UploadPhase,
 	); err != nil {
 		return sessionstore.Session{}, err

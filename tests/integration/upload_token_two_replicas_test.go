@@ -61,7 +61,7 @@ func replicaRequest(h http.Handler, method, path string, body []byte, headers ma
 // replica a after the upload on replica b failed, an upload on replica b
 // after the finalize was not refused with 410 UPLOAD_TOKEN_CONSUMED (the
 // consumed mark is not read from the row), or the partial unique index of
-// migration 0209 did not refuse a second live session of the user with the
+// migration 0208 did not refuse a second live session of the user with the
 // same digest, or refused one after the first left created and finalizing.
 func TestUploadTokenWorksAcrossTwoReplicasOverPostgres(t *testing.T) {
 	pg := sharedDatabase(t)

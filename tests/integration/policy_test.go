@@ -46,7 +46,7 @@ func (c policyClient) do(method, path, tenant, user, roles string, body any) (in
 	var reader io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
-		// spec: §7.1 (Normal Flow) — a session create carries the digest of
+		// §7.1 (Normal Flow) — a session create carries the digest of
 		// a fresh upload token, as a client sends it.
 		if method == http.MethodPost && path == "/v1/sessions" {
 			b, _ = uploadtokentest.WithDigest(b)

@@ -184,7 +184,7 @@ func buildGoHelper(t *testing.T) string {
 // t.Cleanup closes it.
 func newGateway(t *testing.T) *httptest.Server {
 	t.Helper()
-	// spec: §7.1 (uploadToken format and security properties), §7.4
+	// §7.1 (uploadToken format and security properties), §7.4
 	// (Upload authorization) — the gateway verifies the upload token as
 	// production does, so the SDK's finalize round trip carries the token
 	// the SDK generated and whose digest its create sent.

@@ -454,7 +454,7 @@ func (d *Driver) CreateSessionWithOptions(ctx context.Context, tenantID, runtime
 	// match needs the same profile on the session record. Without
 	// this override the gateway falls back to its default
 	// (`sandboxed`) and the lookup misses every pool.
-	// spec: §7.1 (uploadToken format and security properties) — the
+	// §7.1 (uploadToken format and security properties) — the
 	// driver is the client of the upload phase: it generates the upload
 	// token and sends its digest.
 	secret, digest := uploadtokentest.NewSecret()

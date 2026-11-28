@@ -84,3 +84,27 @@ func TestCreateWritesTheUploadPhaseMarker(t *testing.T) {
 		}
 	}
 }
+
+// TestUpdateKeepsTheUploadPhaseMarker pins that a store write never changes
+// the §7.1 upload phase marker a row was inserted with, as the Postgres
+// store's UPDATE never writes upload_phase.
+//
+// spec: §7.1 (Normal Flow), §12.3 (Postgres HA Requirements)
+func TestUpdateKeepsTheUploadPhaseMarker(t *testing.T) {
+	st := memstore.New()
+	ctx := context.Background()
+	row := sessionstore.Session{ID: "s-phase", TenantID: "acme", UserID: "alice@acme.com", State: session.StateCreated}
+	if err := st.Create(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Update(ctx, "acme", "s-phase", func(s *sessionstore.Session) error {
+		s.UploadPhase = sessionstore.UploadPhaseSecret
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.UploadPhase != sessionstore.UploadPhaseNone {
+		t.Errorf("UploadPhase after an Update that set secret = %q, want none", got.UploadPhase)
+	}
+}

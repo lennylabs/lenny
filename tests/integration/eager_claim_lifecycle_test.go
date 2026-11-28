@@ -278,7 +278,7 @@ func TestEagerClaimLifecycleCreateUploadFinalizeStart(t *testing.T) {
 		Blobs:                   blobs,
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobs})
-	// spec: §7.1 (Normal Flow) — the test client generates an upload token
+	// §7.1 (Normal Flow) — the test client generates an upload token
 	// for each session it creates and presents it on upload and finalize.
 	h := uploadtokentest.Wrap(ownerprincipal.Wrap(apifront.Handler(srv), ownerprincipal.Alice))
 

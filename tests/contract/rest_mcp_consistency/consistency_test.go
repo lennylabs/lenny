@@ -50,7 +50,7 @@ func newConsistencyServers(t *testing.T, tenant string) (*httptest.Server, *http
 
 	rest := sessionserver.New(store, sessionserver.Options{DevTenantHeader: true})
 	toolwire.Attach(t, rest, platformtools.Options{Store: store, Memory: mem})
-	// spec: §7.1 — the REST client of these parity tests generates an
+	// §7.1 — the REST client of these parity tests generates an
 	// upload token for each session it creates and presents it on finalize,
 	// as an SDK does.
 	tsREST := httptest.NewServer(ownerprincipal.Wrap(uploadtokentest.Wrap(apifront.Handler(rest)), ownerprincipal.Alice))
@@ -242,7 +242,7 @@ func TestRESTMCPSessionLifecycle(t *testing.T) {
 	if mcpID == "" {
 		t.Fatalf("MCP create returned no sessionId: %v", mcpPayload)
 	}
-	// spec: §15.2.1 rule 1 — the MCP tool routes through the shared §15.1
+	// §15.2.1 rule 1 — the MCP tool routes through the shared §15.1
 	// service, so it returns the same initial `created` state the REST
 	// surface returns. F-15.2.4. spec: §7.1 — no result carries the upload
 	// token, which the tool generated and keeps.

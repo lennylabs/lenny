@@ -143,7 +143,7 @@ func TestSessionNewWorkspaceStagesAndStarts_spec_26_2(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("call order = %v, want %v", got, want)
 	}
-	// spec: §7.1 (Normal Flow) — the create sends the digest of the upload
+	// §7.1 (Normal Flow) — the create sends the digest of the upload
 	// token the CLI drew, and the upload presents that token.
 	if sum := sha256.Sum256([]byte(g.gotToken)); g.gotToken == "" || hex.EncodeToString(sum[:]) != g.createDigest {
 		t.Errorf("upload token %q does not match the create digest %q", g.gotToken, g.createDigest)

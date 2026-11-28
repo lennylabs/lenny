@@ -886,7 +886,7 @@ func (h *Harness) TryStartSession(r *Replica) (string, int, map[string]any) {
 // concurrent pool the create already reserved the session's slot.
 func (h *Harness) CreateSession(r *Replica) string {
 	h.T.Helper()
-	// spec: §7.1 (uploadToken format and security properties) — the
+	// §7.1 (uploadToken format and security properties) — the
 	// harness's upload client generates the upload token, sends its digest,
 	// and keeps the token (UploadToken).
 	code, body := h.Do(r, http.MethodPost, "/v1/sessions", sessionserver.CreateSessionRequest{

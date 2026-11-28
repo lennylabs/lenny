@@ -25,8 +25,8 @@ func sendKeyed(h http.Handler, body string) *httptest.ResponseRecorder {
 
 // TestReuseRefusalCarriesNoStoredBodyHash pins that the 422
 // IDEMPOTENCY_KEY_REUSED envelope carries no hash of the stored body, in
-// its details or its message, because the stored body holds the
-// uploadTokenDigest of the request that created the record.
+// its details or its message: a stored create body carries the digest of
+// the first caller's upload token.
 //
 // spec: §11.5 (Idempotency)
 func TestReuseRefusalCarriesNoStoredBodyHash(t *testing.T) {

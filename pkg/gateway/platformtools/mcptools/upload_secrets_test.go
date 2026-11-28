@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lennylabs/lenny/pkg/auth/authmw"
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/gateway/platformtools/mcp"
 	"github.com/lennylabs/lenny/pkg/gateway/platformtools/mcptools"
@@ -133,5 +134,35 @@ func TestKeptTokenExpiresWithTheUploadTokenLifetime(t *testing.T) {
 		if _, ok := f.svc.headers["X-Lenny-Upload-Token"]; ok {
 			t.Errorf("%s: the token was presented after its lifetime", tc.name)
 		}
+	}
+}
+
+// TestKeptTokenIsPresentedOnlyToItsCreator pins that the kept token is
+// presented only to the caller whose lenny/create_session kept it: another
+// credential of the same user with another origin gets no header, and a
+// runtime reaching the tool through the pod tool bridge (caller type agent)
+// gets none either.
+//
+// spec: §7.1 (Normal Flow), §15.2 (MCP API)
+func TestKeptTokenIsPresentedOnlyToItsCreator(t *testing.T) {
+	f := newKeeperFixture(t, 0)
+	f.call(t, "lenny/create_session", `{"runtimeRef":"echo"}`)
+	for name, p := range map[string]authmw.Principal{
+		"another origin":  {Subject: ownerprincipal.Alice, Origin: "playground"},
+		"the pod runtime": {Subject: ownerprincipal.Alice, SessionID: "s9", CallerType: "agent"},
+	} {
+		f.svc.headers = nil
+		ctx := authmw.WithPrincipal(context.Background(), p)
+		if _, ok, err := f.srv.DispatchTool(ctx, "lenny/finalize_workspace", json.RawMessage(`{"sessionId":"s1"}`)); !ok || err != nil {
+			t.Fatalf("%s: ok=%v err=%v", name, ok, err)
+		}
+		if tok := f.svc.headers["X-Lenny-Upload-Token"]; tok != "" {
+			t.Errorf("%s was presented the kept token", name)
+		}
+	}
+	f.svc.headers = nil
+	f.call(t, "lenny/finalize_workspace", `{"sessionId":"s1"}`)
+	if f.svc.headers["X-Lenny-Upload-Token"] == "" {
+		t.Error("the creating caller was not presented its token")
 	}
 }

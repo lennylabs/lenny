@@ -112,3 +112,32 @@ func firstField(fields []any) (string, bool) {
 	f, ok := m["field"].(string)
 	return f, ok
 }
+
+// TestDigestRefusalReadsTheFirstValueAndSkipsUploadRoutes pins that bytes
+// after the JSON object do not hide uploadTokenDigest from the refusal, as
+// the handlers' decoders read only the first value, and that the upload
+// routes, whose bodies are file content read after the upload token check,
+// reach their handlers unread.
+//
+// spec: §7.1 (Normal Flow), §7.4 (Upload Safety)
+func TestDigestRefusalReadsTheFirstValueAndSkipsUploadRoutes(t *testing.T) {
+	rec := &bodyRecorder{}
+	var routes []seam.Route
+	for _, p := range []string{"/v1/sessions/{id}/eval", "/v1/sessions/{id}/upload", "/v1/sessions/{id}/upload-archive"} {
+		routes = append(routes, seam.Route{Listener: seam.ListenerClient, Method: http.MethodPost, Pattern: p, Access: seam.AccessTenant, Handler: rec})
+	}
+	_, p := build(t, &fakeChecks{}, false, routes...)
+	h := p.Handler(seam.ListenerClient)
+	body := []byte(`{"uploadTokenDigest":"` + strings.Repeat("a", 64) + `"}`)
+
+	rec.got = nil
+	if code, env := postBody(h, "/v1/sessions/s1/eval", "application/json", append(append([]byte{}, body...), []byte(" trailing")...)); code != http.StatusBadRequest || env.Error.Code != "VALIDATION_ERROR" || rec.got != nil {
+		t.Errorf("trailing bytes after the object = %d %+v, want 400 before the handler", code, env.Error)
+	}
+	for _, path := range []string{"/v1/sessions/s1/upload", "/v1/sessions/s1/upload-archive"} {
+		rec.got = nil
+		if code, _ := postBody(h, path, "", body); code != http.StatusNoContent || !bytes.Equal(rec.got, body) {
+			t.Errorf("%s = %d, want the handler to receive the body unread", path, code)
+		}
+	}
+}

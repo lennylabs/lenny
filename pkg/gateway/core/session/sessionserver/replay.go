@@ -116,7 +116,7 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"fields": []map[string]string{{"field": "targetRuntime"}}})
 		return
 	}
-	// spec: §7.1 (uploadToken format and security properties); §15.1
+	// §7.1 (uploadToken format and security properties); §15.1
 	// (Session Replay Semantics) — replay opens an upload phase for the new
 	// session, so it requires the digest of the upload token the client
 	// generated, as create does.
@@ -248,7 +248,7 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 		s.undoDerivedWrites(r.Context(), tenantID, replayedID)
 		return
 	}
-	// spec: §7.1 (uploadToken format and security properties); §15.1
+	// §7.1 (uploadToken format and security properties); §15.1
 	// (Session Replay Semantics) — the replayed row records the client's
 	// digest and never the source session's.
 	s.openUploadPhase(&replayed, req.UploadTokenDigest)
@@ -256,7 +256,7 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 		// spec: §7.1 (Atomicity of session creation (steps 2–8)) — every
 		// insert failure releases the create-time claim.
 		s.rollbackClaim(r.Context(), createClaim, replayedID)
-		// spec: §7.1 (uploadToken format and security properties) — a
+		// §7.1 (uploadToken format and security properties) — a
 		// digest another live session of the user records inserts nothing.
 		if errors.Is(err, sessionstore.ErrUploadDigestInUse) {
 			s.undoDerivedWrites(r.Context(), tenantID, replayedID)

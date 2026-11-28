@@ -65,7 +65,7 @@ func TestErasureLeavesNoRawUserIDInTheBillingEventsOfDrainedSessions(t *testing.
 		t.Helper()
 		body := map[string]any{"runtimeRef": "echo"}
 		if path == "/v1/sessions" {
-			// spec: §7.1 (Normal Flow) — a create that opens an upload phase
+			// §7.1 (Normal Flow) — a create that opens an upload phase
 			// carries the digest of a fresh upload token.
 			_, body["uploadTokenDigest"] = uploadtokentest.NewSecret()
 		}
