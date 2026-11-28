@@ -1,6 +1,6 @@
 # Flaky test fixes and gate coverage across tiers
 
-Status: `In progress`, revision 3, 2026-11-27.
+Status: `In progress`, revision 4, 2026-11-28.
 
 ## Problem
 

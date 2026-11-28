@@ -22,6 +22,16 @@ Step 0181.S4 builds CV-1 to CV-4 and measures the time they add to the check bef
 
 Recommendation: given after the measurement, in the step's digest and in this entry.
 
+### O4 The coverage floor for the call sites of 0181.S5
+
+`lenny-test coverage --diff main --threshold 0.80 --require-gate` on the profile of gate run `20b4ea9fa1e6343157d47925` (step 0181.S5, `975831960`) reads 13 of 24 changed lines (54.2%). The 11 uncovered lines are the calls of `terminateContainer` and `withDefaults` inside the fixtures that start or stop a container: the cleanup registrations of `StartRedis`, `StartMinIO`, `StartFakeGCS`, `finishPostgres`, and `RunPromtoolRuleTest`; `Redis.Stop`, `MinIO.Stop`, `Postgres.Stop`, and `SharedPostgres.Stop`; `terminateRedisCluster`; and the `withDefaults` call in `StartRedis`. The component tests reach them, and the profile measures the unit run alone (O3). `terminateContainer` and `RedisOptions.withDefaults`, which decide the bounds, are covered at 100%.
+
+- **(a) Waive the floor for the 11 call sites** as wiring code, as the owner did for the call sites of the GATE-I18 retry ("RF-W: waive", 2026-11-27), and record the waiver in the step's digest.
+- **(b) Add unit tests of the Stop methods and `terminateRedisCluster`** through a container that records the context `Terminate` receives, which covers 5 more lines (18 of 24, 75%), and waive the 6 cleanup registrations and the `withDefaults` call. The step then needs another gate run on its new head.
+- **(c) Hold the step** until step 0181.S4 lands and O3 adopts coverage across tiers, so the component tests count toward the floor.
+
+Recommendation: (a). The bound is a single constant applied by one function, both covered; the call sites pass a container along and decide nothing, and (b) still needs a waiver.
+
 ## Decisions
 
 1. **The Postgres start timeout (GC-1, O1).** `PostgresOptions.withDefaults` raises the default `StartupTimeout` from 30 to 60 seconds, the bound of the MinIO and fake GCS fixtures, and `SharedPostgres` takes the same default through it. The timeout bounds each attempt of the retry `startContainer` runs while the session's reaper is not running (GATE-I18), so a start that waits for a stopped reaper keeps its full 60 seconds. The next runs of the gate-main workflow show whether the timeout recurs. Step 0181.S2 builds it and closes GATE-I16. The options not chosen were (b), keeping 30 seconds and bounding how many Postgres containers one test binary starts at once with a semaphore in `runPostgres`, and (c), both. Owner's answer to GC-1 on the M3 readiness decision page, answered in chat 2026-11-27, with the words "GC-1: (a)".
