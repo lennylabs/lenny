@@ -26,3 +26,5 @@ With an identity provider that names the client in another claim, 0138's webhook
 ## Suggested resolution
 
 Raise an open decision of change 0138 when its client identity is built, with options such as a client-claim setting of 0138's own, or `azp` and `client_id` only with the limit documented in the operator guide. Open decision O18 of change 0178 states where the question goes.
+
+The owner answered O18 of change 0178 with option (a) on 2026-11-27 (0178 decision 17, IP-18): 0178's open decision O12 closes with no answer, and this issue is raised as an open decision of change 0138 when its client identity is built. "Open decisions" in 0138's records points to it.

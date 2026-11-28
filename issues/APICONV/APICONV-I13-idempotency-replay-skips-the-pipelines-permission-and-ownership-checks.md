@@ -1,9 +1,10 @@
 ---
 id: APICONV-I13
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0178.S4
 ---
 
 # An idempotent replay of a session route skips the request pipeline's permission gate and ownership check
@@ -30,3 +31,5 @@ A caller of the subject whose permission was revoked, or who no longer passes th
 Run the idempotency lookup of every stored REST route, the session-creating routes included, inside the pipeline after `guard` on the client listener, so a replay passes the route's permission gate and, on a session route, its ownership check by construction. Before every replay, run the §11.4 gate and the Article 18 restriction; on a session-creating route or tool, also the creating-caller check, the §12.8 fence, the §10.6 environment admission, and the §27.5 playground runtime boundary; and on `lenny/delegate_task`, the creating-caller check, the user gate, the ownership check of the parent, and the §10.6 admission of the target. Change 0178 states it as IP-7, under its open decision O19.
 
 The issue stays `open` until the owner answers O19 of change 0178; under O19 (a) or (b), step 0178.S4 closes it.
+
+The owner answered O19 of change 0178 with option (a) on 2026-11-27 (0178 decision 18, IP-19). Step 0178.S4 closes this issue.

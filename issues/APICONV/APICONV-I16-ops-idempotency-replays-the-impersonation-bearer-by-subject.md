@@ -1,9 +1,10 @@
 ---
 id: APICONV-I16
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0178.S6
 ---
 
 # lenny-ops idempotency stores and replays the impersonation bearer to any caller with the same subject
@@ -29,3 +30,5 @@ Any holder of a token with the same service-account `sub` that knows the key rep
 State in §25.4 that a record is matched on the key, the caller, the endpoint, and a SHA-256 of the request body, and that a mismatch answers `422 IDEMPOTENCY_KEY_REUSED`; that a response carrying a credential is not stored, as §11.5 does for the gateway; and that a replay through the MCP bridge runs the bridge's scope gate first. Have `opsidem` compare the endpoint and the body hash, skip storing a response that a handler marks as carrying a credential, with the impersonation proxy and any tool whose response carries a token marked, and run the scope gate before a replay. Add tests that a replay of `admin.start_impersonation` executes again and writes its audit row, that the same key on another path is refused, and that a token without the tool's scope is refused on a replay.
 
 Open decision O20 of change 0178 asks whether a new step of 0178 fixes it, a change of its own does, or the issue stays unscheduled.
+
+The owner answered O20 of change 0178 with option (a) on 2026-11-27 (0178 decision 19, IP-20): step 0178.S6 fixes the `lenny-ops` records and closes this issue. The owner asked for an in-depth review of `pkg/ops/opsidem` against the gateway's idempotency design, which started on 2026-11-27; the step starts after it reports.

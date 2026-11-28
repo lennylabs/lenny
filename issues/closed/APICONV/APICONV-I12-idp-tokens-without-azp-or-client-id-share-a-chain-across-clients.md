@@ -1,10 +1,11 @@
 ---
 id: APICONV-I12
-status: planned
+status: closed
 kind: spec-defect
 severity: low
 requirements: []
-change: 0178.S3
+closed: obsolete
+closed-by: 0178
 ---
 
 # IdP tokens that name the client in neither azp nor client_id share a rotation chain across client applications
@@ -26,3 +27,5 @@ Another client application of the user that knows the key and the body receives 
 ## Suggested resolution
 
 Decision 11 of change 0178 (owner's answer to IP-10, 2026-11-27, option (a)): the operator setting `auth.oidc.clientIdClaim`, default unset, names the claim the gateway reads ahead of `azp` and `client_id`. Step 0178.S3 builds it.
+
+Closed as obsolete on 2026-11-27. Decision 16 of change 0178 (the owner's answer to IP-17, option (a)) withdraws decision 11 and the setting `auth.oidc.clientIdClaim`, and decision 12 withdraws the rotation chain under design C, so no record scope names a client and the gap has no subject. `stored_by_client` records `azp`, else `client_id`, as attribution only.

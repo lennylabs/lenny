@@ -1,9 +1,10 @@
 ---
 id: UPLOAD-I18
-status: open
+status: planned
 kind: build-gap
 severity: low
 requirements: []
+change: 0182.S2
 ---
 
 # The key before a row planted with a plain INSERT is never retired or deleted
@@ -28,3 +29,5 @@ The key that was active when a database writer planted a row keeps verifying aft
 ## Suggested resolution
 
 Either `Insert` sets `retire_after` and `delete_after` on every earlier row of the purpose whose values are unset or later (`rotation_slot < n` rather than `rotation_slot = n - 1`), so a gap in the retirement chain closes on the next write, or the runbook's escalation names a row below the noted slot whose `delete_after` stays unset as a sign of a write from outside the gateway. The first option changes a rule of §7.1 and §12.3 and needs a change.
+
+Decision 3 of change 0182 (UC-3 (a), 2026-11-27) cancels step 0177.S5 and removes the key ring, `platform_signing_keys`, and the runbook in step 0182.S2, which closes this issue as obsolete.

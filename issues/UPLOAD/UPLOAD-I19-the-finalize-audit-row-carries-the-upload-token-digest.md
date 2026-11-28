@@ -1,9 +1,10 @@
 ---
 id: UPLOAD-I19
-status: open
+status: planned
 kind: build-gap
 severity: low
 requirements: []
+change: 0182.S1
 ---
 
 # The finalize audit event and the idempotency 422 details carry material derived from the upload credential
@@ -27,3 +28,5 @@ While the gateway mints the token, the digest of a 256-bit HMAC value gives an a
 Drop the digest from the `session.finalize_workspace` detail and `storedHash` from the `422` details. The row keeps `session_id`, which identifies the same session the digest did, so the correlation with the session's uploads runs on `session_id`, which the `session.upload` audit rows carry. State in §7.1 that the finalize audit row carries no material derived from the upload credential, and correct the code comment's citation.
 
 Change 0182 does this in step 0182.S1 (US-3 of 0182). The issue stays `open` until the owner answers O1 of change 0182, the choice of design; under an answer that keeps a gateway-minted token, the digest of a 256-bit value gives a reader nothing to guess, and the issue is reassessed.
+
+The owner chose design C on 2026-11-27 (decision 1 of change 0182, UC-1 (a)). Step 0182.S1 drops the digest from the audit detail and `storedHash` from the `422` details and closes this issue.
