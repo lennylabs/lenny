@@ -176,9 +176,7 @@ func (s *SharedPostgres) Stop() error {
 	if s.container == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := s.container.Terminate(ctx); err != nil {
+	if err := terminateContainer(s.container); err != nil {
 		return fmt.Errorf("terminate the shared postgres container: %w", err)
 	}
 	return nil

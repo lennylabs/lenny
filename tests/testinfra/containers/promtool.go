@@ -79,11 +79,7 @@ func RunPromtoolRuleTest(t testing.TB, rulesYAML, testYAML []byte) PromtoolResul
 	if err != nil {
 		t.Fatalf("RunPromtoolRuleTest: start container: %v", err)
 	}
-	t.Cleanup(func() {
-		stopCtx, stopCancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer stopCancel()
-		_ = container.Terminate(stopCtx)
-	})
+	t.Cleanup(func() { _ = terminateContainer(container) })
 
 	ctx, cancel := context.WithTimeout(context.Background(), promtoolTimeout)
 	defer cancel()
