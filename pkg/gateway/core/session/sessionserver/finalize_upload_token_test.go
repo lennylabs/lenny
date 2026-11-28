@@ -76,7 +76,7 @@ func newFinalizeTokenFixture(t *testing.T) *finalizeTokenFixture {
 			UploadPhase: sessionstore.UploadPhaseSecret, UploadTokenDigest: d,
 			UploadTokenExpiry: now.Add(uploadtoken.DefaultTTL),
 		}
-		if err := f.store.Store.Create(context.Background(), row); err != nil {
+		if err := f.store.Create(context.Background(), row); err != nil {
 			t.Fatalf("seed %s: %v", id, err)
 		}
 	}

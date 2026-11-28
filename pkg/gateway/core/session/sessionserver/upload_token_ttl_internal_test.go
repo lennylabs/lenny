@@ -5,7 +5,6 @@ package sessionserver
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,15 +18,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 )
-
-// jsonDecodeRaw decodes a JSON body into into.
-func jsonDecodeRaw(b []byte, into any) error { return json.Unmarshal(b, into) }
-
-// decodeJSON is a tiny JSON-decode helper used by tests in this package.
-func decodeJSON(t *testing.T, b []byte, into any) error {
-	t.Helper()
-	return jsonDecodeRaw(b, into)
-}
 
 // createWithDigest posts a create carrying digest and returns the response.
 func createWithDigest(t *testing.T, srv *Server, digest string) *httptest.ResponseRecorder {
