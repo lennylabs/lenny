@@ -90,10 +90,10 @@ curl -s -X PUT http://localhost:8080/v1/admin/runtimes/claude-worker \
 
 ## Step 3: Create a Session
 
-Create a session using the runtime that has connector access. The create request carries the digest of an upload token that you generate; the finalize in the next step carries the token itself (on macOS, use `shasum -a 256` in place of `sha256sum`):
+Create a session using the runtime that has connector access. The create request carries the digest of an upload token that the client generates; the finalize in the next step carries the token itself (on macOS, use `shasum -a 256` in place of `sha256sum`):
 
 ```bash
-UPLOAD_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
 UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
 
 curl -s -X POST http://localhost:8080/v1/sessions \

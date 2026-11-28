@@ -146,11 +146,11 @@ The stream sends Server-Sent Events: `agent_output`, `status_change`, and (for r
 
 ### Upload and finalize a workspace
 
-A session that the one-shot `start` endpoint creates takes its files from the request and accepts no uploads. To upload files, create the session with `POST /v1/sessions`. The create request carries the digest of an upload token that you generate, and the uploads and the finalize carry the token itself. Each upload returns an `uploadRef`, and the finalize body binds a workspace plan that names it:
+A session that the one-shot `start` endpoint creates takes its files from the request and accepts no uploads. To upload files, create the session with `POST /v1/sessions`. The create request carries the digest of an upload token that the client generates, and the uploads and the finalize carry the token itself. Each upload returns an `uploadRef`, and the finalize body binds a workspace plan that names it:
 
 ```bash
 # Generate the session's upload token and its digest (on macOS, use shasum -a 256)
-UPLOAD_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
 UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
 
 SESSION_ID=$(curl -sk -X POST https://localhost:8443/v1/sessions \

@@ -25,11 +25,11 @@ Lenny supports two ways to build on completed sessions: derive (fork a session's
 
 Run a session through the standard lifecycle:
 
-Each session that opens an upload phase (create, derive, and replay) needs a new upload token that you generate: the request carries the token's SHA-256 digest, and the uploads and the finalize carry the token. The `new_upload_token` helper below sets both. On macOS, use `shasum -a 256` in place of `sha256sum`.
+Each session that opens an upload phase (create, derive, and replay) needs a new upload token that the client generates: the request carries the token's SHA-256 digest, and the uploads and the finalize carry the token. The `new_upload_token` helper below sets both. On macOS, use `shasum -a 256` in place of `sha256sum`.
 
 ```bash
 new_upload_token() {
-  UPLOAD_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+  UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
   UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
 }
 
@@ -92,7 +92,7 @@ Expected response:
 }
 ```
 
-The derived session starts in `created` state and holds a copy of the source's workspace. Files you upload are applied over that copy, so an uploaded file replaces the copied file at the same path. You can upload additional files with the token whose digest the derive request sent, finalize, and start it:
+The derived session starts in `created` state and holds a copy of the source's workspace. Uploaded files are applied over that copy, so an uploaded file replaces the copied file at the same path. Upload additional files with the token whose digest the derive request sent, finalize, and start it:
 
 ```bash
 DERIVED_ID=$(echo $DERIVED | jq -r '.session_id')

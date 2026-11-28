@@ -100,11 +100,11 @@ The upload token authorizes the uploads and the finalize of a session while it i
 - **Sessions with no upload phase.** `POST /v1/sessions/start`, every other route, and every MCP tool refuse a body that carries `uploadTokenDigest` with `400 VALIDATION_ERROR` and `details.fields[0].field` set to `uploadTokenDigest`. A session that `POST /v1/sessions/start` creates, and a child session that a delegation creates, has no upload phase, and the gateway refuses every upload and finalize request for it with `401 UPLOAD_TOKEN_INVALID`.
 - **Retries.** A retry under the same `Idempotency-Key` sends the same body, the digest included. A client that can restart between the create and its retry persists the token with the idempotency key and the body, or persists a seed from which it derives the same token (see [Idempotency](#idempotency)).
 
-The gateway checks a presented token after the route's ownership check, in this order:
+The route's ownership check runs first and answers a session that does not exist, or that the caller does not own, with `404 RESOURCE_NOT_FOUND`. The gateway then checks the presented token in this order:
 
 | Condition | Response |
 | :-------- | :------- |
-| The session does not exist | `401 UPLOAD_TOKEN_INVALID` |
+| The session's row no longer exists | `401 UPLOAD_TOKEN_INVALID` |
 | The session has no upload phase | `401 UPLOAD_TOKEN_INVALID`, whatever the header carries |
 | The header is absent, is not 43 to 128 base64url characters, or its SHA-256 differs from the recorded digest | `401 UPLOAD_TOKEN_INVALID` |
 | The recorded expiry is unset or has passed | `401 UPLOAD_TOKEN_EXPIRED` |
@@ -115,11 +115,11 @@ A token presented for another session fails the digest comparison, so it is refu
 Generate a token and its digest with standard tools:
 
 ```bash
-UPLOAD_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
 UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
 ```
 
-On macOS, use `shasum -a 256` in place of `sha256sum`, and `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='` in place of the `basenc` pipeline.
+On macOS, use `shasum -a 256` in place of `sha256sum`.
 
 ### POST /v1/sessions/{id}/upload
 

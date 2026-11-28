@@ -99,7 +99,7 @@ The client generates an upload token for each session and sends its digest in `u
 
 ```bash
 # Generate the session's upload token and its digest
-UPLOAD_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
 UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
 
 curl -s -X POST "$LENNY_URL/v1/sessions" \
@@ -119,7 +119,7 @@ curl -s -X POST "$LENNY_URL/v1/sessions" \
 
 # Create a session with a new upload token and save its ID; each session
 # needs its own token
-UPLOAD_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
 UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
 CREATE_RESP=$(curl -s -X POST "$LENNY_URL/v1/sessions" \
   -H "Authorization: Bearer $TOKEN" \
@@ -437,7 +437,7 @@ curl -s -X DELETE "$LENNY_URL/v1/credentials/cred_abc123" \
 # Each derived or replayed session gets a new upload token, generated as
 # for a create, whose digest the request carries
 new_upload_token() {
-  UPLOAD_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+  UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
   UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
 }
 
@@ -513,7 +513,7 @@ echo "=== Lenny Session Lifecycle ==="
 
 # 1. Create session with a new upload token
 echo -e "\n1. Creating session..."
-UPLOAD_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
 UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
 CREATE_RESP=$(curl -s -X POST "$LENNY/v1/sessions" \
   "${AUTH[@]}" \

@@ -120,7 +120,7 @@ All REST API endpoints return errors using a canonical JSON envelope:
 
 | Code | Category | HTTP | Retryable | Description | Recommended Action |
 |---|---|---|---|---|---|
-| `UPLOAD_TOKEN_INVALID` | `PERMANENT` | 401 | No | The upload or finalize request carries no upload token, a token of the wrong format, or a token whose digest differs from the one the session's create sent; or the session has no upload phase, such as a session that `POST /v1/sessions/start` created, or does not exist | Present the token whose digest the create sent, in `X-Lenny-Upload-Token`. A session with no upload phase accepts no upload or finalize. |
+| `UPLOAD_TOKEN_INVALID` | `PERMANENT` | 401 | No | The upload or finalize request carries no upload token, a token of the wrong format, or a token whose digest differs from the one the session's create sent; or the session has no upload phase, such as a session that `POST /v1/sessions/start` created | Present the token whose digest the create sent, in `X-Lenny-Upload-Token`. A session with no upload phase accepts no upload or finalize. |
 | `UPLOAD_TOKEN_EXPIRED` | `PERMANENT` | 401 | No | The session's upload token expired at its creation time plus `maxCreatedStateTimeoutSeconds` | Create a new session. |
 | `UPLOAD_TOKEN_CONSUMED` | `PERMANENT` | 410 | No | Upload token already used by `FinalizeWorkspace` | Cannot upload after finalization. |
 | `DERIVE_ON_LIVE_SESSION` | `PERMANENT` | 409 | No | Derive from non-terminal session without `allowStale: true` | Set `allowStale: true` or wait for session to complete. |

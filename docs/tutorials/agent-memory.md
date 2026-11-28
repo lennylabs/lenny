@@ -30,7 +30,7 @@ Start a session and send a message that causes the agent to write memories:
 
 ```bash
 # Generate the session's upload token; the create sends its digest
-UPLOAD_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
 UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
 SESSION_ID=$(curl -s -X POST http://localhost:8080/v1/sessions \
   -H "Content-Type: application/json" \
@@ -91,7 +91,7 @@ Start a new session for the same user. The agent can query memories from previou
 
 ```bash
 # Each session gets a new upload token
-NEW_TOKEN=$(openssl rand 32 | basenc --base64url | tr -d '=')
+NEW_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
 NEW_TOKEN_DIGEST=$(printf %s "$NEW_TOKEN" | sha256sum | cut -d' ' -f1)
 NEW_SESSION_ID=$(curl -s -X POST http://localhost:8080/v1/sessions \
   -H "Content-Type: application/json" \
