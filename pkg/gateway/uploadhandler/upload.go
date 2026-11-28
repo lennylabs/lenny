@@ -124,7 +124,8 @@ const (
 // The handler:
 //
 //  1. Looks up the session row in the active tenant.
-//  2. Validates the §7.1 uploadToken (`X-Lenny-Upload-Token` header).
+//  2. Verifies the §7.1 upload token (`X-Lenny-Upload-Token` header)
+//     against the session row.
 //  3. Validates the session is in a state that permits upload.
 //  4. Streams the request body into the blob store keyed by a new
 //     part_id under the session's tenant+session prefix.
@@ -812,8 +813,6 @@ func (h *Handler) writeUploadTokenError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, seam.ErrUploadTokenExpired):
 		h.writeError(w, http.StatusUnauthorized, "UPLOAD_TOKEN_EXPIRED", "upload token has expired", nil)
-	case errors.Is(err, seam.ErrUploadTokenMismatch):
-		h.writeError(w, http.StatusForbidden, "UPLOAD_TOKEN_MISMATCH", "upload token does not match session id", nil)
 	case errors.Is(err, seam.ErrUploadTokenConsumed):
 		h.writeError(w, http.StatusGone, "UPLOAD_TOKEN_CONSUMED", "upload token already consumed", nil)
 	case errors.Is(err, seam.ErrUploadTokenInvalid):

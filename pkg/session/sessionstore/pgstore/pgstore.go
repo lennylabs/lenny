@@ -171,7 +171,8 @@ const selectList = `id::text, tenant_id, user_id, state, runtime_ref, pool_ref,
 	COALESCE(input_wait_id, ''),
 	expiry_warned_cap_seconds,
 	terminal_pipeline_done_at,
-	upload_token_consumed_at`
+	upload_token_consumed_at,
+	upload_phase`
 
 // Create persists a fresh session row. root_session_id defaults to the
 // session's own id when the caller did not stamp one (a standalone
@@ -299,7 +300,8 @@ func (s *Store) create(ctx context.Context, sess sessionstore.Session, before be
 		input_wait_id,
 		expiry_warned_cap_seconds,
 		terminal_pipeline_done_at,
-		upload_token_consumed_at
+		upload_token_consumed_at,
+		upload_phase
 	) VALUES (
 		$1::uuid, $2, $3, $4, $5, $6, $7,
 		NULLIF($8, '')::uuid,
@@ -359,7 +361,10 @@ func (s *Store) create(ctx context.Context, sess sessionstore.Session, before be
 		-- §7.1 upload_token_consumed_at; NULL except for a session that
 		-- create-and-start writes in running, whose token is consumed at
 		-- creation.
-		$65
+		$65,
+		-- §7.1 upload_phase; 'secret' when the creation recorded a client
+		-- digest, 'none' otherwise.
+		$66
 	)`
 
 	expID, expVariant, expInherited := experimentCols(sess.ExperimentContext)
@@ -489,7 +494,9 @@ func (s *Store) create(ctx context.Context, sess sessionstore.Session, before be
 			// $64 — §7.1 pipeline mark; a zero time persists as NULL.
 			pgtenant.NullTime(sess.TerminalPipelineDoneAt),
 			// $65 — §7.1 upload_token_consumed_at; a zero time persists as NULL.
-			pgtenant.NullTime(sess.UploadTokenConsumedAt))
+			pgtenant.NullTime(sess.UploadTokenConsumedAt),
+			// $66 — §7.1 upload_phase; a row that sets no marker has none.
+			sessionstore.UploadPhaseOf(sess.UploadPhase))
 		if err != nil {
 			return err
 		}
@@ -504,10 +511,21 @@ func (s *Store) create(ctx context.Context, sess sessionstore.Session, before be
 	})
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		// spec: §7.1 (uploadToken format and security properties) — the
+		// partial unique index of migration 0209 refuses a second live
+		// session of one user with one upload token digest.
+		if pgErr.ConstraintName == uploadDigestIndex {
+			return sessionstore.ErrUploadDigestInUse
+		}
 		return sessionstore.ErrAlreadyExists
 	}
 	return err
 }
+
+// uploadDigestIndex is the partial unique index of migration 0209 over
+// (tenant_id, user_id, upload_token_digest) for sessions in created or
+// finalizing.
+const uploadDigestIndex = "idx_sessions_upload_token_digest_live"
 
 // Get returns the session row keyed by (tenantID, id). A cross-tenant
 // miss is indistinguishable from a missing row (§4.2 isolation).
@@ -1799,6 +1817,8 @@ func scanSession(row pgx.Row) (sessionstore.Session, error) {
 		// §7.1 — upload_token_consumed_at from migration 0205. NULL until
 		// FinalizeWorkspace consumes the uploadToken.
 		&uploadTokenConsumedAt,
+		// §7.1 — upload_phase from migration 0209.
+		&s.UploadPhase,
 	); err != nil {
 		return sessionstore.Session{}, err
 	}

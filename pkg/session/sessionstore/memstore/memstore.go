@@ -151,6 +151,26 @@ func (s *Store) CreateIfGeneration(ctx context.Context, sess sessionstore.Sessio
 	})
 }
 
+// uploadDigestInUseLocked reports whether another session of sess's tenant
+// and user records sess's upload token digest while it is in created or
+// finalizing, the rule the Postgres store's partial unique index holds. A
+// row with no digest collides with nothing. Callers hold s.mu.
+//
+// spec: §7.1 (uploadToken format and security properties), §12.3 (Upload
+// token columns)
+func (s *Store) uploadDigestInUseLocked(sess sessionstore.Session) bool {
+	if sess.UploadTokenDigest == "" || !sessionstore.UploadDigestLive(sess.State) {
+		return false
+	}
+	for _, other := range s.sessions {
+		if other.TenantID == sess.TenantID && other.UserID == sess.UserID &&
+			other.UploadTokenDigest == sess.UploadTokenDigest && sessionstore.UploadDigestLive(other.State) {
+			return true
+		}
+	}
+	return false
+}
+
 // createLocked is the shared insert of Create, CreateReserved, and
 // CreateWithTranscript. Callers hold s.mu. before runs after every check
 // and before the row is stored, so its error stores nothing.
@@ -161,6 +181,12 @@ func (s *Store) createLocked(ctx context.Context, sess sessionstore.Session, bef
 	if _, ok := s.sessions[sess.ID]; ok {
 		return sessionstore.ErrAlreadyExists
 	}
+	if s.uploadDigestInUseLocked(sess) {
+		return sessionstore.ErrUploadDigestInUse
+	}
+	// spec: §7.1 (uploadToken format and security properties) — a row that
+	// sets no upload phase marker has none, as the Postgres column default.
+	sess.UploadPhase = sessionstore.UploadPhaseOf(sess.UploadPhase)
 	if sess.CreatedAt.IsZero() {
 		sess.CreatedAt = s.now().UTC()
 	}

@@ -12,171 +12,146 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lennylabs/lenny/pkg/api/v1/session"
 	"github.com/lennylabs/lenny/pkg/blobstore"
 	"github.com/lennylabs/lenny/pkg/gateway/uploadhandler"
+	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/uploadtoken"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 )
 
 // jsonDecodeRaw decodes a JSON body into into.
 func jsonDecodeRaw(b []byte, into any) error { return json.Unmarshal(b, into) }
 
-// F-7.4.7: the configured upload-token TTL is stamped on every minted
-// token instead of falling through to uploadtoken.DefaultTTL. The
-// gateway threads `maxCreatedStateTimeoutSeconds` here so the token
-// expiry matches the watchdog's `created`-state deadline.
-// spec: §7.1.
-func TestCreateSessionUsesConfiguredUploadTokenTTL_spec_7_4_7(t *testing.T) {
-	store := memstore.New()
-	at := time.Date(2026, 5, 26, 0, 0, 0, 0, time.UTC)
-	clock := func() time.Time { return at }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k", Secret: []byte("s")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	const ttl = 600 * time.Second
-	srv := New(store, Options{
-		DevTenantHeader:   true,
-		Clock:             clock,
-		IDFunc:            func() string { return "sess_ttl" },
-		UploadTokenIssuer: issuer,
-		UploadTokenTTL:    ttl,
-	})
+// decodeJSON is a tiny JSON-decode helper used by tests in this package.
+func decodeJSON(t *testing.T, b []byte, into any) error {
+	t.Helper()
+	return jsonDecodeRaw(b, into)
+}
 
-	body := `{"runtimeRef":"claude-code"}`
+// createWithDigest posts a create carrying digest and returns the response.
+func createWithDigest(t *testing.T, srv *Server, digest string) *httptest.ResponseRecorder {
+	t.Helper()
+	body := `{"runtimeRef":"claude-code","uploadTokenDigest":"` + digest + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 	asOwner(srv.Handler()).ServeHTTP(rr, req)
-	if rr.Code != http.StatusCreated {
+	return rr
+}
+
+// TestCreateSessionUsesConfiguredUploadTokenTTL_spec_7_4_7 pins that the
+// row a create writes records the client's digest, the upload phase marker
+// secret, and the expiry at the creation time plus the configured
+// lifetime, which the gateway sets to maxCreatedStateTimeoutSeconds.
+//
+// spec: §7.1 (Normal Flow) — uploadToken format and security properties,
+// TTL and Upload phase. F-7.4.7.
+func TestCreateSessionUsesConfiguredUploadTokenTTL_spec_7_4_7(t *testing.T) {
+	store := memstore.New()
+	at := time.Date(2026, 5, 26, 0, 0, 0, 0, time.UTC)
+	const ttl = 600 * time.Second
+	srv := New(store, Options{
+		DevTenantHeader: true,
+		Clock:           func() time.Time { return at },
+		IDFunc:          func() string { return "sess_ttl" },
+		UploadTokenTTL:  ttl,
+	})
+	_, digest := uploadtokentest.NewSecret()
+	if rr := createWithDigest(t, srv, digest); rr.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	} else if strings.Contains(rr.Body.String(), "uploadToken") {
+		t.Errorf("the create response carries an upload token field: %s", rr.Body.String())
 	}
 	stored, err := store.Get(context.Background(), "default", "sess_ttl")
 	if err != nil {
 		t.Fatalf("get session: %v", err)
 	}
-	wantExpiry := at.Add(ttl)
-	if !stored.UploadTokenExpiry.Equal(wantExpiry) {
-		t.Errorf("UploadTokenExpiry = %v, want %v (ttl=%v)", stored.UploadTokenExpiry, wantExpiry, ttl)
+	if !stored.UploadTokenExpiry.Equal(at.Add(ttl)) {
+		t.Errorf("UploadTokenExpiry = %v, want %v", stored.UploadTokenExpiry, at.Add(ttl))
+	}
+	if stored.UploadTokenDigest != digest || stored.UploadPhase != sessionstore.UploadPhaseSecret {
+		t.Errorf("row digest=%q phase=%q, want the client digest and secret", stored.UploadTokenDigest, stored.UploadPhase)
 	}
 }
 
-// F-7.4.7: when UploadTokenTTL is unset (zero), the issuer falls back
-// to uploadtoken.DefaultTTL (300s), matching the §7.1 default. The
-// zero-value behavior is the v1 minimal-gateway default.
+// TestCreateSessionDefaultUploadTokenTTL_spec_7_4_7 pins the 300 s default
+// lifetime when none is configured.
+//
+// spec: §7.1 (Normal Flow) — uploadToken format and security properties,
+// TTL. F-7.4.7.
 func TestCreateSessionDefaultUploadTokenTTL_spec_7_4_7(t *testing.T) {
 	store := memstore.New()
 	at := time.Date(2026, 5, 26, 0, 0, 0, 0, time.UTC)
-	clock := func() time.Time { return at }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k", Secret: []byte("s")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
 	srv := New(store, Options{
-		DevTenantHeader:   true,
-		Clock:             clock,
-		IDFunc:            func() string { return "sess_def" },
-		UploadTokenIssuer: issuer,
-		// UploadTokenTTL omitted
+		DevTenantHeader: true,
+		Clock:           func() time.Time { return at },
+		IDFunc:          func() string { return "sess_def" },
 	})
-
-	body := `{"runtimeRef":"claude-code"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	asOwner(srv.Handler()).ServeHTTP(rr, req)
-	if rr.Code != http.StatusCreated {
+	_, digest := uploadtokentest.NewSecret()
+	if rr := createWithDigest(t, srv, digest); rr.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	stored, _ := store.Get(context.Background(), "default", "sess_def")
-	wantExpiry := at.Add(uploadtoken.DefaultTTL)
-	if !stored.UploadTokenExpiry.Equal(wantExpiry) {
-		t.Errorf("UploadTokenExpiry = %v, want default %v", stored.UploadTokenExpiry, wantExpiry)
+	if !stored.UploadTokenExpiry.Equal(at.Add(uploadtoken.DefaultTTL)) {
+		t.Errorf("UploadTokenExpiry = %v, want default %v", stored.UploadTokenExpiry, at.Add(uploadtoken.DefaultTTL))
 	}
 }
 
-// F-7.4.7: a token minted with a 1s TTL is rejected after 2s. The
-// verifier surfaces ErrExpired which the upload handler maps to
-// 401 UPLOAD_TOKEN_EXPIRED.
+// TestUploadTokenExpiresPerConfiguredTTL_spec_7_4_7 pins that the right
+// token is refused with 401 UPLOAD_TOKEN_EXPIRED once the clock passes the
+// expiry the row records.
+//
+// spec: §7.1 (Normal Flow) — uploadToken format and security properties,
+// Verification. F-7.4.7.
 func TestUploadTokenExpiresPerConfiguredTTL_spec_7_4_7(t *testing.T) {
 	store := memstore.New()
 	blobs := blobstore.NewMemoryStore(nil)
 	at := time.Date(2026, 5, 26, 0, 0, 0, 0, time.UTC)
 	current := at
-	clock := func() time.Time { return current }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k", Secret: []byte("s")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	tracker := uploadtoken.NewMemoryTracker()
-	verifier := uploadtoken.NewVerifier(ring, tracker, clock)
 	srv := New(store, Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		IDFunc:              func() string { return "sess_expiry" },
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: verifier,
-		Blobs:               blobs,
-		UploadTokenTTL:      1 * time.Second,
+		DevTenantHeader: true,
+		Clock:           func() time.Time { return current },
+		IDFunc:          func() string { return "sess_expiry" },
+		Blobs:           blobs,
+		UploadTokenTTL:  1 * time.Second,
 	})
 	attachUploads(t, srv, uploadhandler.Options{Blobs: blobs})
-
-	body := `{"runtimeRef":"claude-code"}`
-	rr := httptest.NewRecorder()
-	asOwner(srv.Handler()).ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/sessions",
-		strings.NewReader(body)).WithContext(context.Background()))
-	if rr.Code != http.StatusCreated {
+	secret, digest := uploadtokentest.NewSecret()
+	if rr := createWithDigest(t, srv, digest); rr.Code != http.StatusCreated {
 		t.Fatalf("create status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	// Pull the minted token by decoding the response.
-	type wrap struct {
-		UploadToken string `json:"uploadToken"`
-	}
-	var w wrap
-	_ = decodeJSON(t, rr.Body.Bytes(), &w)
-
-	// Advance clock past TTL.
 	current = at.Add(2 * time.Second)
 
 	uploadReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess_expiry/upload", bytes.NewBufferString("x"))
-	uploadReq.Header.Set("X-Lenny-Upload-Token", w.UploadToken)
+	uploadReq.Header.Set("X-Lenny-Upload-Token", secret)
 	uploadReq.Header.Set("Content-Type", "text/plain")
 	rr2 := httptest.NewRecorder()
 	asOwner(srv.Handler()).ServeHTTP(rr2, uploadReq)
-	if rr2.Code != http.StatusUnauthorized {
-		t.Fatalf("expired upload status=%d, want %d, body=%s", rr2.Code, http.StatusUnauthorized, rr2.Body.String())
-	}
-	if !strings.Contains(rr2.Body.String(), "UPLOAD_TOKEN_EXPIRED") {
-		t.Errorf("body does not name UPLOAD_TOKEN_EXPIRED: %s", rr2.Body.String())
+	if rr2.Code != http.StatusUnauthorized || !strings.Contains(rr2.Body.String(), "UPLOAD_TOKEN_EXPIRED") {
+		t.Fatalf("expired upload status=%d body=%s, want 401 UPLOAD_TOKEN_EXPIRED", rr2.Code, rr2.Body.String())
 	}
 }
 
-// F-7.4.9: MemoryTracker.Sweep drops expired digests but keeps live
-// digests. The gateway's tick calls Sweep with the current clock so
-// memory is bounded.
+// TestUploadTokenTrackerSweep_spec_7_4_9 pins that MemoryTracker.Sweep, the
+// consumed tracker of the signing-key ring's tests, drops expired digests
+// and keeps live ones.
+//
+// spec: §7.1 (Normal Flow) — uploadToken format and security properties.
+// F-7.4.9.
 func TestUploadTokenTrackerSweep_spec_7_4_9(t *testing.T) {
 	tr := uploadtoken.NewMemoryTracker()
 	now := time.Date(2026, 5, 26, 0, 0, 0, 0, time.UTC)
-	// Two consumed digests: one expires before `now+1m`, one after.
 	if err := tr.MarkConsumed("d-expired", now.Add(-1*time.Minute)); err != nil {
 		t.Fatalf("MarkConsumed expired: %v", err)
 	}
 	if err := tr.MarkConsumed("d-live", now.Add(1*time.Hour)); err != nil {
 		t.Fatalf("MarkConsumed live: %v", err)
 	}
-	dropped := tr.Sweep(now)
-	if dropped != 1 {
+	if dropped := tr.Sweep(now); dropped != 1 {
 		t.Errorf("dropped = %d, want 1", dropped)
 	}
-	if tr.IsConsumed("d-expired") {
-		t.Errorf("d-expired should have been swept")
+	if tr.IsConsumed("d-expired") || !tr.IsConsumed("d-live") {
+		t.Errorf("sweep kept the wrong digests")
 	}
-	if !tr.IsConsumed("d-live") {
-		t.Errorf("d-live should still be tracked")
-	}
-}
-
-// silence unused-import for state package.
-var _ = session.StateCreated
-
-// decodeJSON is a tiny JSON-decode helper used by tests in this file.
-// Reads the bytes as JSON into `into`.
-func decodeJSON(t *testing.T, b []byte, into any) error {
-	t.Helper()
-	return jsonDecodeRaw(b, into)
 }

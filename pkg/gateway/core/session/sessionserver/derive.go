@@ -64,6 +64,13 @@ type DeriveRequest struct {
 	// the `derive.isolation_downgrade` audit event per §7.1 derive
 	// rule 5.
 	TicketID string `json:"ticketId,omitempty"`
+
+	// UploadTokenDigest is the required §7.1 digest of the upload token
+	// the client generated for the derived session: the lowercase
+	// hexadecimal SHA-256 of the token. The derived row records it and
+	// marks its upload phase, so the client's uploads into the derived
+	// session and its finalize carry the token.
+	UploadTokenDigest string `json:"uploadTokenDigest,omitempty"`
 }
 
 // DeriveResponse is the §15.1 derive envelope. The caller-visible
@@ -71,11 +78,6 @@ type DeriveRequest struct {
 // `workspaceSnapshot*` echo per §7.1.
 type DeriveResponse struct {
 	SessionResponse
-
-	// UploadToken is the §7.1 uploadToken the client supplies on every
-	// upload into the derived session until it is finalized, as on a
-	// `POST /v1/sessions` response. Treat as a secret per §7.1.
-	UploadToken string `json:"uploadToken"`
 
 	// WorkspaceSnapshotSource echoes the §7.1 derive response field.
 	WorkspaceSnapshotSource string `json:"workspaceSnapshotSource,omitempty"`
@@ -211,6 +213,12 @@ func (s *Server) handleDerive(w http.ResponseWriter, r *http.Request) {
 			s.writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "request body is not valid JSON", nil)
 			return
 		}
+	}
+	// spec: §7.1 (uploadToken format and security properties); §15.1 —
+	// derive opens an upload phase for the derived session, so it requires
+	// the digest of the upload token the client generated, as create does.
+	if !s.requireUploadDigest(w, req.UploadTokenDigest) {
+		return
 	}
 
 	// §15.1 precondition table for /derive: terminal source
@@ -406,21 +414,24 @@ func (s *Server) handleDerive(w http.ResponseWriter, r *http.Request) {
 		s.undoDerivedWrites(r.Context(), tenantID, derivedID)
 		return
 	}
-	// spec: §7.1 (Normal Flow) step 8, §7.4 (Upload Safety) — the derived
-	// session goes through the standard upload → finalize → start lifecycle,
-	// so it carries an uploadToken minted and stored in the same atomic unit
-	// as the insert. A mint failure releases the claim, undoes the copy and
-	// the reservation, and answers with no session_id.
-	uploadToken, ok := s.mintUploadToken(w, r, &derived, createClaim, trace.SpanFromContext(r.Context()))
-	if !ok {
-		s.undoDerivedWrites(r.Context(), tenantID, derivedID)
-		return
-	}
+	// spec: §7.1 (uploadToken format and security properties), §7.4
+	// (Upload Safety) — the derived session goes through the standard
+	// upload → finalize → start lifecycle behind the upload token whose
+	// digest the client sent.
+	s.openUploadPhase(&derived, req.UploadTokenDigest)
 	if err := s.store.CreateReserved(r.Context(), derived); err != nil {
 		// spec: §7.1 (Atomicity of session creation (steps 2–8)) — every
 		// insert failure releases the create-time claim, as the create path
 		// does, so no pod leaks past a response that carries no session_id.
 		s.rollbackClaim(r.Context(), createClaim, derivedID)
+		// spec: §7.1 (uploadToken format and security properties) — a
+		// digest another live session of the user records inserts nothing,
+		// so the copy and the reservation are undone.
+		if errors.Is(err, sessionstore.ErrUploadDigestInUse) {
+			s.undoDerivedWrites(r.Context(), tenantID, derivedID)
+			s.writeUploadDigestInUse(w)
+			return
+		}
 		// spec: §12.8 (Lifecycle fence and drain) — a fence refusal, or a
 		// reservation the owner's erasure ended, undoes the copy, releases
 		// the reservation, and answers 403. Any other insert error keeps
@@ -438,7 +449,6 @@ func (s *Server) handleDerive(w http.ResponseWriter, r *http.Request) {
 
 	resp := DeriveResponse{
 		SessionResponse:              toResponse(derived),
-		UploadToken:                  uploadToken,
 		WorkspaceSnapshotSource:      string(derived.WorkspaceSnapshot.Source),
 		WorkspaceSnapshotTimestamp:   derived.WorkspaceSnapshot.Timestamp.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
 		WorkspaceSnapshotContentHash: derived.WorkspaceSnapshot.ContentHash,

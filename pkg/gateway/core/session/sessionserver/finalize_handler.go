@@ -94,8 +94,8 @@ func transitionReady(row *sessionstore.Session, now time.Time) {
 // pod binder) finalizes by the plain created → finalizing → ready
 // transition with no pod work.
 //
-// The §7.4 uploadToken check runs first, before the session row is read,
-// with the same verifier and error envelope as admitUpload.
+// The §7.4 upload token check runs first, with the same verifier and error
+// envelope as admitUpload.
 //
 // spec: §7.1 steps 11-13; §7.1 step 23 (lease release); §7.4; §15.1
 // (finalize precondition, State-mutating endpoint preconditions); §6.2
@@ -106,15 +106,14 @@ func (s *Server) handleFinalize(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	// spec: §7.4 Upload Safety (Upload authorization); §7.1 Normal Flow
 	// (uploadToken format and security properties). Every finalize request
-	// carries the uploadToken issued at session creation. It is verified
-	// against the path's session id before the handler reads or writes the
-	// row, so a request without a valid token (missing, malformed, signed
-	// under no ring key, expired, or bound to another session) reads no
-	// session state beyond the §10.2 ownership check that precedes this
-	// handler, binds no plan, and runs no pod work. A token that verifies
-	// is then refused when the row carries the consumed mark a prior
-	// finalize recorded, on whichever replica ran it. The check and its
-	// error envelope are the ones admitUpload uses.
+	// carries the upload token whose digest the session's creation
+	// recorded. It is verified against the session row after the §10.2
+	// ownership check that precedes this handler and before the handler
+	// binds a plan or runs pod work: a missing row, a row with no upload
+	// phase, a missing or malformed token, a digest mismatch, an expired
+	// or unset expiry, and the consumed mark a prior finalize recorded on
+	// any replica are refused. The check and its error envelope are the
+	// ones admitUpload uses.
 	if err := s.verifyUploadToken(r, id); err != nil {
 		s.writeUploadTokenError(w, err)
 		return
@@ -228,13 +227,13 @@ func (s *Server) handleFinalize(w http.ResponseWriter, r *http.Request) {
 	if hasPlan {
 		s.publishParsePlanWarnings(updated.TenantID, updated.ID, planWarnings)
 	}
-	// F-7.4.17: §16.6 session.finalize_workspace audit row. The row
-	// records the finalize transition and the consumption of the
-	// single-use uploadToken so SIEM post-incident review can join the
-	// upload-token consumption event to the session lifecycle. Detail
-	// carries the persisted digest so SOC analysts can correlate the
-	// audit row with the rejected /upload calls that follow it.
-	// spec: §16.6; §7.1; §11.7. F-7.4.17.
+	// F-7.4.17: the session.finalize_workspace audit row records the
+	// finalize transition and the consumption of the single-use upload
+	// token. It carries no material derived from the upload token: an
+	// analyst correlates it with the session.upload rows of the session,
+	// refused or admitted, through session_id.
+	// spec: §7.1 (uploadToken format and security properties) Audit; §11.7.
+	// F-7.4.17.
 	if s.lifecycleAudit != nil {
 		s.lifecycleAudit.EmitSessionLifecycle(r.Context(), SessionLifecycleEvent{
 			EventType:  auditSessionWorkspaceFinalized,
@@ -243,7 +242,6 @@ func (s *Server) handleFinalize(w http.ResponseWriter, r *http.Request) {
 			UserID:     updated.UserID,
 			RuntimeRef: updated.RuntimeRef,
 			State:      string(updated.State),
-			Detail:     updated.UploadTokenDigest,
 			At:         s.clock(),
 		})
 	}

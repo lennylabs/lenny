@@ -15,7 +15,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/observability/tracing"
 	"github.com/lennylabs/lenny/pkg/sandbox/isolation"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/pkg/workspaceplan"
 )
 
@@ -28,7 +27,7 @@ import (
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request, req CreateSessionRequest) {
 	// spec: §16.3 — open the gateway-side `session.create` span on
 	// the request context so the create flow (quota/admission gates, the
-	// store INSERT, the §7.1 uploadToken mint) rides one trace. The tracer
+	// store INSERT) rides one trace. The tracer
 	// resolves the process-global OTel provider; constructing it here keeps
 	// the span site self-contained. Downstream store calls inherit the span
 	// through the rebound request context. Correlation attributes are
@@ -55,16 +54,16 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request, req Creat
 		return
 	}
 
-	level, uploadToken, ok := s.claimMintPersist(w, r, &row, build, span)
+	level, ok := s.claimPersist(w, r, &row, build, span)
 	if !ok {
 		return
 	}
 
-	s.writeCreateSessionResponse(w, row, level, uploadToken, build.allWarnings)
+	s.writeCreateSessionResponse(w, row, level, build.allWarnings)
 }
 
 // createBuild carries the per-create resolution validateAndBuildCreateRow
-// produced that claimMintPersist and the response render consume: the
+// produced that claimPersist and the response render consume: the
 // pool-derived isolation level, the parsed workspace plan claimAtCreate
 // materializes, and the aggregated §14 plan/envelope warnings the response
 // echoes and the parse-warning publish emits.
@@ -176,6 +175,12 @@ func (s *Server) requireStoresAvailable(w http.ResponseWriter) bool {
 // response stages consume, writing the §15.1 error envelope and returning
 // ok=false on any rejection. spec: §4.8, §5.3, §15.1, §14, §7.5, §7.3, §7.1, §10.7.
 func (s *Server) validateAndBuildCreateRow(w http.ResponseWriter, r *http.Request, req CreateSessionRequest, tenantID, owner string, span trace.Span) (sessionstore.Session, createBuild, bool) {
+	// spec: §7.1 (uploadToken format and security properties) — the create
+	// opens an upload phase, so it requires the digest of the upload token
+	// the client generated, in its §7.1 format, before any side effect.
+	if !s.requireUploadDigest(w, req.UploadTokenDigest) {
+		return sessionstore.Session{}, createBuild{}, false
+	}
 	// §5.3 isolation profile: explicit override > §5.3 default. The
 	// minimal gateway does not yet resolve pools, so any explicit
 	// value is taken at face value (production validates against the
@@ -282,6 +287,7 @@ func (s *Server) validateAndBuildCreateRow(w http.ResponseWriter, r *http.Reques
 		CreatedAt:              s.clock(),
 	}
 	row.UpdatedAt = row.CreatedAt
+	s.openUploadPhase(&row, req.UploadTokenDigest)
 	// spec: §4.2 — stamp the resume-eligibility deadline
 	// onto the row at create time. The watchdog can then expire a
 	// session whose resume window has passed without consulting the
@@ -370,47 +376,24 @@ func (s *Server) validateAndBuildCreateRow(w http.ResponseWriter, r *http.Reques
 	return row, createBuild{level: level, parsedPlan: parsedPlan, allWarnings: allWarnings}, true
 }
 
-// claimMintPersist runs the §7.1 atomic create unit: the optional
-// synchronous pod claim (steps 3-5), the §7.1 step 8 uploadToken mint
-// before persist, the store INSERT, and the post-persist registration
-// (lease tree, parse-warning publish). It rolls the create-time claim back
-// on a mint or persist failure so no pod leaks past a "no session_id"
-// return, and returns the resolved isolation level and the minted
-// uploadToken the response echoes.
+// claimPersist runs the §7.1 atomic create unit: the optional synchronous
+// pod claim (steps 3-5), the store INSERT, and the post-persist registration
+// (lease tree, parse-warning publish). It rolls the create-time claim back on
+// a persist failure so no pod leaks past a "no session_id" return, and
+// returns the resolved isolation level the response echoes.
 // spec: §7.1, §8.6, §14.
-func (s *Server) claimMintPersist(w http.ResponseWriter, r *http.Request, row *sessionstore.Session, build createBuild, span trace.Span) (SessionIsolationLevel, string, bool) {
+func (s *Server) claimPersist(w http.ResponseWriter, r *http.Request, row *sessionstore.Session, build createBuild, span trace.Span) (SessionIsolationLevel, bool) {
 	level, createClaim, ok := s.claimForNewRow(w, r, row, build.parsedPlan, build.level, span)
 	if !ok {
-		return level, "", false
-	}
-
-	tok, ok := s.mintUploadToken(w, r, row, createClaim, span)
-	if !ok {
-		return level, "", false
+		return level, false
 	}
 
 	if err := s.store.Create(r.Context(), *row); err != nil {
-		// spec: §7.1 — persistence failure leaves no row behind;
-		// the minted upload token's digest is never referenced because
-		// the finalize/upload paths look up the digest off the
-		// (non-existent) row. Roll back the create-time pod claim so no pod
-		// leaks past the failure, then return SESSION_CREATION_FAILED so the
-		// client retries.
-		// spec: §16.3 — a store INSERT failure is retryable
-		// (TRANSIENT: the client receives a 503 + Retry-After).
+		// spec: §7.1 — persistence failure leaves no row behind. Roll back
+		// the create-time pod claim so no pod leaks past the failure.
 		s.rollbackClaim(r.Context(), createClaim, row.ID)
-		// spec: §12.8 (Lifecycle fence and drain) — a fence refusal in
-		// the insert transaction answers 403 with its code rather than
-		// the retryable 503.
-		var ref *sessionstore.CreationRefusal
-		if errors.As(err, &ref) {
-			tracing.RecordError(span, tracing.CategorizeError(err, tracing.CategoryPermanent))
-			s.writeCreationRefusal(w, ref)
-			return level, "", false
-		}
-		tracing.RecordError(span, tracing.CategorizeError(err, tracing.CategoryTransient))
-		s.writeSessionCreationFailed(w, "row_persistence_failed", err.Error())
-		return level, "", false
+		s.writeCreatePersistError(w, err, span)
+		return level, false
 	}
 	s.recordSessionCreated(r.Context(), *row)
 	// spec: §14 — each plan warning is an "event"
@@ -422,7 +405,35 @@ func (s *Server) claimMintPersist(w http.ResponseWriter, r *http.Request, row *s
 	// F-14.1.17. The §14 RuntimeOptionsUnschematized warning the
 	// envelope validation raised rides the same plane. F-14.1.15.
 	s.publishParsePlanWarnings(row.TenantID, row.ID, build.allWarnings)
-	return level, tok, true
+	return level, true
+}
+
+// writeCreatePersistError answers a failed insert of a new session row: the
+// §7.1 digest_in_use refusal when another live session of the user records
+// the row's upload token digest, the §12.8 creation-fence refusal, and
+// otherwise the retryable 503 SESSION_CREATION_FAILED.
+//
+// spec: §7.1 (Atomicity of session creation (steps 2–8)) and (uploadToken
+// format and security properties); §12.8 (Lifecycle fence and drain); §16.3.
+func (s *Server) writeCreatePersistError(w http.ResponseWriter, err error, span trace.Span) {
+	if errors.Is(err, sessionstore.ErrUploadDigestInUse) {
+		tracing.RecordError(span, tracing.CategorizeError(err, tracing.CategoryPermanent))
+		s.writeUploadDigestInUse(w)
+		return
+	}
+	// spec: §12.8 (Lifecycle fence and drain) — a fence refusal in the
+	// insert transaction answers 403 with its code rather than the
+	// retryable 503.
+	var ref *sessionstore.CreationRefusal
+	if errors.As(err, &ref) {
+		tracing.RecordError(span, tracing.CategorizeError(err, tracing.CategoryPermanent))
+		s.writeCreationRefusal(w, ref)
+		return
+	}
+	// spec: §16.3 — a store INSERT failure is retryable (TRANSIENT: the
+	// client receives a 503 + Retry-After).
+	tracing.RecordError(span, tracing.CategorizeError(err, tracing.CategoryTransient))
+	s.writeSessionCreationFailed(w, "row_persistence_failed", err.Error())
 }
 
 // claimForNewRow runs the §7.1 step-3 credential availability pre-check and
@@ -482,58 +493,12 @@ func (s *Server) claimForNewRow(w http.ResponseWriter, r *http.Request, row *ses
 	return level, outcome.Claim, true
 }
 
-// mintUploadToken mints the §7.1 step-8 uploadToken for a row that is not
-// yet persisted and stamps its digest and expiry on the row, so the insert
-// that follows stores them. Every handler that inserts a top-level session in
-// `created` calls it after its claim: `POST /v1/sessions`, derive, and replay,
-// whose §15.1 response is "identical to `POST /v1/sessions`" and whose new
-// session goes through the standard upload → finalize → start lifecycle.
-// Minting before the insert keeps §7.1 atomicity: on failure no row exists,
-// so the client receives no session_id. The TTL is
-// maxCreatedStateTimeoutSeconds, threaded through s.uploadTokenTTL, so the
-// token deadline matches the watchdog's created-state deadline (F-7.4.7).
-//
-// On failure it releases claim (the create-time pod claim of the same atomic
-// unit, nil when none was taken), writes 503 SESSION_CREATION_FAILED with
-// reason upload_token_issuance_failed, and returns ok=false.
-//
-// spec: §7.1 (Normal Flow) step 8 and Atomicity of session creation (steps
-// 2–8); §7.4 (Upload Safety) Upload authorization; §15.1 (Session Replay
-// Semantics).
-func (s *Server) mintUploadToken(w http.ResponseWriter, r *http.Request, row *sessionstore.Session, claim *podsession.ClaimResult, span trace.Span) (string, bool) {
-	tok, parsed, err := s.uploadIssuer.IssueDetailed(row.ID, s.uploadTokenTTL)
-	if err != nil {
-		s.rollbackClaim(r.Context(), claim, row.ID)
-		// The §16.3 category: a bad session id does not become valid on
-		// retry (PERMANENT); a replica whose shared signing keys could not
-		// be refreshed mints again once a refresh succeeds (TRANSIENT).
-		tracing.RecordError(span, tracing.CategorizeError(err, uploadTokenErrorCategory(err)))
-		s.writeSessionCreationFailed(w, "upload_token_issuance_failed",
-			"upload token issuance failed: "+err.Error())
-		return "", false
-	}
-	row.UploadTokenDigest = parsed.Digest
-	row.UploadTokenExpiry = parsed.Expiry
-	return tok, true
-}
-
-// uploadTokenErrorCategory returns the §16.3 error category of a failed
-// uploadToken mint: TRANSIENT when the replica's signing keys refused to
-// sign, which a later key refresh clears, and PERMANENT otherwise.
-//
-// spec: §7.1 (uploadToken format and security properties), §16.3
-func uploadTokenErrorCategory(err error) tracing.ErrorCategory {
-	if errors.Is(err, uploadtoken.ErrSigningUnavailable) {
-		return tracing.CategoryTransient
-	}
-	return tracing.CategoryPermanent
-}
-
 // writeCreateSessionResponse renders the §15.1 201 CreateSessionResponse:
-// the toResponse envelope with the create-time-resolved isolation level,
-// the minted uploadToken, and the aggregated §14 plan/envelope warnings.
+// the toResponse envelope with the create-time-resolved isolation level and
+// the aggregated §14 plan/envelope warnings. It carries no upload token: the
+// client generated the token and sent its digest.
 // spec: §7.1, §15.1.
-func (s *Server) writeCreateSessionResponse(w http.ResponseWriter, row sessionstore.Session, level SessionIsolationLevel, uploadToken string, warnings []workspaceplan.Warning) {
+func (s *Server) writeCreateSessionResponse(w http.ResponseWriter, row sessionstore.Session, level SessionIsolationLevel, warnings []workspaceplan.Warning) {
 	base := toResponse(row)
 	// spec: §7.1 — the pool-resolved level is now persisted on
 	// the row, so toResponse returns it on every read. The local
@@ -543,7 +508,6 @@ func (s *Server) writeCreateSessionResponse(w http.ResponseWriter, row sessionst
 	base.SessionIsolationLevel = level
 	resp := CreateSessionResponse{
 		SessionResponse:       base,
-		UploadToken:           uploadToken,
 		WorkspacePlanWarnings: warnings,
 	}
 	w.Header().Set("Content-Type", "application/json")

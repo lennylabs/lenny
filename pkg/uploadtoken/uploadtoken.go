@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: MIT
 
-// Package uploadtoken implements the §7.1 `uploadToken` HMAC-SHA256
-// scheme used by the §15.1 `POST /v1/sessions/{id}/upload` and
-// `POST /v1/sessions/{id}/upload-archive` endpoints.
+// Package uploadtoken holds the §7.1 upload token helpers.
+//
+// The upload token is a secret the client generates for one session
+// (secret.go): the gateway checks its format (ValidSecret) and the format of
+// the digest a creating request sends (ValidDigest), and compares the digest
+// of a presented token with the digest the session row records
+// (SecretMatches). The gateway mints no upload token.
+//
+// The rest of the package is the HMAC-SHA256 scheme of the signing-key ring,
+// which the gateway still loads and rotates and which signs no token a
+// client sees; step 0182.S2 of change 0182 removes it. Its description
+// follows.
 //
 // Token wire format: `<session_id>.<expiry_unix_seconds>.<hmac_hex>`
 // where the HMAC covers `session_id || "." || expiry_unix_seconds`

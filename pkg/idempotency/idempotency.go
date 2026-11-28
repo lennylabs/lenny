@@ -202,8 +202,12 @@ type ReuseError struct {
 	InboundHash string
 }
 
+// Error names the key and the inbound body's hash. It omits the stored
+// body's hash, because the message reaches the caller in the 422 envelope
+// and the stored body holds the uploadTokenDigest of the request that
+// created the record (§11.5).
 func (e *ReuseError) Error() string {
-	return fmt.Sprintf("idempotency: key %s/%s was previously used with a different body (stored hash %s ≠ inbound hash %s) — §11.5 IDEMPOTENCY_KEY_REUSED", e.Key.TenantID, e.Key.Value, e.StoredHash, e.InboundHash)
+	return fmt.Sprintf("idempotency: key %s/%s was previously used with a different body (inbound hash %s) — §11.5 IDEMPOTENCY_KEY_REUSED", e.Key.TenantID, e.Key.Value, e.InboundHash)
 }
 
 // Code returns the HTTP status code the gateway surfaces for this

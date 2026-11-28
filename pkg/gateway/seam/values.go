@@ -119,14 +119,12 @@ var (
 	ErrPoolWarming = errors.New("seam: pool warming")
 	// ErrWorkspaceWrite reports a workspace write the pod's adapter failed.
 	ErrWorkspaceWrite = errors.New("seam: workspace write failed")
-	// ErrUploadTokenInvalid reports an upload token that is absent,
-	// malformed, or not signed by a current key.
+	// ErrUploadTokenInvalid reports a session with no row or no upload
+	// phase, or an upload token that is absent, malformed, or whose
+	// digest differs from the one the session's row records.
 	ErrUploadTokenInvalid = errors.New("seam: upload token invalid")
 	// ErrUploadTokenExpired reports an upload token past its expiry.
 	ErrUploadTokenExpired = errors.New("seam: upload token expired")
-	// ErrUploadTokenMismatch reports an upload token issued for another
-	// session.
-	ErrUploadTokenMismatch = errors.New("seam: upload token issued for another session")
 	// ErrUploadTokenConsumed reports an upload token that a finalize
 	// already consumed.
 	ErrUploadTokenConsumed = errors.New("seam: upload token consumed")
