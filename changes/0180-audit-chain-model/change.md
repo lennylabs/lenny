@@ -1,6 +1,6 @@
 # A formal model of the audit chain and redaction receipts
 
-Status: `In progress`, revision 4, 2026-11-28.
+Status: `In progress`, revision 5, 2026-11-28.
 
 ## Problem
 

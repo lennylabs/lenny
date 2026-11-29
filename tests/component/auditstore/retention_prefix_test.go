@@ -124,6 +124,9 @@ func TestVerifiersPassAfterASweepThatKeepsGDPRRows(t *testing.T) {
 		t.Errorf("window check after the sweep = %+v, want no broken chain", broken.Result)
 	}
 	chain := readSweptChain(t, router)
+	if got, ok := chain.Integrity(4); !ok || got != "verified" {
+		t.Errorf("the list after the sweep reads row 4, the start, %q (listed %v), want verified", got, ok)
+	}
 	if chain.Report.Broken != 0 {
 		t.Errorf("the list after the sweep reports %d broken rows: %+v", chain.Report.Broken, chain.NotVerified())
 	}
@@ -145,7 +148,8 @@ func TestVerifiersPassAfterASweepThatKeepsGDPRRows(t *testing.T) {
 // readSweptChain reads tenant acme's §25.9 list through the admin router.
 func readSweptChain(t *testing.T, router *admin.Router) auditquery.Chain {
 	t.Helper()
-	since := sweepOld.Add(-time.Hour).Format(time.RFC3339)
+	// The list reads at most 90 days; the verdicts come from the whole chain.
+	since := sweepRecent.Add(-24 * time.Hour).Format(time.RFC3339)
 	until := sweepRecent.Add(2 * time.Hour).Format(time.RFC3339)
 	chain, err := auditquery.ReadChain("acme", since, until, func(path string) (int, []byte, error) {
 		rr := httptest.NewRecorder()
