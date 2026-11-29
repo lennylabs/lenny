@@ -40,6 +40,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/gateway/seam/subsystem"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/pkg/workspaceplan"
 	"github.com/lennylabs/lenny/pkg/workspaceplan/vcscred"
 )
@@ -89,8 +90,10 @@ type envelope struct {
 
 func createSession(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
 	t.Helper()
+	_, digest := uploadtokentest.NewSecret()
 	body, err := json.Marshal(sessionserver.CreateSessionRequest{
-		RuntimeRef: "echo",
+		RuntimeRef:        "echo",
+		UploadTokenDigest: digest,
 		WorkspacePlan: json.RawMessage(`{"schemaVersion":1,"sources":[{"type":"gitClone",` +
 			`"url":"https://github.com/acme/r.git","ref":"main",` +
 			`"auth":{"mode":"credential-lease","leaseScope":"vcs.github.read"}}]}`),

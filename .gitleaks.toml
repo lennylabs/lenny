@@ -361,3 +361,18 @@ condition = "AND"
 targetRules = ["generic-api-key", "github-app-token"]
 paths = ['''^\.lenny-secretscan-renamed/%2Egitleaks\.scan\.toml$''']
 regexes = ['''^(Z2l0bGFiLWxmczpMRlNUT0tFTi|ghu_invalidsmoketesttoken000000000000000)$''']
+
+# The reference test vector of the upload token derivation of change 0182
+# (US-5), which every client SDK's unit test reads: the token that HKDF-SHA256
+# derives from the public seed of the bytes 0x00 to 0x1f and the idempotency
+# key k1, and its SHA-256 digest. Both are computed from public inputs that
+# the fixture itself states, so neither authorizes anything.
+# Findings (generic-api-key):
+#   sdks/client/testdata/upload-secret-v1.json:5   WNAYAkZXhQT_-2tH8lPtj8X0HJLJ_L-AUIHHL-WJ1wA
+#   sdks/client/testdata/upload-secret-v1.json:6   892431293710413232fe3aa0c904db2334735bf6a6ee0494c1ea7464cc7f12ff
+[[allowlists]]
+description = "The public upload token derivation test vector of change 0182"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^sdks/client/testdata/upload-secret-v1\.json$''']
+regexes = ['''^(WNAYAkZXhQT_-2tH8lPtj8X0HJLJ_L-AUIHHL-WJ1wA|892431293710413232fe3aa0c904db2334735bf6a6ee0494c1ea7464cc7f12ff)$''']

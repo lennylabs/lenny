@@ -48,6 +48,9 @@ type registerEnv struct {
 	tenant     string
 	msgLimiter *messagingLimiter
 	msgScope   session.MessagingScope
+	// uploadSecrets keeps the upload tokens lenny/create_session generated
+	// for lenny/upload_files and lenny/finalize_workspace (§7.1).
+	uploadSecrets *uploadSecrets
 }
 
 // registerSessionLifecycleTools installs the §15.2 session-lifecycle
@@ -142,7 +145,7 @@ func registerSessionLifecycleTools(srv *mcp.Server, deps Deps, env registerEnv) 
 		// active-user, quota, concurrency, admission-rate, policy-chain,
 		// environment-access, and runtime / isolation / workspace-plan
 		// gates the REST POST /v1/sessions handler runs, and returns the
-		// same `created`-state envelope with a §7.1 uploadToken. An
+		// same `created`-state envelope. An
 		// MCP-created session therefore consumes tenant quota and is
 		// subject to policy interception exactly like a REST-created one.
 		// F-15.2.4.
@@ -155,6 +158,19 @@ func registerSessionLifecycleTools(srv *mcp.Server, deps Deps, env registerEnv) 
 			return mcp.ToolResult{}, mcp.NewToolError("INTERNAL_ERROR",
 				"session creation is not configured on this server", nil)
 		}
+		// §7.1 (uploadToken format and security properties) Upload
+		// phase — the tool is the client of the upload phase it opens: it
+		// generates the upload token, sends its digest, and keeps the token
+		// on this replica for lenny/upload_files and
+		// lenny/finalize_workspace, so no tool result carries it.
+		secret, digest, err := newUploadSecret()
+		if err != nil {
+			return mcp.ToolResult{}, mcp.NewToolError("INTERNAL_ERROR", err.Error(), nil)
+		}
+		args, err = withUploadDigest(args, digest)
+		if err != nil {
+			return mcp.ToolResult{}, err
+		}
 		resp, err := deps.SessionCreator.CreateSession(ctx, tenant, args)
 		if r, ok := seam.IsRefusal(err); ok {
 			// The §15.2.1 rule-3 envelope: surface the REST code +
@@ -165,14 +181,14 @@ func registerSessionLifecycleTools(srv *mcp.Server, deps Deps, env registerEnv) 
 		if err != nil {
 			return mcp.ToolResult{}, err
 		}
+		caller, _ := requestCaller(ctx, deps)
+		env.uploadSecrets.put(tenant, resp.ID, holderOf(caller), secret)
 		// Project the shared response onto the MCP create_session
 		// envelope: the `sessionId`/`state` fields the MCP clients and
-		// SDKs read, plus the §7.1 `uploadToken` the REST surface returns.
-		// F-15.2.4.
+		// SDKs read. F-15.2.4.
 		out := map[string]any{
-			"sessionId":   resp.ID,
-			"state":       resp.State,
-			"uploadToken": resp.UploadToken,
+			"sessionId": resp.ID,
+			"state":     resp.State,
 		}
 		payload, err := json.Marshal(out)
 		if err != nil {

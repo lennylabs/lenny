@@ -42,13 +42,15 @@ It has no dependency. It can land at any point, and it should land early because
 - status: Planned
 - aliases: [TS-3]
 - lanes: [specification, code, documentation]
-- closes: [F-8.2.35, F-9.1.13, F-10.6.15, F-10.6.16, F-10.6.17, F-10.6.18, F-10.6.19, F-10.6.20, F-10.6.23]
+- closes: [F-8.2.35, F-9.1.13, F-10.6.15, F-10.6.16, F-10.6.17, F-10.6.18, F-10.6.19, F-10.6.20, F-10.6.23, UPLOAD-I22]
 
 Derive and delegation propagation of the session's environment, the session-based delegation gate and its fail-closed reads, which [`0166-delegation-primitives`](../0166-delegation-primitives/change.md#dp-1-session-grant) turns into the environment caveat of the session grant, the calling-session parent rule for every platform operation of 0166, the Bridge allow-list, which admits those operations, an environment's `defaultDelegationPolicy` applied at every `session.create` and its `delegationCeilings`, groups on exchanged tokens, the active-session delete guard, the transparent create check, and the naming correction. It closes F-10.6.17 with its rules running at the post-chain point of [RT-2](../0141-runtime-routing/change.md#rt-2-the-interceptor-contract). What the gate reads for a session with E = ∅ is open as decision 32, and its answer decides whether this step closes F-10.6.16 in full. The client delegation limits of TS-3 are 0149.S10, and cross-environment sharing is 0149.S11.
 
 Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this step edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` for the gateway seam operations it changes. It reshapes `GWSEAM-ResolveEnvironments` with the session-based delegation gate.
 
 It has no dependency and can land at any point. Its post-chain step, shared with 0149.S1, depends on 0141.S1 in the same way, as 0149.S1 states. 0166.S1 depends on this step for the session's stored environment. The rules that act on 0166's operations rather than on today's delegation tools, and the environment's delegation inputs, which feed 0166's resolution, land with whichever of this step and 0166.S1 lands second; until 0166.S1 lands, this step applies the gate and the parent rule to today's delegation tools.
+
+The allow-list of the intra-pod tool surface (F-9.1.13) also keeps the edge MCP client tools, `lenny/create_session`, `lenny/start_session`, `lenny/terminate_session`, and the others, out of the catalog the pod tool bridge serves, and the step adds a test that a runtime's `tools/call` of each is refused, which closes [UPLOAD-I22](../../issues/UPLOAD/UPLOAD-I22-a-pod-runtime-reaches-the-edge-client-tools-as-the-session-owner.md) (the owner's answer in chat, 2026-11-28, "UPLOAD-I22: (a) plan into 0149.S3").
 
 ### 0149.S4 User lifecycle path
 - status: Planned

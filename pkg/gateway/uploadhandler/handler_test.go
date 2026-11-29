@@ -265,7 +265,6 @@ func TestUploadMapsEachTokenRefusalToItsEnvelope(t *testing.T) {
 		code   string
 	}{
 		{seam.ErrUploadTokenExpired, http.StatusUnauthorized, "UPLOAD_TOKEN_EXPIRED"},
-		{seam.ErrUploadTokenMismatch, http.StatusForbidden, "UPLOAD_TOKEN_MISMATCH"},
 		{seam.ErrUploadTokenConsumed, http.StatusGone, "UPLOAD_TOKEN_CONSUMED"},
 		{seam.ErrUploadTokenInvalid, http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID"},
 		{errors.New("read upload token state: store unreachable"), http.StatusInternalServerError, "INTERNAL_ERROR"},

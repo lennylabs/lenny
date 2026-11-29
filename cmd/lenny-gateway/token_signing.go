@@ -90,13 +90,11 @@ func (w *gatewayWiring) buildTokenSigningStores(tenants tenantstore.Store, uploa
 	// replica loads, so the replicas agree on every token. The ring is opened after the KMS
 	// provider that unwraps the keys and after the JWT key set, so a KMS
 	// that cannot be reached is reported as the key-set load failure, and a
-	// replica that cannot load the upload-token keys does not start. The
-	// verifier carries no consumed tracker: the session core reads the
-	// consumed mark on the session row.
+	// replica that cannot load the upload-token keys does not start. No
+	// upload token is signed with the ring: the client generates the token
+	// and the session core verifies it against the session row (§7.1).
 	uploadKeyRing := w.openUploadTokenKeyRing(kmsProvider, kmsOpts.EphemeralKEK(), uploadTokenLifetime)
 	uploadKeys := uploadtoken.NewSharedKeys(uploadKeyRing)
-	uploadIssuer := uploadtoken.NewIssuer(uploadKeys, nil)
-	uploadVerifier := uploadtoken.NewVerifier(uploadKeys, nil, nil)
 
 	// ----- §10.2 Bearer verifier -----
 	// The key set verifies every Lenny-issued token, whichever replica
@@ -157,8 +155,7 @@ func (w *gatewayWiring) buildTokenSigningStores(tenants tenantstore.Store, uploa
 	// signing and verification surfaces on the accumulator for the
 	// credential-assignment step and the run loop.
 	w.uploadKeys = uploadKeys
-	w.uploadIssuer = uploadIssuer
-	w.uploadVerifier = uploadVerifier
+	w.uploadTokenTTL = uploadTokenLifetime
 	w.uploadKeyRing = uploadKeyRing
 	w.kmsProvider = kmsProvider
 	w.kmsBreakerObs = kmsBreakerObs

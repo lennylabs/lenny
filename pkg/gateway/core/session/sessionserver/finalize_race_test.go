@@ -46,7 +46,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 )
 
 // raceSessionID is the session every finalize race case creates.
@@ -190,10 +190,6 @@ type raceOptions struct {
 	// failAssignRPC makes the adapter's AssignCredentials RPC fail after
 	// recordingLeaseAssigner.AssignProto has recorded the lease.
 	failAssignRPC bool
-	// uploadToken, when set, gives the server an upload-token verifier
-	// with no consumed tracker, as the gateway builds it, and the fixture
-	// a token for the session.
-	uploadToken bool
 }
 
 // raceFixture is one finalize server on the pod-bind fixture: an envtest
@@ -202,11 +198,9 @@ type raceOptions struct {
 // assigner, and a hookStore over a memstore.
 type raceFixture struct {
 	h http.Handler
-	// uploadToken is the §7.1 token finalize sends: the token the create
-	// response returned, when the fixture wires an upload-token issuer and
-	// verifier (issuesToken).
+	// uploadToken is the §7.1 upload token finalize sends: the token
+	// whose digest create sent.
 	uploadToken string
-	issuesToken bool
 	inner       *memstore.Store
 	hooks       *hookStore
 	cluster     client.Client
@@ -267,14 +261,9 @@ func newRaceFixture(t *testing.T, opt raceOptions) *raceFixture {
 		Events:                  bus,
 		LifecycleAuditSink:      audit,
 	}
-	if opt.uploadToken {
-		ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("race")})
-		opts.UploadTokenIssuer = uploadtoken.NewIssuer(ring, nil)
-		opts.UploadTokenVerifier = uploadtoken.NewVerifier(ring, nil, nil)
-	}
 	srv := sessionserver.New(hooks, opts)
 	return &raceFixture{
-		h: asOwner(srv.Handler()), issuesToken: opt.uploadToken, inner: inner, hooks: hooks, cluster: cluster,
+		h: asOwner(srv.Handler()), inner: inner, hooks: hooks, cluster: cluster,
 		assigner: assigner, bus: bus, audit: audit,
 	}
 }
@@ -317,20 +306,15 @@ func raceCredentialStores(t *testing.T) (tenantstore.Store, runtimestore.Store, 
 // plan is the create-time WorkspacePlan, or nil for none.
 func (f *raceFixture) create(t *testing.T, plan json.RawMessage) {
 	t.Helper()
+	secret, digest := uploadtokentest.NewSecret()
 	body, _ := json.Marshal(sessionserver.CreateSessionRequest{
-		RuntimeRef: "echo", WorkspacePlan: plan,
+		RuntimeRef: "echo", WorkspacePlan: plan, UploadTokenDigest: digest,
 	})
 	rr := postSessionStep(t, f.h, "/v1/sessions", body)
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("create: status %d, body=%s", rr.Code, rr.Body.String())
 	}
-	if f.issuesToken {
-		var resp sessionserver.CreateSessionResponse
-		if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil || resp.UploadToken == "" {
-			t.Fatalf("create returned no upload token: %v, body=%s", err, rr.Body.String())
-		}
-		f.uploadToken = resp.UploadToken
-	}
+	f.uploadToken = secret
 	if !f.claimPresent(t) {
 		t.Fatalf("claim-sbx-1 missing after create")
 	}
@@ -339,10 +323,6 @@ func (f *raceFixture) create(t *testing.T, plan json.RawMessage) {
 // finalize runs POST /v1/sessions/{id}/finalize with body (nil for none).
 func (f *raceFixture) finalize(t *testing.T, body []byte) (int, []byte) {
 	t.Helper()
-	if f.uploadToken == "" {
-		rr := postSessionStep(t, f.h, "/v1/sessions/"+raceSessionID+"/finalize", body)
-		return rr.Code, rr.Body.Bytes()
-	}
 	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+raceSessionID+"/finalize", bytes.NewReader(body))
 	req.Header.Set("X-Lenny-Tenant-ID", "acme")
 	req.Header.Set("X-Lenny-Upload-Token", f.uploadToken)
@@ -773,7 +753,7 @@ func TestFinalizeMalformedPlanCommittedReclaimsPod_spec_7_1(t *testing.T) {
 // spec: §7.1 (Normal Flow), §15.1 (REST API)
 func TestFinalizeReadyWriteRecordsTheUploadTokenConsumed(t *testing.T) {
 	t.Parallel()
-	f := newRaceFixture(t, raceOptions{uploadToken: true})
+	f := newRaceFixture(t, raceOptions{})
 	f.create(t, nil)
 
 	code, body := f.finalize(t, nil)

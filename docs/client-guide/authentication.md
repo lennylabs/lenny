@@ -69,6 +69,10 @@ The gateway validates the token signature, checks expiry, and extracts:
 - `tenant_id`: the tenant context (see [Tenant Context](#tenant-context))
 - Role claims (e.g., `lenny_role`): determines authorization level
 
+### Upload Token
+
+The uploads and the finalize of a session in `created` carry a second credential, the upload token, in the `X-Lenny-Upload-Token` header beside the bearer token. The client generates the upload token, sends only its SHA-256 digest when it creates the session, and keeps the token secret; no response returns it. The [session lifecycle guide](session-lifecycle.md#upload-token) states how to generate, persist, and present it.
+
 ### Tenant Context
 
 In multi-tenant deployments, every request is scoped to a tenant. The gateway reads the tenant from the claim configured via `auth.tenantIdClaim` (default: `tenant_id`) in an identity-provider token, and from the `tenant_id` claim in a token the gateway issued:

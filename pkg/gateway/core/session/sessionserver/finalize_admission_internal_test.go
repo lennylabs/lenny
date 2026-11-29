@@ -23,23 +23,26 @@ func finalizeTestServerWithStore(store sessionstore.Store) *Server {
 	return New(store, Options{DevTenantHeader: true, Clock: clock})
 }
 
-// barrierGetStore holds every Get for one session id until `parties` Gets
-// have arrived, so each concurrent finalize call reads the pre-lock row
-// before any of them reaches its entry Update. Without the barrier a second
-// call that starts after the first commits reads `finalizing` in its
-// pre-lock Validate, and the test would pass without the locked re-check.
-// The §10.2 ownership check's read runs under the primary-read bound, so it
-// carries a deadline, and it passes the barrier untouched: only the
-// handler's own pre-lock read, which runs under the request's context,
-// counts as a party.
+// barrierGetStore holds the handler's pre-lock read for one session id
+// until `parties` such reads have arrived, so each concurrent finalize call
+// reads the pre-lock row before any of them reaches its entry Update.
+// Without the barrier a second call that starts after the first commits
+// reads `finalizing` in its pre-lock Validate, and the test would pass
+// without the locked re-check. The §10.2 ownership check's read runs under
+// the primary-read bound, so it carries a deadline, and it passes the
+// barrier untouched. The §7.1 upload token verification reads the row
+// first under the request's context; the handler's pre-lock read is the
+// second read under that context, and only it counts as a party.
 type barrierGetStore struct {
 	sessionstore.Store
 	id      string
 	arrived sync.WaitGroup
+	mu      sync.Mutex
+	reads   map[context.Context]int
 }
 
 func newBarrierGetStore(inner sessionstore.Store, id string, parties int) *barrierGetStore {
-	b := &barrierGetStore{Store: inner, id: id}
+	b := &barrierGetStore{Store: inner, id: id, reads: map[context.Context]int{}}
 	b.arrived.Add(parties)
 	return b
 }
@@ -47,8 +50,14 @@ func newBarrierGetStore(inner sessionstore.Store, id string, parties int) *barri
 func (b *barrierGetStore) Get(ctx context.Context, tenantID, id string) (sessionstore.Session, error) {
 	row, err := b.Store.Get(ctx, tenantID, id)
 	if _, bounded := ctx.Deadline(); id == b.id && !bounded {
-		b.arrived.Done()
-		b.arrived.Wait()
+		b.mu.Lock()
+		b.reads[ctx]++
+		n := b.reads[ctx]
+		b.mu.Unlock()
+		if n == 2 {
+			b.arrived.Done()
+			b.arrived.Wait()
+		}
 	}
 	return row, err
 }

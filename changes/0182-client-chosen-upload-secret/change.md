@@ -1,6 +1,6 @@
 # Client-chosen upload secret
 
-Status: `Decided`, revision 3, 2026-11-27.
+Status: `In progress`, revision 3, 2026-11-27.
 
 ## Problem
 

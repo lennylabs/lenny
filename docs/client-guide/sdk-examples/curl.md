@@ -95,12 +95,19 @@ For `a2a_delegation` child-token minting, additionally supply `actor_token=$DELE
 
 ### Create Session
 
+The client generates an upload token for each session and sends its digest in `uploadTokenDigest`. The token is 32 random bytes encoded as base64url without padding, and the digest is the lowercase hexadecimal SHA-256 of the token. No response returns the token, so keep it in a variable for the uploads and the finalize. On macOS, use `shasum -a 256` in place of `sha256sum`, and `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='` in place of the `basenc` pipeline.
+
 ```bash
+# Generate the session's upload token and its digest
+UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
+UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
+
 curl -s -X POST "$LENNY_URL/v1/sessions" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "runtime": "claude-worker",
+    "uploadTokenDigest": "'"$UPLOAD_TOKEN_DIGEST"'",
     "pool": "default-pool",
     "labels": {"project": "my-app"},
     "retryPolicy": {
@@ -110,13 +117,15 @@ curl -s -X POST "$LENNY_URL/v1/sessions" \
     }
   }' | jq .
 
-# Save session ID and upload token from one create response
+# Create a session with a new upload token and save its ID; each session
+# needs its own token
+UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
+UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
 CREATE_RESP=$(curl -s -X POST "$LENNY_URL/v1/sessions" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"runtime": "claude-worker"}')
+  -d "{\"runtime\": \"claude-worker\", \"uploadTokenDigest\": \"$UPLOAD_TOKEN_DIGEST\"}")
 SESSION_ID=$(echo "$CREATE_RESP" | jq -r '.sessionId')
-UPLOAD_TOKEN=$(echo "$CREATE_RESP" | jq -r '.uploadToken')
 ```
 
 ### Upload Files
@@ -425,27 +434,38 @@ curl -s -X DELETE "$LENNY_URL/v1/credentials/cred_abc123" \
 ## Session Derive and Replay
 
 ```bash
+# Each derived or replayed session gets a new upload token, generated as
+# for a create, whose digest the request carries
+new_upload_token() {
+  UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
+  UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
+}
+
 # Derive (fork) from a completed session
+new_upload_token
 curl -s -X POST "$LENNY_URL/v1/sessions/$SESSION_ID/derive" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"runtime": "claude-worker-v2"}' | jq .
+  -d "{\"runtime\": \"claude-worker-v2\", \"uploadTokenDigest\": \"$UPLOAD_TOKEN_DIGEST\"}" | jq .
 
 # Derive from a live session (requires allowStale)
+new_upload_token
 curl -s -X POST "$LENNY_URL/v1/sessions/$SESSION_ID/derive" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"runtime": "claude-worker-v2", "allowStale": true}' | jq .
+  -d "{\"runtime\": \"claude-worker-v2\", \"allowStale\": true, \"uploadTokenDigest\": \"$UPLOAD_TOKEN_DIGEST\"}" | jq .
 
 # Replay against a different runtime
+new_upload_token
 curl -s -X POST "$LENNY_URL/v1/sessions/$SESSION_ID/replay" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{
-    "targetRuntime": "claude-worker-v2",
-    "replayMode": "prompt_history",
-    "evalRef": "eval-2026-q1"
-  }' | jq .
+  -d "{
+    \"targetRuntime\": \"claude-worker-v2\",
+    \"replayMode\": \"prompt_history\",
+    \"evalRef\": \"eval-2026-q1\",
+    \"uploadTokenDigest\": \"$UPLOAD_TOKEN_DIGEST\"
+  }" | jq .
 ```
 
 ---
@@ -491,15 +511,16 @@ AUTH=(-H "Authorization: Bearer $TOKEN")
 
 echo "=== Lenny Session Lifecycle ==="
 
-# 1. Create session
+# 1. Create session with a new upload token
 echo -e "\n1. Creating session..."
+UPLOAD_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
+UPLOAD_TOKEN_DIGEST=$(printf %s "$UPLOAD_TOKEN" | sha256sum | cut -d' ' -f1)
 CREATE_RESP=$(curl -s -X POST "$LENNY/v1/sessions" \
   "${AUTH[@]}" \
   -H "Content-Type: application/json" \
-  -d '{"runtime": "claude-worker", "labels": {"test": "lifecycle"}}')
+  -d "{\"runtime\": \"claude-worker\", \"labels\": {\"test\": \"lifecycle\"}, \"uploadTokenDigest\": \"$UPLOAD_TOKEN_DIGEST\"}")
 
 SESSION_ID=$(echo "$CREATE_RESP" | jq -r '.sessionId')
-UPLOAD_TOKEN=$(echo "$CREATE_RESP" | jq -r '.uploadToken')
 echo "   Session: $SESSION_ID"
 
 # 2. Upload files

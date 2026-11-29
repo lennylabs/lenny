@@ -25,13 +25,13 @@ related:
 
 # upload-token-key-rotation
 
-This runbook replaces the shared signing keys of the upload token outside their scheduled rotation. The reader is a platform operator with cluster access and a `platform-admin` token for the admin API. [Security](../operator-guide/security.html#exposure-of-an-upload-token-key) describes what an exposed key allows and why the procedure rotates twice.
+This runbook replaces the shared signing keys of the upload token outside their scheduled rotation. The reader is a platform operator with cluster access and a `platform-admin` token for the admin API. [Security](../operator-guide/security.html#exposure-of-an-upload-token-key) describes what an exposed key allows.
 
 ## How the gateway holds the upload-token keys
 
-Every gateway replica signs and verifies upload tokens with the keys of the `upload-token` purpose in the Postgres table `platform_signing_keys`. Each key's secret is envelope-encrypted under the KMS key that `platform:upload-token-signing` names, and a replica holds the plaintext only in memory. A scheduled rotation writes the next key one publish lead (`--signing-key-publish-lead`, default `2m`) ahead of its activation, every replica loads it on its next refresh (`--signing-key-refresh-interval`, default `30s`), and the replaced key keeps verifying for its verification time (ten minutes at the defaults) after the next key becomes active.
+Every gateway replica loads and rotates the keys of the `upload-token` purpose in the Postgres table `platform_signing_keys`. No upload token is signed with these keys: the client generates each session's upload token, and the gateway verifies it against the digest the session row records. Each key's secret is envelope-encrypted under the KMS key that `platform:upload-token-signing` names, and a replica holds the plaintext only in memory. A scheduled rotation writes the next key one publish lead (`--signing-key-publish-lead`, default `2m`) ahead of its activation, every replica loads it on its next refresh (`--signing-key-refresh-interval`, default `30s`), and the replaced key keeps verifying for its verification time (ten minutes at the defaults) after the next key becomes active.
 
-The gateway accepts on a session only the token it issued at the session's creation: the session row records the token's digest, and any other token is refused with `401 UPLOAD_TOKEN_INVALID`. A holder of an exposed key can therefore use only tokens that key issued, until each expires or is consumed.
+The gateway accepts on a session only the token whose digest the session row records, and refuses any other token with `401 UPLOAD_TOKEN_INVALID`. A holder of an exposed key therefore gains no upload token, and the rotation replaces the key without affecting any session.
 
 ## Trigger
 
@@ -115,4 +115,3 @@ Escalate to the platform on-call rotation when:
 - The rotation route answers `503` after Postgres and the KMS are healthy.
 - The rotation route answers `409 INVALID_STATE_TRANSITION` after the `details.activeFrom` it names has passed, or names a `details.activeFrom` more than one publish lead in the future, which no forced rotation writes; the newest row of `platform_signing_keys` was then written outside the gateway.
 - The keys of slots at or below the noted slot are still present after `delete_after` plus one refresh interval, which means the gateway's sweep is not running.
-- Uploads fail with `401 UPLOAD_TOKEN_INVALID` for sessions created after the rotation, which means a replica did not load the new key; check each replica's reachability of Postgres.

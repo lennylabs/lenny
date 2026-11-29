@@ -686,18 +686,22 @@ var prodMigrationSchema = []struct {
 	// finalize ready write sets and every replica reads on verification.
 	{migration: "0205", table: "sessions", columns: []string{"upload_token_consumed_at"}},
 	// 0206 scopes the §11.5 idempotency records by principal: the subject
-	// and the bound session join the primary key. Migration 0208 drops the
+	// and the bound session join the primary key. Migration 0209 drops the
 	// bound session, so the entry names the subject alone.
 	{migration: "0206", table: "idempotency_keys", columns: []string{"subject"}},
 	// 0207 adds platform_signing_keys.forced, the §7.1 record that a forced
 	// rotation wrote the key, which bounds forced rotations to one per
 	// publish lead.
 	{migration: "0207", table: "platform_signing_keys", columns: []string{"forced"}},
-	// 0208 keys the §11.5 idempotency records by the tenant, the subject,
+	// 0208 adds sessions.upload_phase, the §7.1 marker of a session's upload
+	// phase, and the partial unique index of live upload token digests per
+	// user. Its behavior is asserted in TestSessionUploadPhaseMigration.
+	{migration: "0208", table: "sessions", columns: []string{"upload_phase"}},
+	// 0209 keys the §11.5 idempotency records by the tenant, the subject,
 	// and the scope digest, and drops session_id. The drop and the key are
 	// asserted directly in
 	// TestTheScopeDigestMigrationEmptiesTheTableAndKeysItByTheDigest.
-	{migration: "0208", table: "idempotency_keys", columns: []string{"scope_digest"}},
+	{migration: "0209", table: "idempotency_keys", columns: []string{"scope_digest"}},
 }
 
 // renamedTables maps a table an earlier migration created or altered to
@@ -1403,4 +1407,51 @@ func columnExists(t *testing.T, ctx context.Context, pg *containers.Postgres, ta
 		t.Fatalf("check column %s.%s: %v", table, col, err)
 	}
 	return exists
+}
+
+// uploadPhasePriorVersion is the schema version immediately below the upload
+// phase migration.
+const uploadPhasePriorVersion = 207
+
+// spec: §7.1 (Normal Flow), §12.3 (Postgres HA Requirements)
+// diagnosis: migration 0208 did not add sessions.upload_phase as a text
+//
+//	column defaulting to 'none' and constrained to 'secret' and 'none', did
+//	not create idx_sessions_upload_token_digest_live as a unique index on
+//	(tenant_id, user_id, upload_token_digest) restricted to rows with a
+//	digest in created or finalizing, or its .down.sql did not drop both.
+//	Without the default, an insert site that writes no marker fails; without
+//	the index, two concurrent creates of one user can record one digest.
+func TestSessionUploadPhaseMigration(t *testing.T) {
+	t.Parallel()
+	dir := prodMigrations(t)
+	pg := containers.StartPostgres(t, containers.PostgresOptions{MigrationsDir: dir})
+	ctx := context.Background()
+
+	if got := columnType(t, ctx, pg, "sessions", "upload_phase"); got != "text" {
+		t.Errorf("sessions.upload_phase type = %q, want text", got)
+	}
+	var dflt string
+	if err := pg.Pool.QueryRow(ctx, `SELECT column_default FROM information_schema.columns
+		WHERE table_name = 'sessions' AND column_name = 'upload_phase'`).Scan(&dflt); err != nil || !strings.Contains(dflt, "'none'") {
+		t.Errorf("sessions.upload_phase default = %q (err %v), want 'none'", dflt, err)
+	}
+	var check string
+	if err := pg.Pool.QueryRow(ctx, `SELECT pg_get_constraintdef(oid) FROM pg_constraint
+		WHERE conname = 'sessions_upload_phase_check'`).Scan(&check); err != nil ||
+		!strings.Contains(check, "'secret'") || !strings.Contains(check, "'none'") {
+		t.Errorf("sessions_upload_phase_check = %q (err %v), want secret and none", check, err)
+	}
+	def := indexDef(t, ctx, pg, "idx_sessions_upload_token_digest_live")
+	for _, want := range []string{"UNIQUE", "(tenant_id, user_id, upload_token_digest)", "upload_token_digest <> ''", "'created'", "'finalizing'"} {
+		if !strings.Contains(def, want) {
+			t.Errorf("idx_sessions_upload_token_digest_live = %q, want it to contain %q", def, want)
+		}
+	}
+
+	pg.MigrateTo(t, dir, uploadPhasePriorVersion)
+	if got := indexDef(t, ctx, pg, "idx_sessions_upload_token_digest_live"); got != "" {
+		t.Errorf("after rolling 0208 back the index still exists: %q", got)
+	}
+	mustNotHaveColumn(t, ctx, pg, "sessions", "upload_phase")
 }

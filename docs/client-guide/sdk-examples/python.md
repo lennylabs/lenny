@@ -129,7 +129,7 @@ def main() -> None:
     )
     print(f"created {created.session.id} in state {created.session.state}")
 
-    client.finalize(created.session.id, created.upload_token)
+    client.finalize(created.session.id, created.upload_secret)
     started = client.start(created.session.id)
     print(f"session {started.id} is {started.state}")
 
@@ -141,10 +141,13 @@ if __name__ == "__main__":
     main()
 ```
 
-`create_session` returns a `CreateSessionResult`. Its `session` field is the
-session envelope; the result also carries the single-use `upload_token` and
-the `isolation_level`. Treat the upload token as a secret. The transition
-methods each return the updated `Session`.
+`create_session` generates the session's upload token, sends its digest as
+`uploadTokenDigest`, and returns a `CreateSessionResult`. Its `session` field
+is the session envelope; the result also carries the `isolation_level` and
+`upload_secret`, the upload token that `finalize` and the upload methods
+present. The gateway never returns the token, so the result's `upload_secret`
+is its only copy. Treat it as a secret. The transition methods each return the
+updated `Session`.
 
 ### Idempotency keys
 
@@ -153,6 +156,21 @@ header. When the same key is presented again with the same body within the
 key's TTL, the gateway replays the cached response. Pass an idempotency key on
 `create_session` so a retried create collapses to one session rather than
 producing a duplicate.
+
+A retried create sends the same body, so it carries the same upload token
+digest. A process that can restart between a create and its retry sets
+`upload_secret_seed` to a seed of at least 32 bytes that it persists with the
+idempotency key; the SDK then derives the token from the seed and the key, so
+the retry after a restart derives the same token. `create_session` refuses a
+shorter seed, and a seed without an `idempotency_key`, before it sends any
+request.
+
+```python fragment
+created = client.create_session(
+    request,
+    RequestOptions(idempotency_key=key, upload_secret_seed=seed),
+)
+```
 
 ### Listing sessions
 

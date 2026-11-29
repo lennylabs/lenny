@@ -144,7 +144,7 @@ func main() {
 	}
 	fmt.Printf("created %s in state %s\n", created.ID, created.State)
 
-	if _, err := client.Finalize(ctx, created.ID, created.UploadToken); err != nil {
+	if _, err := client.Finalize(ctx, created.ID, created.UploadSecret); err != nil {
 		log.Fatal(err)
 	}
 	started, err := client.Start(ctx, created.ID)
@@ -161,10 +161,12 @@ func main() {
 }
 ```
 
-`CreateSession` returns a `*CreateSessionResult`, which embeds the session
-envelope and adds the single-use `UploadToken` and the
-`IsolationLevel`. Treat the upload token as a secret. The transition methods
-each return the updated `*Session`.
+`CreateSession` generates the session's upload token, sends its digest as
+`uploadTokenDigest`, and returns a `*CreateSessionResult`, which embeds the
+session envelope and adds the `IsolationLevel` and `UploadSecret`, the upload
+token that `Finalize` and the upload methods present. The gateway never
+returns the token, so the result's `UploadSecret` is its only copy. Treat it
+as a secret. The transition methods each return the updated `*Session`.
 
 ### Idempotency keys
 
@@ -172,6 +174,21 @@ each return the updated `*Session`.
 is presented again with the same body within the key's TTL, the gateway
 replays the cached response. Pass an idempotency key on `CreateSession` so a
 retried create collapses to one session rather than producing a duplicate.
+
+A retried create sends the same body, so it carries the same upload token
+digest. Within one `CreateSession` call the SDK's own retries reuse the token
+it generated. A process that can restart between a create and its retry
+passes `WithUploadSecretSeed` with a seed of at least
+`MinUploadSecretSeedBytes` (32) bytes that it persists with the idempotency
+key; the SDK then derives the token from the seed and the key, so the retry
+after a restart derives the same token. `CreateSession` refuses a shorter
+seed, and a seed without `WithIdempotencyKey`, before it sends any request.
+
+```go fragment
+created, err := client.CreateSession(ctx, lenny.CreateSessionRequest{
+    RuntimeRef: "chat",
+}, lenny.WithIdempotencyKey(key), lenny.WithUploadSecretSeed(seed))
+```
 
 ### Listing sessions
 

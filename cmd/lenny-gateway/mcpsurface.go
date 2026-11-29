@@ -225,6 +225,10 @@ func (w *gatewayWiring) buildMCPSurface(
 	tools := toolTenants(w.tenants, w.users)
 	mcptools.Register(mcpSrv, mcptools.Deps{
 		Store: w.sessions,
+		// §7.1 — the edge lenny/create_session tool keeps the upload
+		// token it generated for the token's lifetime,
+		// maxCreatedStateTimeoutSeconds.
+		UploadTokenTTL: w.uploadTokenTTL,
 		// spec: §15.2.1 rule 1 — route lenny/create_session
 		// through the gateway's shared §15.1 session-creation service so
 		// the MCP surface runs the same admission gates and returns the

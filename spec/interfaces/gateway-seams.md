@@ -123,7 +123,7 @@ method: Go method
 path: seam.ChildSessions
 returns: [Refusal]
 requirements: [GW-R1]
-summary: Creates a session in a tenant from a client API session-creation body, and returns its identifier, its state, and its upload token; a body that names no environment takes the explicit environment of the caller's connection, and a refusal carries the client API error code, such as VALIDATION_ERROR for a body that does not decode or names no runtime, UNAUTHORIZED, or a quota, policy, or environment access code.
+summary: Creates a session in a tenant from a client API session-creation body, and returns its identifier and its state, and no upload token, because the body carries the digest of an upload token the caller generated; a body that names no environment takes the explicit environment of the caller's connection, and a refusal carries the client API error code, such as VALIDATION_ERROR for a body that does not decode or names no runtime, UNAUTHORIZED, or a quota, policy, or environment access code.
 ```
 
 <a id="gwseam-materializechild"></a>
@@ -850,9 +850,9 @@ kind: operation
 name: VerifyUploadToken
 method: Go method
 path: seam.UploadTokens
-returns: [ErrUploadTokenInvalid, ErrUploadTokenExpired, ErrUploadTokenMismatch, ErrUploadTokenConsumed]
+returns: [ErrUploadTokenInvalid, ErrUploadTokenExpired, ErrUploadTokenConsumed]
 requirements: [GW-R1]
-summary: Verifies the upload token a client presents for a session in the request's tenant, and reports a token that is absent or invalid, expired, issued for another session, or already consumed, which the session's record marks; a failure to read that mark is returned as an error that matches none of the token refusals.
+summary: Verifies the upload token a client presents for a session in the request's tenant against the session's record, and reports a missing record, a record with no upload phase, a token that is absent, malformed, or whose digest differs from the recorded digest, a token past the recorded expiry or with none recorded, and a token the record marks consumed; a failure to read the record is returned as an error that matches none of the token refusals.
 ```
 
 <a id="gwseam-reservestorage"></a>

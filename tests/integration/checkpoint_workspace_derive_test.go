@@ -489,7 +489,10 @@ func (f *restoreFixture) copyFrom(t *testing.T, source, route string, body map[s
 }
 
 // copyWithToken derives or replays source by the given route and body and
-// returns the new session's id and the uploadToken the response carries.
+// returns the new session's id and the upload token the harness, as the
+// client, generated for it and sent the digest of.
+//
+// spec: §7.1 (Normal Flow) — uploadToken format and security properties.
 func (f *restoreFixture) copyWithToken(t *testing.T, source, route string, body map[string]any) (string, string) {
 	t.Helper()
 	code, resp := f.h.Do(f.r, http.MethodPost, "/v1/sessions/"+source+"/"+route, body)
@@ -501,7 +504,13 @@ func (f *restoreFixture) copyWithToken(t *testing.T, source, route string, body 
 		t.Fatalf("%s from %s answered no session id: %v", route, source, resp)
 	}
 	f.h.Track(id)
-	token, _ := resp["uploadToken"].(string)
+	if _, ok := resp["uploadToken"]; ok {
+		t.Fatalf("%s from %s answered an uploadToken: %v", route, source, resp)
+	}
+	token := f.h.UploadToken(id)
+	if token == "" {
+		t.Fatalf("%s from %s: the harness kept no upload token", route, source)
+	}
 	return id, token
 }
 
@@ -730,16 +739,16 @@ func (f *restoreFixture) finalizeCalls() int {
 }
 
 // A derived session and a session replayed in either mode, on an exclusive
-// pool, accept an upload before finalize with the uploadToken their creation
-// response carries, and the uploaded file reaches the started workspace
-// beside the restored snapshot and the plan's inline sources. Against the
-// code that minted no token, the response carries none and the upload is
-// refused.
+// pool, accept an upload before finalize with the upload token whose digest
+// the derive or replay request carried, and the uploaded file reaches the
+// started workspace beside the restored snapshot and the plan's inline
+// sources.
 //
 // spec: §15.1 (Session Replay Semantics) ("identical to `POST /v1/sessions`",
-// "upload → finalize → start → run"); §7.1 (Normal Flow) step 8; §7.4 (Upload
-// Safety) Upload authorization; §7.1 (Derive restore semantics)
-// diagnosis: derive or replay returned no uploadToken, stored a digest the upload path does not accept, or the uploaded file did not reach the workspace. Check mintUploadToken in pkg/gateway/core/session/sessionserver/create.go and its calls in derive.go and replay.go.
+// "upload → finalize → start → run"); §7.1 (Normal Flow) — uploadToken format
+// and security properties; §7.4 (Upload Safety) Upload authorization; §7.1
+// (Derive restore semantics)
+// diagnosis: derive or replay did not record the client's digest and the upload phase marker, so the upload path refused the token, or the uploaded file did not reach the workspace. Check openUploadPhase in pkg/gateway/core/session/sessionserver/upload_digest.go and its calls in derive.go and replay.go.
 func TestDerivedAndReplayedSessionsAcceptUploadsBeforeFinalize_spec_15_1(t *testing.T) {
 	cases := restoreCases()
 	f := newRestoreFixture(t, len(cases), 0)
@@ -748,9 +757,6 @@ func TestDerivedAndReplayedSessionsAcceptUploadsBeforeFinalize_spec_15_1(t *test
 			source := fmt.Sprintf("sess_upload_source_%d", i)
 			f.seedSource(t, source, fmt.Sprintf("ck_upload_%d", i))
 			id, token := f.copyWithToken(t, source, tc.route, tc.body)
-			if token == "" {
-				t.Fatalf("%s answered no uploadToken", tc.route)
-			}
 			code, resp := f.h.Upload(f.r, id, token, "text/plain", []byte("uploaded bytes"))
 			if code != http.StatusCreated {
 				t.Fatalf("upload into %s: status %d body %v", id, code, resp)

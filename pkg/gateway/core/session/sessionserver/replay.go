@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"go.opentelemetry.io/otel/trace"
-
 	"github.com/lennylabs/lenny/pkg/api/v1/session"
 	pkgauth "github.com/lennylabs/lenny/pkg/auth"
 	"github.com/lennylabs/lenny/pkg/sandbox/isolation"
@@ -39,16 +37,15 @@ type ReplayRequest struct {
 	AllowIsolationDowngrade bool              `json:"allowIsolationDowngrade,omitempty"`
 	EvalRef                 string            `json:"evalRef,omitempty"`
 	TicketID                string            `json:"ticketId,omitempty"`
+	// UploadTokenDigest is the required §7.1 digest of the upload token
+	// the client generated for the replayed session. The replayed row
+	// never takes the source session's digest.
+	UploadTokenDigest string `json:"uploadTokenDigest,omitempty"`
 }
 
 // ReplayResponse is the §15.1 replay reply.
 type ReplayResponse struct {
 	SessionResponse
-
-	// UploadToken is the §7.1 uploadToken of the replayed session. §15.1
-	// states the replay response carries it, identical to
-	// `POST /v1/sessions`. Treat as a secret per §7.1.
-	UploadToken string `json:"uploadToken"`
 
 	ReplayMode      string `json:"replayMode"`
 	ParentSessionID string `json:"parentSessionId"`
@@ -117,6 +114,13 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 	if req.TargetRuntime == "" {
 		s.writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "targetRuntime is required",
 			map[string]any{"fields": []map[string]string{{"field": "targetRuntime"}}})
+		return
+	}
+	// §7.1 (uploadToken format and security properties); §15.1
+	// (Session Replay Semantics) — replay opens an upload phase for the new
+	// session, so it requires the digest of the upload token the client
+	// generated, as create does.
+	if !s.requireUploadDigest(w, req.UploadTokenDigest) {
 		return
 	}
 
@@ -244,20 +248,21 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 		s.undoDerivedWrites(r.Context(), tenantID, replayedID)
 		return
 	}
-	// spec: §15.1 (Session Replay Semantics) — the response carries the
-	// uploadToken, identical to POST /v1/sessions, minted and stored in the
-	// same atomic unit as the insert (§7.1 step 8). A mint failure releases
-	// the claim, undoes the copy and the reservation, and answers with no
-	// session_id.
-	uploadToken, ok := s.mintUploadToken(w, r, &replayed, createClaim, trace.SpanFromContext(r.Context()))
-	if !ok {
-		s.undoDerivedWrites(r.Context(), tenantID, replayedID)
-		return
-	}
+	// §7.1 (uploadToken format and security properties); §15.1
+	// (Session Replay Semantics) — the replayed row records the client's
+	// digest and never the source session's.
+	s.openUploadPhase(&replayed, req.UploadTokenDigest)
 	if err := s.insertReplayed(r.Context(), replayed, source.ID, req.ReplayMode); err != nil {
 		// spec: §7.1 (Atomicity of session creation (steps 2–8)) — every
 		// insert failure releases the create-time claim.
 		s.rollbackClaim(r.Context(), createClaim, replayedID)
+		// §7.1 (uploadToken format and security properties) — a
+		// digest another live session of the user records inserts nothing.
+		if errors.Is(err, sessionstore.ErrUploadDigestInUse) {
+			s.undoDerivedWrites(r.Context(), tenantID, replayedID)
+			s.writeUploadDigestInUse(w)
+			return
+		}
 		// spec: §12.8 (Lifecycle fence and drain) — the fence over the
 		// tenant and the new owner, or a reservation the owner's erasure
 		// ended, undoes the snapshot copy, releases the reservation, and
@@ -276,7 +281,6 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 
 	resp := ReplayResponse{
 		SessionResponse: toResponse(replayed),
-		UploadToken:     uploadToken,
 		ReplayMode:      string(req.ReplayMode),
 		ParentSessionID: source.ID,
 	}

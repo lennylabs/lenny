@@ -286,7 +286,9 @@ func (s *Server) RegisterTool(t Tool, h ToolHandler) {
 		s.order = append(s.order, t.Name)
 	}
 	s.tools[t.Name] = t
-	s.handlers[t.Name] = h
+	// §7.1 (uploadToken format and security properties) — no tool
+	// takes uploadTokenDigest.
+	s.handlers[t.Name] = refuseUploadDigest(h)
 }
 
 // Handler returns the http.Handler that serves POST /mcp.

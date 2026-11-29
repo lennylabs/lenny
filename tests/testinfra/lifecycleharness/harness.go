@@ -52,6 +52,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/session/interactionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/envtest"
 	"github.com/lennylabs/lenny/tests/testinfra/gatewaypki"
@@ -246,12 +247,17 @@ type Harness struct {
 	// reclaims (§4.6.1 Orphaned PodClaim detection).
 	RelaxEmptySetClaims bool
 
-	mu          sync.Mutex
-	sessions    map[string]bool
-	rc          *redis.Client
-	events      bool
-	recycling   bool
-	idleSeconds int
+	mu       sync.Mutex
+	sessions map[string]bool
+	// uploadClient is the client of the §7.1 upload token in front of every
+	// replica's public path: it sends a digest on each create, derive, and
+	// replay that carries none, and presents the kept token on each upload
+	// and finalize that carries none, whichever replica serves it.
+	uploadClient *uploadtokentest.Handler
+	rc           *redis.Client
+	events       bool
+	recycling    bool
+	idleSeconds  int
 	// createdSeconds and finalizingSeconds are the watchdog's created- and
 	// finalizing-state bounds.
 	createdSeconds    int
@@ -373,6 +379,7 @@ func New(t testing.TB, opts Options) *Harness {
 		TreeMetrics:       &TreeMetrics{},
 		Claims:            &ClaimLog{},
 		sessions:          map[string]bool{},
+		uploadClient:      uploadtokentest.Wrap(nil),
 		rc:                rc,
 		events:            opts.Events,
 		recycling:         opts.Recycling,
@@ -645,7 +652,7 @@ func (h *Harness) serveReplica(r *Replica) {
 	inner.Handle("/mcp", r.MCP.Handler())
 	inner.HandleFunc("POST /v1/responses", r.serveResponses)
 	inner.Handle("/", apifront.Handler(r.Server))
-	r.public = authmw.Wrap(inner, harnessAuthOptions)
+	r.public = h.uploadClient.Share(authmw.Wrap(inner, harnessAuthOptions))
 	r.forward.serve(sessionserver.HolderForwardServerTLS(h.reloader, h.pki.CAPool),
 		sessionserver.NewHolderForwardHandler(inner, harnessAuthOptions, h.Inner))
 }
@@ -879,6 +886,9 @@ func (h *Harness) TryStartSession(r *Replica) (string, int, map[string]any) {
 // concurrent pool the create already reserved the session's slot.
 func (h *Harness) CreateSession(r *Replica) string {
 	h.T.Helper()
+	// §7.1 (uploadToken format and security properties) — the
+	// harness's upload client generates the upload token, sends its digest,
+	// and keeps the token (UploadToken).
 	code, body := h.Do(r, http.MethodPost, "/v1/sessions", sessionserver.CreateSessionRequest{
 		RuntimeRef: RuntimeRef,
 	})
@@ -888,6 +898,12 @@ func (h *Harness) CreateSession(r *Replica) string {
 	}
 	h.Track(id)
 	return id
+}
+
+// UploadToken returns the §7.1 upload token the harness's upload client
+// generated for a session it created, derived, or replayed, or "".
+func (h *Harness) UploadToken(id string) string {
+	return h.uploadClient.Secret(id)
 }
 
 // registryBindings is the Sweeper's view of one replica's pod registry.

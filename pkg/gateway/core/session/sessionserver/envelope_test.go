@@ -17,7 +17,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/pkg/workspaceplan"
 )
 
@@ -28,16 +27,12 @@ import (
 
 func envelopeServer(t *testing.T, opts sessionserver.Options) *sessionserver.Server {
 	t.Helper()
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("test-secret")})
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
 	if opts.Clock == nil {
 		opts.Clock = clock
 	}
 	if opts.IDFunc == nil {
 		opts.IDFunc = func() string { return "sess_env_test" }
-	}
-	if opts.UploadTokenIssuer == nil {
-		opts.UploadTokenIssuer = uploadtoken.NewIssuer(ring, opts.Clock)
 	}
 	return sessionserver.New(memstore.New(), opts)
 }
@@ -104,12 +99,10 @@ func TestCreateRejectsDeployerBlockedEnvVar_spec_14_105(t *testing.T) {
 
 func TestCreateAcceptsAndEchoesEnv_spec_14(t *testing.T) {
 	store := memstore.New()
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("test-secret")})
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
 	srv := sessionserver.New(store, sessionserver.Options{
 		DevTenantHeader: true,
 		Clock:           clock, IDFunc: func() string { return "sess_env_ok" },
-		UploadTokenIssuer: uploadtoken.NewIssuer(ring, clock),
 	})
 	rr := createRequest(t, asOwner(srv.Handler()), sessionserver.CreateSessionRequest{
 		RuntimeRef: "claude-code",
@@ -396,12 +389,10 @@ func TestCreateRejectsNegativeDelegationLease_spec_14(t *testing.T) {
 // spec: §14 (delegationLease envelope field), §14.1 (CreateSessionRequest).
 func TestCreateEchoesDelegationLease_spec_14(t *testing.T) {
 	store := memstore.New()
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("test-secret")})
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
 	srv := sessionserver.New(store, sessionserver.Options{
 		DevTenantHeader: true,
 		Clock:           clock, IDFunc: func() string { return "sess_pool" },
-		UploadTokenIssuer: uploadtoken.NewIssuer(ring, clock),
 	})
 	depth, kids := 2, 5
 	rr := createRequest(t, asOwner(srv.Handler()), sessionserver.CreateSessionRequest{
@@ -438,12 +429,10 @@ func TestCreateEchoesDelegationLease_spec_14(t *testing.T) {
 // outer fields), §8.3 (delegation policy resource).
 func TestCreateDecodesPlaygroundDelegationLeaseWireKey_spec_27_4(t *testing.T) {
 	store := memstore.New()
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("test-secret")})
 	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
 	srv := sessionserver.New(store, sessionserver.Options{
 		DevTenantHeader: true,
 		Clock:           clock, IDFunc: func() string { return "sess_pg" },
-		UploadTokenIssuer: uploadtoken.NewIssuer(ring, clock),
 	})
 	// The exact JSON the §27.4 SPA emits for a filled delegation selection:
 	// the nested delegationLease.delegationPolicyRef key with only the policy

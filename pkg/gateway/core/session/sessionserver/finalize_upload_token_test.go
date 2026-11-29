@@ -18,6 +18,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/uploadtoken"
+	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 )
 
 // countingSessionStore counts the session-row reads and writes that reach
@@ -38,16 +39,15 @@ func (c *countingSessionStore) Update(ctx context.Context, tenantID, id string, 
 	return c.Store.Update(ctx, tenantID, id, fn)
 }
 
-// finalizeTokenFixture is a sessionserver wired with an upload-token issuer
-// and verifier over a counting memstore, holding one `created` session
-// whose row records the digest of the token the issuer minted for it.
+// finalizeTokenFixture is a sessionserver over a counting memstore,
+// holding one `created` session whose row records the digest of the upload
+// token the client generated, and a second session with its own token.
 type finalizeTokenFixture struct {
-	h       http.Handler
-	store   *countingSessionStore
-	issuer  *uploadtoken.Issuer
-	tracker *uploadtoken.MemoryTracker
-	now     time.Time
-	token   string
+	h     http.Handler
+	store *countingSessionStore
+	now   *time.Time
+	token string
+	other string
 }
 
 const (
@@ -58,36 +58,60 @@ const (
 func newFinalizeTokenFixture(t *testing.T) *finalizeTokenFixture {
 	t.Helper()
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	clock := func() time.Time { return now }
-	ring := uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("finalize-secret")})
-	issuer := uploadtoken.NewIssuer(ring, clock)
-	tracker := uploadtoken.NewMemoryTracker()
-	store := &countingSessionStore{Store: memstore.New()}
-	srv := sessionserver.New(store, sessionserver.Options{
-		DevTenantHeader:     true,
-		Clock:               clock,
-		UploadTokenIssuer:   issuer,
-		UploadTokenVerifier: uploadtoken.NewVerifier(ring, tracker, clock),
+	f := &finalizeTokenFixture{now: &now}
+	clock := func() time.Time { return *f.now }
+	f.store = &countingSessionStore{Store: memstore.New()}
+	srv := sessionserver.New(f.store, sessionserver.Options{
+		DevTenantHeader: true,
+		Clock:           clock,
 	})
-	tok, parsed, err := issuer.IssueDetailed(finalizeTokenSession, uploadtoken.DefaultTTL)
-	if err != nil {
-		t.Fatalf("mint: %v", err)
-	}
-	for _, id := range []string{finalizeTokenSession, "sess_other"} {
+	var digest, otherDigest string
+	f.token, digest = uploadtokentest.NewSecret()
+	f.other, otherDigest = uploadtokentest.NewSecret()
+	for id, d := range map[string]string{finalizeTokenSession: digest, "sess_other": otherDigest} {
 		row := sessionstore.Session{
 			ID: id, TenantID: finalizeTokenTenant, UserID: testOwner,
 			RuntimeRef: "claude-code", State: session.StateCreated,
 			CreatedAt: now, UpdatedAt: now,
+			UploadPhase: sessionstore.UploadPhaseSecret, UploadTokenDigest: d,
+			UploadTokenExpiry: now.Add(uploadtoken.DefaultTTL),
 		}
-		if id == finalizeTokenSession {
-			row.UploadTokenDigest = parsed.Digest
-			row.UploadTokenExpiry = parsed.Expiry
-		}
-		if err := store.Store.Create(context.Background(), row); err != nil {
+		if err := f.store.Create(context.Background(), row); err != nil {
 			t.Fatalf("seed %s: %v", id, err)
 		}
 	}
-	return &finalizeTokenFixture{h: asOwner(srv.Handler()), store: store, issuer: issuer, tracker: tracker, now: now, token: tok}
+	f.h = asOwner(srv.RawHandler())
+	return f
+}
+
+// reseed deletes the fixture session's row and inserts it again with fn
+// applied, through the inner store, for a field such as the upload phase
+// marker that only an insert writes.
+func (f *finalizeTokenFixture) reseed(t *testing.T, fn func(*sessionstore.Session)) {
+	t.Helper()
+	ctx := context.Background()
+	row, err := f.store.Store.Get(ctx, finalizeTokenTenant, finalizeTokenSession)
+	if err != nil {
+		t.Fatalf("read the fixture row: %v", err)
+	}
+	if err := f.store.Delete(ctx, finalizeTokenTenant, finalizeTokenSession); err != nil {
+		t.Fatalf("delete the fixture row: %v", err)
+	}
+	fn(&row)
+	if err := f.store.Create(ctx, row); err != nil {
+		t.Fatalf("insert the fixture row again: %v", err)
+	}
+}
+
+// mutate applies fn to the fixture session's row through the inner store.
+func (f *finalizeTokenFixture) mutate(t *testing.T, fn func(*sessionstore.Session)) {
+	t.Helper()
+	if _, err := f.store.Store.Update(context.Background(), finalizeTokenTenant, finalizeTokenSession, func(row *sessionstore.Session) error {
+		fn(row)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (f *finalizeTokenFixture) finalize(t *testing.T, token string, setHeader bool, body string) *httptest.ResponseRecorder {
@@ -130,114 +154,59 @@ func finalizeErrorCode(t *testing.T, rr *httptest.ResponseRecorder) string {
 	return env.Error.Code
 }
 
-// A finalize request is admitted only with the uploadToken issued at session
-// creation. Every refused token answers the envelope admitUpload uses and
-// leaves the session row unread and unwritten: the row stays `created` and
-// binds no plan.
-// spec: 7.4 (Upload Safety, Upload authorization), 7.1 (Normal Flow, uploadToken format and security properties), 15.1 (finalize)
+// TestFinalizeRequiresUploadToken_spec_7_4 pins that a finalize request is
+// admitted only with the upload token whose digest the session's row
+// records. Every refusal answers the envelope admitUpload uses after the
+// ownership read and the verifier's read of the row, writes nothing, and
+// leaves the row `created` with no plan bound.
+//
+// spec: §7.4 (Upload Safety) Upload authorization; §7.1 (Normal Flow) —
+// uploadToken format and security properties, Verification; §15.1
+// (finalize)
 func TestFinalizeRequiresUploadToken_spec_7_4(t *testing.T) {
 	plan := `{"workspacePlan":{"schemaVersion":1,"sources":[{"type":"inlineFile","path":"a.txt","content":"x"}]}}`
 	cases := []struct {
 		name       string
-		token      func(f *finalizeTokenFixture) string
+		token      func(t *testing.T, f *finalizeTokenFixture) string
 		setHeader  bool
 		body       string
 		wantStatus int
 		wantCode   string
 	}{
-		{
-			name:       "missing header",
-			token:      func(*finalizeTokenFixture) string { return "" },
-			setHeader:  false,
-			wantStatus: http.StatusUnauthorized, wantCode: "UPLOAD_TOKEN_INVALID",
-		},
-		{
-			name:       "empty header with a plan body",
-			token:      func(*finalizeTokenFixture) string { return "" },
-			setHeader:  true,
-			body:       plan,
-			wantStatus: http.StatusUnauthorized, wantCode: "UPLOAD_TOKEN_INVALID",
-		},
-		{
-			name:       "malformed token",
-			token:      func(*finalizeTokenFixture) string { return "not-a-token" },
-			setHeader:  true,
-			wantStatus: http.StatusUnauthorized, wantCode: "UPLOAD_TOKEN_INVALID",
-		},
-		{
-			name: "token signed under a key outside the ring",
-			token: func(f *finalizeTokenFixture) string {
-				other := uploadtoken.NewIssuer(uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "kx", Secret: []byte("wrong")}), func() time.Time { return f.now })
-				tok, err := other.Issue(finalizeTokenSession, uploadtoken.DefaultTTL)
-				if err != nil {
-					panic(err)
-				}
-				return tok
-			},
-			setHeader:  true,
-			wantStatus: http.StatusUnauthorized, wantCode: "UPLOAD_TOKEN_INVALID",
-		},
-		{
-			name: "tampered signature",
-			token: func(f *finalizeTokenFixture) string {
-				last := f.token[len(f.token)-1]
-				repl := byte('0')
-				if last == '0' {
-					repl = '1'
-				}
-				return f.token[:len(f.token)-1] + string(repl)
-			},
-			setHeader:  true,
-			wantStatus: http.StatusUnauthorized, wantCode: "UPLOAD_TOKEN_INVALID",
-		},
-		{
-			name: "expired token",
-			token: func(f *finalizeTokenFixture) string {
-				// Issued an hour before the verifier's clock with a one-minute TTL.
-				past := uploadtoken.NewIssuer(uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("finalize-secret")}), func() time.Time { return f.now.Add(-time.Hour) })
-				tok, err := past.Issue(finalizeTokenSession, time.Minute)
-				if err != nil {
-					panic(err)
-				}
-				return tok
-			},
-			setHeader:  true,
-			body:       plan,
-			wantStatus: http.StatusUnauthorized, wantCode: "UPLOAD_TOKEN_EXPIRED",
-		},
-		{
-			name: "token for another session",
-			token: func(f *finalizeTokenFixture) string {
-				tok, err := f.issuer.Issue("sess_other", uploadtoken.DefaultTTL)
-				if err != nil {
-					panic(err)
-				}
-				return tok
-			},
-			setHeader:  true,
-			body:       plan,
-			wantStatus: http.StatusForbidden, wantCode: "UPLOAD_TOKEN_MISMATCH",
-		},
-		{
-			name: "consumed token",
-			token: func(f *finalizeTokenFixture) string {
-				p, err := uploadtoken.NewVerifier(uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("finalize-secret")}), nil, func() time.Time { return f.now }).Verify(f.token, finalizeTokenSession)
-				if err != nil {
-					panic(err)
-				}
-				if err := f.tracker.MarkConsumed(p.Digest, p.Expiry); err != nil {
-					panic(err)
-				}
-				return f.token
-			},
-			setHeader:  true,
-			wantStatus: http.StatusGone, wantCode: "UPLOAD_TOKEN_CONSUMED",
-		},
+		{"missing header", func(*testing.T, *finalizeTokenFixture) string { return "" }, false, "", http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID"},
+		{"empty header with a plan body", func(*testing.T, *finalizeTokenFixture) string { return "" }, true, plan, http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID"},
+		{"too short", func(*testing.T, *finalizeTokenFixture) string { return "not-a-token" }, true, "", http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID"},
+		{"too long", func(*testing.T, *finalizeTokenFixture) string { return strings.Repeat("a", 129) }, true, "", http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID"},
+		{"an HMAC token issued before the upgrade", func(*testing.T, *finalizeTokenFixture) string {
+			return finalizeTokenSession + ".1767225900." + strings.Repeat("0f", 32)
+		}, true, "", http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID"},
+		{"digest mismatch", func(*testing.T, *finalizeTokenFixture) string {
+			tok, _ := uploadtokentest.NewSecret()
+			return tok
+		}, true, plan, http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID"},
+		{"token for another session", func(_ *testing.T, f *finalizeTokenFixture) string { return f.other }, true, plan, http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID"},
+		{"no upload phase", func(t *testing.T, f *finalizeTokenFixture) string {
+			f.reseed(t, func(row *sessionstore.Session) { row.UploadPhase = sessionstore.UploadPhaseNone })
+			return f.token
+		}, true, "", http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID"},
+		{"passed expiry", func(_ *testing.T, f *finalizeTokenFixture) string {
+			*f.now = f.now.Add(uploadtoken.DefaultTTL + time.Second)
+			return f.token
+		}, true, plan, http.StatusUnauthorized, "UPLOAD_TOKEN_EXPIRED"},
+		{"unset expiry", func(t *testing.T, f *finalizeTokenFixture) string {
+			f.mutate(t, func(row *sessionstore.Session) { row.UploadTokenExpiry = time.Time{} })
+			return f.token
+		}, true, "", http.StatusUnauthorized, "UPLOAD_TOKEN_EXPIRED"},
+		{"consumed token", func(t *testing.T, f *finalizeTokenFixture) string {
+			f.mutate(t, func(row *sessionstore.Session) { row.UploadTokenConsumedAt = *f.now })
+			return f.token
+		}, true, "", http.StatusGone, "UPLOAD_TOKEN_CONSUMED"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFinalizeTokenFixture(t)
-			tok := tc.token(f)
+			tok := tc.token(t, f)
+			gets, updates := f.store.gets.Load(), f.store.updates.Load()
 			rr := f.finalize(t, tok, tc.setHeader, tc.body)
 			if rr.Code != tc.wantStatus {
 				t.Fatalf("status = %d, want %d; body %s", rr.Code, tc.wantStatus, rr.Body.String())
@@ -245,13 +214,13 @@ func TestFinalizeRequiresUploadToken_spec_7_4(t *testing.T) {
 			if got := finalizeErrorCode(t, rr); got != tc.wantCode {
 				t.Errorf("code = %q, want %q", got, tc.wantCode)
 			}
-			// The one read is the §10.2 ownership check, which precedes the
-			// token check (Session ownership rule 7). A refused token costs
-			// no further read.
-			if n := f.store.gets.Load(); n != 1 {
-				t.Errorf("store Get calls = %d, want the ownership read alone", n)
+			// The reads are the §10.2 ownership check, which precedes the
+			// token check (Session ownership rule 7), and the verifier's
+			// read of the row. A refused token costs no further read.
+			if n := f.store.gets.Load() - gets; n != 2 {
+				t.Errorf("store Get calls = %d, want the ownership read and the verifier's read", n)
 			}
-			if n := f.store.updates.Load(); n != 0 {
+			if n := f.store.updates.Load() - updates; n != 0 {
 				t.Errorf("store Update calls = %d, want 0 before the token check", n)
 			}
 			row := f.row(t)
@@ -265,10 +234,14 @@ func TestFinalizeRequiresUploadToken_spec_7_4(t *testing.T) {
 	}
 }
 
-// The token issued for the session admits the finalize, which reaches
-// `ready` and consumes the token, so a second finalize with the same token is
-// refused as consumed rather than reaching the precondition check.
-// spec: 7.4 (Upload Safety, Upload authorization), 7.1 (Normal Flow, single-use invalidation), 15.1 (finalize)
+// TestFinalizeAdmitsIssuedTokenThenRefusesItsReuse_spec_7_4 pins that the
+// client's token admits the finalize, which reaches `ready` and consumes the
+// token, so a second finalize with the same token is refused as consumed
+// rather than reaching the precondition check.
+//
+// spec: §7.4 (Upload Safety) Upload authorization; §7.1 (Normal Flow) —
+// uploadToken format and security properties, Single-use invalidation;
+// §15.1 (finalize)
 func TestFinalizeAdmitsIssuedTokenThenRefusesItsReuse_spec_7_4(t *testing.T) {
 	f := newFinalizeTokenFixture(t)
 	rr := f.finalize(t, f.token, true, "")

@@ -14,10 +14,10 @@ import (
 
 // idempotencyScopeDigestVersion is the migration that keys idempotency_keys
 // by the tenant, the subject, and the scope digest.
-const idempotencyScopeDigestVersion = 208
+const idempotencyScopeDigestVersion = 209
 
 // spec: §11.5 (Idempotency)
-// diagnosis: migration 0208 did not discard the rows of idempotency_keys,
+// diagnosis: migration 0209 did not discard the rows of idempotency_keys,
 // did not drop session_id, did not key the table by (tenant_id, subject,
 // scope_digest), or left scope_digest nullable; or the down migration did
 // not discard the rows and restore the key of migration 0206. The Postgres
@@ -48,7 +48,7 @@ func TestTheScopeDigestMigrationEmptiesTheTableAndKeysItByTheDigest(t *testing.T
 		t.Fatalf("count rows: %v", err)
 	}
 	if rows != 0 {
-		t.Errorf("idempotency_keys holds %d rows after migration 0208, want 0", rows)
+		t.Errorf("idempotency_keys holds %d rows after migration 0209, want 0", rows)
 	}
 	want := []string{"tenant_id", "subject", "scope_digest"}
 	if got := primaryKeyColumns(t, ctx, pg, "idempotency_keys"); !slices.Equal(got, want) {
@@ -80,7 +80,7 @@ func TestTheScopeDigestMigrationEmptiesTheTableAndKeysItByTheDigest(t *testing.T
 		t.Fatalf("count rows after rollback: %v", err)
 	}
 	if rows != 0 {
-		t.Errorf("idempotency_keys holds %d rows after rolling back migration 0208, want 0", rows)
+		t.Errorf("idempotency_keys holds %d rows after rolling back migration 0209, want 0", rows)
 	}
 	if got, want := primaryKeyColumns(t, ctx, pg, "idempotency_keys"), []string{"tenant_id", "subject", "session_id", "idempotency_key"}; !slices.Equal(got, want) {
 		t.Errorf("primary key after rollback = %v, want %v", got, want)

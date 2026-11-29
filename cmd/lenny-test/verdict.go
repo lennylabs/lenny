@@ -66,6 +66,10 @@ type tierStat struct {
 	// PackageFailures lists the packages of the tier that failed in a way
 	// no failed test accounts for (tierResult.PackageFailures).
 	PackageFailures []string `json:"package_failures,omitempty"`
+	// CoverageError is why a gate run with --cover could not merge the
+	// tier's coverage into its profile (failCoverTier). A tier that
+	// carries it fails, and `gate --rerun-failed` does not rerun it.
+	CoverageError string `json:"coverage_error,omitempty"`
 }
 
 // failureEntry captures one failed test with the §7 structure: a
@@ -512,6 +516,9 @@ func appendHistory(path string, v *verdict) error {
 		}
 		if v.Gate.CoverProfileSHA256 != "" {
 			rec["cover_profile_sha256"] = v.Gate.CoverProfileSHA256
+		}
+		if len(v.Gate.CoverTiers) > 0 {
+			rec["cover_tiers"] = v.Gate.CoverTiers
 		}
 		if v.Gate.RerunOf != nil {
 			rec["rerun_of"] = v.Gate.RerunOf.RunID

@@ -90,6 +90,8 @@ While in `input_required`, the session is logically active and `maxSessionAge` k
 
 ### a. Create Session
 
+Before it creates the session, the client generates the session's upload token and computes its digest (see [Upload token](#upload-token) below). The request carries the digest in `uploadTokenDigest`.
+
 ```
 POST /v1/sessions
 Content-Type: application/json
@@ -97,6 +99,7 @@ Authorization: Bearer <token>
 
 {
   "runtime": "claude-worker",
+  "uploadTokenDigest": "<the lowercase hexadecimal SHA-256 of the upload token>",
   "pool": "default-pool",
   "labels": {
     "project": "my-app",
@@ -125,7 +128,6 @@ Authorization: Bearer <token>
 ```json
 {
   "sessionId": "sess_abc123",
-  "uploadToken": "sess_abc123.1712345678.a1b2c3d4e5f6...",
   "sessionIsolationLevel": {
     "executionMode": "session",
     "isolationProfile": "gvisor",
@@ -138,17 +140,31 @@ Authorization: Bearer <token>
 }
 ```
 
-The `uploadToken` is a short-lived, session-scoped HMAC-SHA256 token. Treat it as a secret; do not log it or include it in URLs. It expires at `session_creation_time + maxCreatedStateTimeoutSeconds`.
+The response carries no upload token and does not echo the digest.
+
+#### Upload token
+
+The upload token authorizes the session's uploads and its finalize while the session is in `created`. The client generates it, and the gateway stores only its digest, so the token never appears in a response.
+
+- **Generate.** Draw at least 32 bytes from a cryptographic random source and encode them as base64url without padding. The result is 43 characters; the gateway accepts 43 to 128 characters from the base64url alphabet (`A` to `Z`, `a` to `z`, `0` to `9`, `-`, and `_`).
+- **Digest.** Compute the lowercase hexadecimal SHA-256 of the token's ASCII bytes, 64 characters, and send it as `uploadTokenDigest` on `POST /v1/sessions`, `POST /v1/environments/{name}/sessions`, `POST /v1/sessions/{id}/derive`, and `POST /v1/sessions/{id}/replay`.
+- **Keep it secret.** Treat the token as a credential: do not log it, put it in a URL, or include it in an error report.
+- **Never reuse it.** Use a new token for each session. The gateway refuses a digest that another of the same user's sessions records while that session is in `created` or `finalizing`, with `400 VALIDATION_ERROR` and `details.reason` `digest_in_use`.
+- **Persist it for retries.** A retry of the create under the same `Idempotency-Key` sends the same body, the digest included. A client that can restart between the create and its retry persists the token with the idempotency key and the body, or persists a seed from which it derives the same token.
+
+The token expires at the session's creation time plus `maxCreatedStateTimeoutSeconds` (default 300 seconds), the deadline of the `created` state, and the first successful finalize consumes it.
+
+The client SDKs generate the token, send its digest, and return it on the create result: `UploadSecret` in Go, `upload_secret` in Python, and `uploadSecret` in TypeScript. Given a seed and an idempotency key, they derive the token instead of drawing it: the token is the base64url encoding, without padding, of the 32-byte output of HKDF-SHA256 (RFC 5869) with the seed as the input keying material, no salt, and as `info` the UTF-8 bytes of `lenny/upload-secret/v1`, one zero byte, and the UTF-8 bytes of the idempotency key. The seed is at least 32 bytes, and the SDK refuses a shorter seed, or a seed on a create without an idempotency key, before it sends any request. The seed option is `lenny.WithUploadSecretSeed(seed)` in Go, `RequestOptions(upload_secret_seed=...)` in Python, and `RequestOptions.uploadSecretSeed` (a `Uint8Array`) in TypeScript. A client that does not use an SDK can check its implementation against this vector: the seed of the 32 bytes `0x00` to `0x1f` in order and the idempotency key `k1` give the token `WNAYAkZXhQT_-2tH8lPtj8X0HJLJ_L-AUIHHL-WJ1wA` and the digest `892431293710413232fe3aa0c904db2334735bf6a6ee0494c1ea7464cc7f12ff`.
 
 ### b. Upload Files
 
-Upload each file as the raw request body. The request carries the upload token from session creation in the `X-Lenny-Upload-Token` header.
+Upload each file as the raw request body. The request carries the session's upload token in the `X-Lenny-Upload-Token` header.
 
 ```
 POST /v1/sessions/sess_abc123/upload
 Content-Type: application/octet-stream
 Authorization: Bearer <token>
-X-Lenny-Upload-Token: sess_abc123.1712345678.a1b2c3d4e5f6...
+X-Lenny-Upload-Token: <the upload token>
 
 <file contents>
 ```
@@ -182,7 +198,7 @@ When the session was created without a workspace plan, the finalize body binds o
 POST /v1/sessions/sess_abc123/finalize
 Content-Type: application/json
 Authorization: Bearer <token>
-X-Lenny-Upload-Token: sess_abc123.1712345678.a1b2c3d4e5f6...
+X-Lenny-Upload-Token: <the upload token>
 
 {
   "workspacePlan": {
@@ -404,7 +420,6 @@ Authorization: Bearer <token>
 {
   "sessionId": "sess_def456",
   "state": "running",
-  "uploadToken": "sess_def456.1712345678.a1b2c3d4e5f6...",
   "sessionIsolationLevel": {
     "executionMode": "session",
     "isolationProfile": "gvisor",
@@ -416,6 +431,8 @@ Authorization: Bearer <token>
 ```
 
 This creates the session, uploads inline files, finalizes, starts, and optionally sends the first message in one request. The optional `callbackUrl` enables webhook notifications (see [Webhooks](webhooks.html)).
+
+A session that this endpoint creates has no upload phase. Its workspace comes from the inline sources of the request's `workspacePlan`, so the request carries no `uploadTokenDigest`, and the gateway refuses a body that carries one with `400 VALIDATION_ERROR` and `details.fields[0].field` set to `uploadTokenDigest`. The gateway refuses every upload and finalize request for such a session with `401 UPLOAD_TOKEN_INVALID`.
 
 ---
 
@@ -487,7 +504,8 @@ Authorization: Bearer <token>
 {
   "runtime": "claude-worker-v2",
   "pool": "default-pool",
-  "allowStale": false
+  "allowStale": false,
+  "uploadTokenDigest": "<digest of a new upload token>"
 }
 ```
 
@@ -499,7 +517,6 @@ Authorization: Bearer <token>
   "parentSessionId": "sess_abc123",
   "workspaceSnapshotSource": "sealed",
   "workspaceSnapshotTimestamp": "2026-01-15T10:45:00Z",
-  "uploadToken": "sess_ghi789.1712345678.a1b2c3d4e5f6...",
   "state": "created"
 }
 ```
@@ -511,7 +528,7 @@ Authorization: Bearer <token>
 | `completed`, `failed`, `cancelled`, `expired` | Yes | No | Sealed final workspace when the export succeeded, otherwise the last successful checkpoint |
 | `running`, `suspended`, `resume_pending`, `awaiting_client_action` | Yes | **Yes** | Last checkpoint (may lag by up to checkpoint interval) |
 
-The derived session is independent: it goes through standard credential policy evaluation and receives its own credential lease. Connector OAuth tokens are not inherited.
+The derived session is independent: it goes through standard credential policy evaluation and receives its own credential lease. Connector OAuth tokens are not inherited. The derive request carries the digest of a new [upload token](#upload-token), and the derived session's uploads, such as the source session's transcript, and its finalize carry that token.
 
 ---
 
@@ -527,7 +544,8 @@ Authorization: Bearer <token>
 {
   "targetRuntime": "claude-worker-v2",
   "replayMode": "prompt_history",
-  "evalRef": "eval-2026-q1"
+  "evalRef": "eval-2026-q1",
+  "uploadTokenDigest": "<digest of a new upload token>"
 }
 ```
 
@@ -536,8 +554,7 @@ Authorization: Bearer <token>
 ```json
 {
   "sessionId": "sess_jkl012",
-  "state": "created",
-  "uploadToken": "sess_jkl012.1712345678.a1b2c3d4e5f6..."
+  "state": "created"
 }
 ```
 

@@ -54,7 +54,9 @@ import (
 //
 // The check detects a stale or rewritten profile. It is no defense
 // against the branch under test: the profile is written by the branch's
-// test binaries, and the branch's tests can write the results directory.
+// test binaries, among them the component and contract test binaries
+// whose profiles a run merges into it (gate_tier_coverage.go), and the
+// branch's tests can write the results directory.
 // The harness is contributor tooling, so this file carries no
 // specification annotation.
 
@@ -86,6 +88,10 @@ type coverGateRun struct {
 	// its verdict's gate.restricted_to records them; nil for a run of
 	// every tier of the merge gate.
 	restrictedTo []string
+	// coverTiers lists the tiers whose coverage the run's profile holds,
+	// as its verdict's gate.cover_tiers records them; nil for a run of a
+	// lenny-test that does not record them.
+	coverTiers []string
 	// rerunOf names the gate run a `--rerun-failed` run reran, and
 	// rerunOfSHA256 the profile hash that run recorded; both are "" for
 	// a run that is not a rerun.
@@ -199,6 +205,7 @@ func readCoverVerdict(root, id string) (coverGateRun, bool, error) {
 			Dirty              bool     `json:"dirty"`
 			CoverProfileSHA256 string   `json:"cover_profile_sha256"`
 			RestrictedTo       []string `json:"restricted_to"`
+			CoverTiers         []string `json:"cover_tiers"`
 			RerunOf            *struct {
 				RunID              string `json:"run_id"`
 				CoverProfileSHA256 string `json:"cover_profile_sha256"`
@@ -208,7 +215,7 @@ func readCoverVerdict(root, id string) (coverGateRun, bool, error) {
 	if err := json.Unmarshal(body, &v); err != nil {
 		return coverGateRun{}, true, fmt.Errorf("parse the verdict of gate run %s: %w%s", id, err, rerun)
 	}
-	run := coverGateRun{runID: id, sha256: v.Gate.CoverProfileSHA256, dirty: v.Gate.Dirty, verdict: v.Verdict, restrictedTo: v.Gate.RestrictedTo}
+	run := coverGateRun{runID: id, sha256: v.Gate.CoverProfileSHA256, dirty: v.Gate.Dirty, verdict: v.Verdict, restrictedTo: v.Gate.RestrictedTo, coverTiers: v.Gate.CoverTiers}
 	if r := v.Gate.RerunOf; r != nil {
 		run.rerunOf, run.rerunOfSHA256 = r.RunID, r.CoverProfileSHA256
 		if run.rerunOf == "" {
@@ -328,6 +335,9 @@ func checkProfileAgainstGate(root, path string, body []byte, requireGate bool) (
 	note := fmt.Sprintf("the profile is the one gate run %s wrote for %s, which ran %s", run.runID, shortCommit(commit), gateRunTiers(run))
 	if run.rerunOf != "" {
 		note = fmt.Sprintf("the profile is the one gate run %s recorded for %s, a rerun of the failed tests of gate run %s, which ran %s", run.runID, shortCommit(commit), run.rerunOf, gateRunTiers(run))
+	}
+	if len(run.coverTiers) > 0 {
+		note += ", and it holds the coverage of the " + joinAnd(run.coverTiers) + " tests"
 	}
 	return note, nil
 }

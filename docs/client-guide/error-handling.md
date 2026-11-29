@@ -104,7 +104,7 @@ All REST API endpoints return errors using a canonical JSON envelope:
 |---|---|---|---|---|---|
 | `ETAG_MISMATCH` | `PERMANENT` | 412 | Yes (after re-GET) | `If-Match` ETag does not match current version | Use `details.currentEtag` or re-GET, then retry. |
 | `ETAG_REQUIRED` | `PERMANENT` | 428 | No | `If-Match` header required but missing | Add `If-Match` header from a prior GET response. |
-| `IDEMPOTENCY_KEY_REUSED` | `PERMANENT` | 422 | No | Idempotency key reused with different request body | Use a unique idempotency key per distinct request. |
+| `IDEMPOTENCY_KEY_REUSED` | `PERMANENT` | 422 | No | Idempotency key reused with different request body, such as a session-creation retry that carries another `uploadTokenDigest` | Use a unique idempotency key per distinct request. A create retry sends the same body, including the same upload token digest. `details.inboundHash` is the hash of the request's body; the response carries no hash of the stored body. |
 
 ### Delegation Errors
 
@@ -120,8 +120,8 @@ All REST API endpoints return errors using a canonical JSON envelope:
 
 | Code | Category | HTTP | Retryable | Description | Recommended Action |
 |---|---|---|---|---|---|
-| `UPLOAD_TOKEN_EXPIRED` | `PERMANENT` | 401 | No | Upload token TTL has elapsed | Create a new session. |
-| `UPLOAD_TOKEN_MISMATCH` | `PERMANENT` | 403 | No | Upload token does not match target session | Use the token from the correct session. |
+| `UPLOAD_TOKEN_INVALID` | `PERMANENT` | 401 | No | The upload or finalize request carries no upload token, a token of the wrong format, or a token whose digest differs from the one the session's create sent; or the session has no upload phase, such as a session that `POST /v1/sessions/start` created | Present the token whose digest the create sent, in `X-Lenny-Upload-Token`. A session with no upload phase accepts no upload or finalize. |
+| `UPLOAD_TOKEN_EXPIRED` | `PERMANENT` | 401 | No | The session's upload token expired at its creation time plus `maxCreatedStateTimeoutSeconds` | Create a new session. |
 | `UPLOAD_TOKEN_CONSUMED` | `PERMANENT` | 410 | No | Upload token already used by `FinalizeWorkspace` | Cannot upload after finalization. |
 | `DERIVE_ON_LIVE_SESSION` | `PERMANENT` | 409 | No | Derive from non-terminal session without `allowStale: true` | Set `allowStale: true` or wait for session to complete. |
 | `DERIVE_SNAPSHOT_UNAVAILABLE` | `TRANSIENT` | 503 | Maybe | Workspace snapshot not found in storage | Retry later or derive from a different source. |
@@ -334,6 +334,8 @@ Each field entry contains:
 - `message`: human-readable description
 - `rule`: validation rule that failed (e.g., `required`, `range`, `pattern`, `enum`)
 - `params`: rule-specific parameters (optional)
+
+A refusal of the session-creation field `uploadTokenDigest` names it in `details.fields[0].field`. When the digest is well formed but another session of the same user records it while that session is in `created` or `finalizing`, `details.reason` is `digest_in_use`. The refusal names no session. Generate a new upload token for the new session; a create retry under an `Idempotency-Key` runs again once the other session has left `created` and `finalizing`, because the gateway does not store this refusal.
 
 ---
 

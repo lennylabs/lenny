@@ -133,8 +133,9 @@ func reportDiffCoverage(ref string, threshold float64, jsonOut, requireGate bool
 		if fp := prof[file]; fp != nil {
 			fc.Total, fc.Covered = countChanged(fp, ranges)
 		} else {
-			// The profile does not hold the file, so no unit test ran
-			// it: its changed code lines count as uncovered.
+			// The profile does not hold the file, so no test whose
+			// coverage it holds ran it: its changed code lines count as
+			// uncovered.
 			fc.Total = unmeasuredStatementLines(root, file, ranges)
 		}
 		totalChanged += fc.Total
