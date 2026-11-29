@@ -96,11 +96,15 @@ Access tokens have a limited lifetime (configured by your identity provider, typ
 
 Best practice: refresh proactively before expiry. Most identity providers include an `expires_in` field in the token response.
 
+A retry with the same `Idempotency-Key` and body after a token refresh replays the stored response, whatever way the client obtained the new token: a refresh at the identity provider, a rotation or a new narrowing on `POST /v1/oauth/token`, or a new login. A stored response is filed under the user and the operation rather than under the token, as [Idempotency](../api/rest.html#idempotency) states.
+
+The gateway clears the `act` claim of an identity-provider token when it accepts the token, because only a Lenny token exchange names an acting party. An actor that the identity provider names therefore appears neither on the caller Lenny sees nor on a token exchanged from the identity-provider token, and the claim grants no access.
+
 ### Token Rotation and Exchange (`/v1/oauth/token`)
 
 For token lifecycle operations inside Lenny (rotating an admin token or minting a narrowed scoped token for an agent service account) Lenny exposes the OAuth token endpoint `POST /v1/oauth/token` compliant with [RFC 6749 §5](https://www.rfc-editor.org/rfc/rfc6749#section-5) and [RFC 8693 (Token Exchange)](https://www.rfc-editor.org/rfc/rfc8693).
 
-**Example: rotate an admin token.** A rotation names every audience the current token carries in `audience` and leaves `scope` out, so the new token has the same audience and scope as the current one. A request that names fewer audiences, or a narrower scope, is a narrowing rather than a rotation, and it leaves the current token valid.
+**Example: rotate an admin token:**
 
 ```http
 POST /v1/oauth/token
@@ -111,10 +115,7 @@ grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
 &subject_token=<current_admin_token>
 &subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt
 &requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt
-&audience=lenny-gateway
 ```
-
-For a token whose `aud` claim names several audiences, name them all in the one `audience` parameter, separated by spaces, such as `audience=lenny-gateway%20lenny-ops`.
 
 **Example: narrow scope for an automation agent:**
 
@@ -166,22 +167,6 @@ The response `scope` field carries the scope of the issued token. It is omitted 
 See [Security -> Credential Flow](../operator-guide/security.md) for the full claim-mapping table and scope-narrowing rules.
 
 This endpoint serves self and service-principal rotation. The bootstrap admin credential rotates through a dedicated route instead: `lenny-ctl admin users rotate-token --user lenny-admin` calls `POST /v1/admin/users/{user}/rotate-token`, and the gateway mints the new admin token in process and patches the `lenny-admin-token` Secret without going through `/v1/oauth/token`.
-
-### Retrying Across a Token Refresh
-
-An `Idempotency-Key` replays a stored response only for a credential of the rotation chain that stored it ([Idempotency](../api/rest.html#idempotency)). Every Lenny-issued token carries its chain in its `rch` claim. A self-rotation, the exchange of a token for itself with every audience it carries and its scope unchanged, issues a token of the same chain, so a retry with the rotated token replays the stored response. Every other way of obtaining a new token starts a new chain: narrowing the token again, minting a new one, and logging in again. A rotation has these limits:
-
-- A token can be rotated only before its `exp`.
-- Each rotation adds a link to the token's lineage, and an exchange whose parent is at the lineage depth limit (`auth.tokenLineageMaxDepth`, 32 links by default) is refused, so a chain ends after that many rotations.
-- A rotation revokes the token it replaces, so a token that several processes share cannot be rotated by one of them without cutting off the others.
-
-A client that presents identity-provider tokens directly keeps replay across a refresh, because the chain of an identity-provider token names its issuer and its client rather than the token.
-
-A retry under a new chain runs the operation again, and a request of the first chain that is still running does not block it:
-
-- CreateSession and derive create a second session. The first session stays in `created`, holding its pod, until the created-state timeout ends it, because its `uploadToken` is not issued again.
-- Create-and-start starts a second session.
-- FinalizeWorkspace, StartSession, Resume, and the approval or denial of a delegated tool call run against the state the first request left.
 
 ---
 

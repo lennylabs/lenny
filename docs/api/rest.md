@@ -590,27 +590,35 @@ Within a 24-hour window, a duplicate request with the same key returns the cache
 
 No session-creating response carries the upload token, so a replayed response carries none either. The client keeps the token itself. A retry of `POST /v1/sessions` under the same key sends the same body, including the same `uploadTokenDigest`; a retry that carries another digest is refused with `422 IDEMPOTENCY_KEY_REUSED`. A client that can restart between the create and its retry persists the token with the idempotency key and the body, or persists a seed and derives the token from the seed and the key, as the [client SDKs](../client-guide/session-lifecycle.md#upload-token) do.
 
-An idempotency key is scoped to the credential that sent it and to the operation it was sent to. The gateway files the stored response under the tenant, the authenticated user, the credential's rotation chain, the request's method and route with its path parameters, and the key. A rotation chain identifies a credential together with the credentials its holder obtains by rotating it:
+An idempotency key is scoped to the user that sent it and to the operation it was sent to. The gateway files the stored response under the tenant, the authenticated user, the way the credential was authenticated, the session the credential is bound to, the request's method and route with its path parameters, and the key. The scope names no identity of the credential itself, so a retry with the same key and body after any refresh of the credential replays the stored response, whether the client rotated its token, narrowed a new one for the same audience, logged in again, or obtained a new identity-provider token.
 
-- A Lenny-issued token carries its chain in its `rch` claim. A self-rotation through `POST /v1/oauth/token` keeps the chain. A delegated child, a token narrowed for the user, a platform administrator's impersonation credential, and a web playground credential each have a chain apart from the user's own. The web playground keeps one chain across the credentials it mints for one browser login, and across those it mints from one pasted token.
-- An identity-provider token's chain is its issuer with its client: the claim that the deployment's `auth.oidc.clientIdClaim` setting names, when it is set and the token carries it; otherwise the `azp` claim, or the `client_id` claim when the token has no `azp`, or the token's audiences when it has neither. Every token one client obtains for the user shares a chain.
-- A platform service account's chain is `svc:` followed by its service-account username, so every token of the account shares a chain.
-- On a gateway in development mode, a request that names its user in the `X-Lenny-User-ID` header, which authenticates nothing, has the fixed chain `dev`, so every such request of one user shares a chain.
+- The way the credential was authenticated is a Lenny-issued token, an identity-provider token, a platform tool call from a session's pod, a platform service account's token, or the development header path of a gateway in development mode. A record stored one way is not found the other ways.
+- A credential bound to a session, such as the credential of a delegated child session, files its records under that session. A platform tool call that a session's pod makes files its records under the calling session, apart from a token bound to the same session.
+- Another user of the tenant who sends the same key and body receives a response of their own, and one key sent to `POST /v1/sessions/A/finalize` and then to `POST /v1/sessions/B/finalize` runs both operations.
 
-A request under another chain, another route, or another path parameter finds no record of the first: it receives no stored response, no `IDEMPOTENCY_KEY_IN_FLIGHT`, and no `IDEMPOTENCY_KEY_REUSED`, and it runs the operation. Another user of the tenant who sends the same key and body therefore receives a response of their own, and one key sent to `POST /v1/sessions/A/finalize` and then to `POST /v1/sessions/B/finalize` runs both operations. A request that carries the header and whose credential names no user is refused with `401 UNAUTHORIZED`, reason `principal_subject_required`, and one whose credential has no rotation chain with `401 UNAUTHORIZED`, reason `principal_chain_required`; the operation does not run.
+A request that carries the header and whose credential names no user is refused with `401 UNAUTHORIZED`, reason `principal_subject_required`, and the operation does not run.
 
-A client keeps replay across a credential refresh only when the refreshed credential belongs to the same chain. [Authentication](../client-guide/authentication.html#retrying-across-a-token-refresh) states how to refresh a Lenny-issued token by self-rotation and what each operation does when a retry runs under a new chain.
+Every credential of one user that knows a key and the exact body of a request shares the request's record, such as a second device of the user, a web playground credential, or a token the user exchanged for an agent that holds no session. Such a credential receives the stored response, which holds no credential, after the checks below. The gateway records which credential stored each response, and the operator's metrics count a replay to another credential.
 
-Before the gateway replays a stored response, it runs again the checks that can refuse the caller after the first request: on the operations that create sessions, the check that the credential may create a session, and, where the operation runs them, the check that the user is not disabled and has no pending erasure request. A replay those checks refuse returns their refusal, and the stored response stays, so the same key replays it once the condition clears. The gateway does not store a refusal whose condition can clear: a `403` response with the code `FORBIDDEN`, `USER_INVALIDATED`, or `ERASURE_IN_PROGRESS`, and a `429` response with the code `QUOTA_EXCEEDED`. A retry with the same key after the condition clears runs the operation.
+Before the gateway replays a stored response, it runs the authorization checks of the route and the checks of the caller that the operation runs:
+
+- The route's permission check, and, on a route of a named session, the ownership check of the session the path names. A replay of a session that was deleted, or that the caller can no longer see, since the first request answers `404 RESOURCE_NOT_FOUND`.
+- On a route of a named session, the check that the user is not disabled and has no pending erasure request, and on derive the check that the credential may create a session as well.
+- On `POST /v1/sessions`, `POST /v1/environments/{name}/sessions`, and `POST /v1/sessions/start`, the check that the credential may create a session, the user checks, the check that the tenant and the user accept new sessions, the environment check for the environment and the runtime the stored request names, and, for a web playground credential, the playground's runtime list.
+
+A replay that one of these checks refuses returns its refusal, and the stored response stays, so the same key replays it once the condition clears. The gateway does not run again the checks of a session's state, the policy chain, the quota, concurrency, and rate limits, or the pool checks, so a replay of a finalize does not check the upload token again.
+
+The gateway does not store any `401` response, an upload-token refusal (`UPLOAD_TOKEN_INVALID`, `UPLOAD_TOKEN_EXPIRED`, or `UPLOAD_TOKEN_CONSUMED`), the `digest_in_use` refusal, a `403` response with the code `FORBIDDEN`, `USER_INVALIDATED`, or `ERASURE_IN_PROGRESS`, or a `429` response with the code `QUOTA_EXCEEDED`. A retry with the same key after the condition clears runs the operation. A response stored after the operation ran is kept even when the client disconnects before it reads it, so a retry after a dropped connection receives it.
 
 The header applies to:
 
-- `POST /v1/sessions` (CreateSession)
+- `POST /v1/sessions` and `POST /v1/environments/{name}/sessions` (CreateSession)
 - `POST /v1/sessions/start` (create-and-start)
 - `POST /v1/sessions/{id}/finalize` (FinalizeWorkspace)
 - `POST /v1/sessions/{id}/start` (StartSession)
 - `POST /v1/sessions/{id}/resume` (Resume)
 - `POST /v1/sessions/{id}/derive`, `POST /v1/sessions/{id}/tool-use/{toolCallId}/approve`, `POST /v1/sessions/{id}/tool-use/{toolCallId}/deny`
+- A JSON-RPC `tools/call` POST to `/mcp` of `lenny/create_session`, `lenny/create_and_start_session`, or `lenny/delegate_task`, as [the MCP API](mcp.html) describes
 
 The header is ignored on read endpoints (GET / HEAD) and on non-listed POST endpoints.
 
