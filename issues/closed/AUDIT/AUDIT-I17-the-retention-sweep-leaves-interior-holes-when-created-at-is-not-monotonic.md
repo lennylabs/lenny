@@ -1,10 +1,12 @@
 ---
 id: AUDIT-I17
-status: planned
+status: closed
 kind: spec-defect
 severity: high
 requirements: []
 change: 0180.S2
+closed: fixed
+closed-by: 0180.S2
 ---
 
 # The retention sweep deletes by created_at, which is not monotonic in the sequence, so it can delete a row between two rows it keeps

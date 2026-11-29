@@ -15,7 +15,7 @@ None beyond the model's own checks.
 Reviews §11.7, §12.8 step 14, and the verifiers as built through 0177.S2, writes the properties and the adversary's roles, builds the model under `tests/formal/`, runs it, and records the results and each confirmed counterexample as an open decision of this change. It starts after step 0177.S2 lands ("Ordering" in `change.md`).
 
 ### 0180.S2 The verifiers after a retention sweep and a redaction, and the receipt key rotation
-- status: Building
+- status: Landed
 - ruled-ready: 2026-11-27, the owner settled open decisions O4 to O7 as decisions 3 to 6, and on 2026-11-28 O8 as decision 8; open decision O11 (AUDIT-I21) concerns the wording of decision 6 and does not change the step's code
 - lanes: [specification, code, documentation]
 - depends-on: [0180.S1]

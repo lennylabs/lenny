@@ -1,10 +1,12 @@
 ---
 id: AUDIT-I21
-status: planned
+status: closed
 kind: question
 severity: medium
 requirements: []
 change: 0180.S2
+closed: fixed
+closed-by: 0180.S2
 ---
 
 # A row the application role marks dead_lettered before the translator reads it never reaches the SIEM, so its redaction leaves no copy
