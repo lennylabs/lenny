@@ -20,9 +20,11 @@
 // migration against its in-memory stores, so no excluded hook is a
 // required step.
 //
-// charts/lenny is the source of truth. The docs-tier sync check
-// (TestEmbeddedManifestsMatchDevProfileRender) re-renders the chart and
-// fails on any byte difference, so the embedded copy cannot drift.
+// charts/lenny is the source of truth. The static-tier sync check
+// (TestEmbeddedManifestsMatchDevProfileRender in tests/static/build)
+// re-renders the chart and fails on any byte difference, so the embedded
+// copy cannot drift. It runs in the gate image, whose helm release
+// renders the committed copy.
 //
 // spec: §17.4 (pre-rendered embedded manifests).
 package manifests

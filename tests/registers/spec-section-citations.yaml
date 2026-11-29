@@ -1210,7 +1210,7 @@ packages:
     - package: tests/contract/workspaceplan
       count: 15
     - package: tests/docs
-      count: 1187
+      count: 1184
     - package: tests/e2e_cloud
       count: 77
     - package: tests/e2e_kind
@@ -1244,7 +1244,7 @@ packages:
     - package: tests/security/pentest
       count: 6
     - package: tests/static/build
-      count: 39
+      count: 42
     - package: tests/static/chart
       count: 99
     - package: tests/static/lint
