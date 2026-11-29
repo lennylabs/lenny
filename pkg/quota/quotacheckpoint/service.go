@@ -111,7 +111,9 @@ type CounterResult struct {
 // transaction. The pass lists its subjects and reads their counters before
 // it writes, so without the fence a pass that read a user's counter before
 // user erasure deleted the user's quota rows would write a row keyed to
-// the erased user's id after the deletion.
+// the erased user's id after the deletion. The fence holds while the
+// restriction is set; ERASE-I12 records the write that commits after the
+// job completed.
 //
 // spec: §11.2; §12.8 (Lifecycle fence and drain).
 func (s *Service) Checkpoint(ctx context.Context) {

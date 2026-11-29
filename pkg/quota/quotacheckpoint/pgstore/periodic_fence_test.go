@@ -60,8 +60,10 @@ func (f fixedSubjects) ListActiveSubjects(context.Context) ([]quotacheckpoint.Su
 // whose write follows the erasure, writes no row for alice, while it writes
 // bob's row (not restricted), carol's row (no user row, so no marker), and the
 // per-tenant rollup. The final checkpoint of the terminal pipeline, which
-// writes through Write, is not fenced. A failed marker read fails the
-// tenant's write and writes none of its rows.
+// writes through Write, is not fenced. A fenced write that runs while a
+// transaction setting a user's restriction holds the user row waits for that
+// transaction, reads the committed restriction, and skips the user. A failed
+// marker read fails the tenant's write and writes none of its rows.
 //
 // spec: §12.8 (Lifecycle fence and drain), §11.2
 func TestPeriodicCheckpointAfterErasureLeavesNoQuotaRowForTheUser(t *testing.T) {
@@ -158,6 +160,14 @@ func TestPeriodicCheckpointAfterErasureLeavesNoQuotaRowForTheUser(t *testing.T) 
 		t.Errorf("alice rows after the final checkpoint = %d, want 1 (the final checkpoint is not fenced)", c)
 	}
 
+	// The marker read takes a shared row lock: a write that starts while
+	// the erasure's restriction transaction holds bob's user row waits for
+	// it, then reads the committed restriction and skips bob.
+	assertFencedWriteWaitsForTheRestriction(t, ctx, pool, store, "acme", "bob", label)
+	if got := tokenTotal(t, ctx, pool, "acme", quotacheckpoint.ScopeUser, "bob"); got != 50 {
+		t.Errorf("bob total after a write that waited on his restriction = %d, want 50 (skipped)", got)
+	}
+
 	// A failed marker read fails the tenant's whole write: with the users
 	// table gone, neither bob's new total nor the rollup is written.
 	if _, err := pool.Exec(ctx, `DROP TABLE users`); err != nil {
@@ -175,6 +185,71 @@ func TestPeriodicCheckpointAfterErasureLeavesNoQuotaRowForTheUser(t *testing.T) 
 	}
 	if got := tokenTotal(t, ctx, pool, "acme", quotacheckpoint.ScopeTenant, ""); got != 175 {
 		t.Errorf("rollup total after a failed marker read = %d, want 175 (nothing written)", got)
+	}
+}
+
+// assertFencedWriteWaitsForTheRestriction opens a transaction that locks
+// subject's user row FOR UPDATE and sets processing_restricted, as
+// SetErasureRestrictionTx does, starts a WriteUnlessRestricted of a new total
+// for subject, waits until Postgres reports a backend waiting on a lock,
+// commits the restriction, and waits for the write to return. It fails the
+// test when the write returns before the commit or never waits.
+func assertFencedWriteWaitsForTheRestriction(t *testing.T, ctx context.Context, pool *pgxpool.Pool, store *pgstore.Store, tenantID, subject, label string) {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin the restriction transaction: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.current_tenant', $1, true)`, tenantID); err != nil {
+		t.Fatalf("set the tenant of the restriction transaction: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE tenant_id = $1 AND subject = $2 FOR UPDATE`, tenantID, subject); err != nil {
+		t.Fatalf("lock the user row: %v", err)
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE users SET processing_restricted = true, erasure_job_id = 'job-2' WHERE tenant_id = $1 AND subject = $2`,
+		tenantID, subject); err != nil {
+		t.Fatalf("restrict the user: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- store.WriteUnlessRestricted(ctx, []quotacheckpoint.Row{
+			{TenantID: tenantID, Scope: quotacheckpoint.ScopeUser, SubjectID: subject, Period: string(quota.ResetHourly), WindowLabel: label, TokenTotal: 77},
+		})
+	}()
+
+	waitDeadline := time.Now().Add(20 * time.Second)
+	for {
+		select {
+		case err := <-done:
+			t.Fatalf("WriteUnlessRestricted returned (%v) while the restriction transaction held the user row, want it to wait", err)
+		default:
+		}
+		var waiting int
+		if err := pool.QueryRow(ctx,
+			`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%processing_restricted FROM users%'`).Scan(&waiting); err != nil {
+			t.Fatalf("read pg_stat_activity: %v", err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(waitDeadline) {
+			t.Fatal("the fenced write never waited on the user row lock")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit the restriction: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("WriteUnlessRestricted after the restriction committed: %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("WriteUnlessRestricted did not return after the restriction committed")
 	}
 }
 

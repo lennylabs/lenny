@@ -98,7 +98,10 @@ type Store interface {
 	// erasure relies on. A user with no registry row carries no marker and is
 	// written; a failed marker read fails the tenant's write. The periodic
 	// checkpoint writes through it, so a pass that read a user's counter
-	// before user erasure deleted the user's rows does not write them again.
+	// before user erasure deleted the user's rows, and that writes while the
+	// restriction is set, does not write them again. A write that commits
+	// after the erasure job completed and cleared the restriction is not
+	// fenced (ERASE-I12).
 	//
 	// spec: §12.8 (Lifecycle fence and drain)
 	WriteUnlessRestricted(ctx context.Context, rows []Row) error
