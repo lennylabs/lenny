@@ -23,8 +23,8 @@
 // charts/lenny is the source of truth. The static-tier sync check
 // (TestEmbeddedManifestsMatchDevProfileRender in tests/static/build)
 // re-renders the chart and fails on any byte difference, so the embedded
-// copy cannot drift. It runs in the gate image, whose helm release
-// renders the committed copy.
+// copy cannot drift. It runs wherever helm is at the release
+// tests/gate/Dockerfile pins, and always in the gate image.
 //
 // spec: §17.4 (pre-rendered embedded manifests).
 package manifests

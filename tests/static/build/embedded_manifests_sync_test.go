@@ -12,7 +12,9 @@
 // checks that the committed manifests match a fresh render and that no
 // helm.sh/hook-annotated resource leaked into the embedded set. A failure
 // means the embedded manifests drifted from the chart; run
-// `make generate` in the gate image and commit the result.
+// `make generate` with helm at the release tests/gate/Dockerfile pins
+// (LENNY_HELM_BIN names that binary when it is not the helm on PATH) and
+// commit the result.
 //
 // Two helm releases can render the same chart differently, so the render
 // comparison is meaningful only with the helm release tests/gate/Dockerfile
@@ -26,6 +28,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,7 +58,8 @@ const (
 	gateDockerfileRel = "tests/gate/Dockerfile"
 	// gateImageMarker is the file the gate image writes its own tag to at
 	// build time (cmd/lenny-test, gateImageMarker). Its presence marks a
-	// process running in the gate image.
+	// process running in the gate image. TestGateDockerfilePinsOneHelmRelease
+	// checks that the Dockerfile writes it.
 	gateImageMarker = "/etc/lenny-gate/image"
 )
 
@@ -86,19 +90,28 @@ func pinnedHelmVersion(dockerfile []byte) (string, error) {
 	}
 }
 
-// hostHelmVersion returns the release of the helm binary on PATH, as
-// `helm version` reports it, or an error that wraps exec.ErrNotFound when
-// no helm binary is on PATH.
-func hostHelmVersion() (string, error) {
-	bin, err := exec.LookPath(helmBinary())
+// resolveHelm returns the absolute path of the helm binary helmBinary
+// names and the release `helm version` reports for it, so the version
+// check and the render run the same file. The error wraps exec.ErrNotFound
+// when no helm binary is on PATH. A binary whose `helm version` fails or
+// prints no release is an error of its own.
+func resolveHelm() (bin, version string, err error) {
+	bin, err = exec.LookPath(helmBinary())
 	if err != nil {
-		return "", err
+		return "", "", err
+	}
+	if bin, err = filepath.Abs(bin); err != nil {
+		return "", "", fmt.Errorf("resolve %s: %w", helmBinary(), err)
 	}
 	out, err := exec.Command(bin, "version", "--template", "{{.Version}}").Output()
 	if err != nil {
-		return "", fmt.Errorf("%s version: %w", bin, err)
+		return "", "", fmt.Errorf("%s version: %w", bin, err)
 	}
-	return strings.TrimSpace(string(out)), nil
+	version = strings.TrimSpace(string(out))
+	if version == "" {
+		return "", "", fmt.Errorf("%s version printed no release", bin)
+	}
+	return bin, version, nil
 }
 
 // renderDecision is what the render comparison does in one environment:
@@ -108,16 +121,16 @@ type renderDecision struct {
 	failed string
 }
 
-// decideRender decides whether the render comparison runs. A skip
-// reason is the detail renderDevProfile reports under the `blocked:`
-// category. In the gate
+// decideRender decides whether the render comparison runs. In the gate
 // image the comparison always runs, and a helm that is absent or differs
 // from the pinned release fails it, because the image installs the pinned
 // release and a mismatch means the image is not the one the Dockerfile
-// defines. Outside the gate image, an absent helm or one that differs from
-// the pinned release skips the comparison, because its render can differ
-// from the gate image's without any drift of the embedded manifests.
-// hostErr is the error hostHelmVersion returned.
+// defines. Outside the gate image, no helm on PATH or a helm that differs
+// from the pinned release skips the comparison, because its render can
+// differ from the gate image's without any drift of the embedded
+// manifests; a helm that cannot report its release fails it. hostErr is
+// the error resolveHelm returned. A skip reason is the detail that
+// renderDevProfile reports under the `blocked:` category.
 func decideRender(inGateImage bool, host string, hostErr error, pinned string) renderDecision {
 	switch {
 	case hostErr != nil && inGateImage:
@@ -135,10 +148,20 @@ func decideRender(inGateImage bool, host string, hostErr error, pinned string) r
 	}
 }
 
-// inGateImage reports whether the test runs in the gate image.
-func inGateImage() bool {
-	_, err := os.Stat(gateImageMarker)
-	return err == nil
+// inGateImage reports whether the test runs in the gate image, which the
+// marker file at path identifies. An error other than the file's absence
+// is returned, so a marker the process cannot read is not taken for a
+// host.
+func inGateImage(path string) (bool, error) {
+	_, err := os.Stat(path)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	default:
+		return false, fmt.Errorf("stat the gate image marker %s: %w", path, err)
+	}
 }
 
 // renderDevProfile shells out to `helm template --no-hooks` with the
@@ -155,8 +178,12 @@ func renderDevProfile(t *testing.T, root string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, hostErr := hostHelmVersion()
-	d := decideRender(inGateImage(), host, hostErr, pinned)
+	inImage, err := inGateImage(gateImageMarker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, host, hostErr := resolveHelm()
+	d := decideRender(inImage, host, hostErr, pinned)
 	if d.failed != "" {
 		t.Fatal(d.failed)
 	}
@@ -164,7 +191,7 @@ func renderDevProfile(t *testing.T, root string) []byte {
 		t.Skipf("blocked: %s", d.skip)
 	}
 	cmd := exec.Command(
-		helmBinary(),
+		bin,
 		"template", "lenny", "charts/lenny",
 		"-f", embeddedDevProfile,
 		"--no-hooks",
@@ -186,7 +213,7 @@ func renderDevProfile(t *testing.T, root string) []byte {
 // manifests no longer match the chart, so Embedded Mode would apply stale
 // gateway/controller/RBAC objects. Regenerate with `make generate`.
 //
-// spec: §17.4 (pre-rendered embedded manifests).
+// spec: §17.4 (Local Development Mode).
 func TestEmbeddedManifestsMatchDevProfileRender(t *testing.T) {
 	root := schematest.RepoRoot(t)
 	committed, err := os.ReadFile(filepath.Join(root, embeddedManifestRel))
@@ -195,8 +222,8 @@ func TestEmbeddedManifestsMatchDevProfileRender(t *testing.T) {
 	}
 	fresh := renderDevProfile(t, root)
 	if !bytes.Equal(committed, fresh) {
-		t.Errorf("%s drifted from a fresh `helm template --no-hooks` render of charts/lenny -f %s; run `make generate` in the gate image and commit the result",
-			embeddedManifestRel, embeddedDevProfile)
+		t.Errorf("%s drifted from a fresh `helm template --no-hooks` render of charts/lenny -f %s; run `make generate` with helm at the release %s pins (LENNY_HELM_BIN names it when it is not the helm on PATH) and commit the result",
+			embeddedManifestRel, embeddedDevProfile, gateDockerfileRel)
 		// Surface the first divergent line to make the drift diagnosable
 		// without re-rendering by hand.
 		cLines := strings.Split(string(committed), "\n")
@@ -220,12 +247,14 @@ func TestEmbeddedManifestsMatchDevProfileRender(t *testing.T) {
 // TestEmbeddedManifestRenderDecision pins when the render comparison
 // runs: always in the gate image, where a helm that is absent or differs
 // from the pinned release fails it, and outside the gate image only with
-// the pinned release, where an absent or different helm skips it with a
-// `blocked:` reason (change 0181, decision 3). It carries no `// spec:`
-// annotation: where the check runs is a rule of the merge gate's tooling,
-// which TESTING.md owns, rather than a requirement under spec/.
+// the pinned release, where no helm on PATH or a different release skips
+// it with a `blocked:` reason (change 0181, decision 3). It carries no
+// `// spec:` annotation: where the check runs is a rule of the merge
+// gate's tooling, which TESTING.md owns, rather than a requirement under
+// spec/.
 func TestEmbeddedManifestRenderDecision(t *testing.T) {
 	notFound := fmt.Errorf("exec: %q: %w", "helm", exec.ErrNotFound)
+	missingPath := fmt.Errorf("exec: %q: %w", "/opt/helm", fs.ErrNotExist)
 	broken := errors.New("helm version: exit status 1")
 	cases := []struct {
 		name      string
@@ -235,15 +264,18 @@ func TestEmbeddedManifestRenderDecision(t *testing.T) {
 		wantRun   bool
 		wantSkip  bool
 		wantFatal bool
+		// wantText are the words the skip or failure reason carries.
+		wantText []string
 	}{
 		{name: "gate image, pinned release", inImage: true, host: "v4.2.0", wantRun: true},
-		{name: "gate image, other release", inImage: true, host: "v4.1.4", wantFatal: true},
-		{name: "gate image, no helm", inImage: true, hostErr: notFound, wantFatal: true},
-		{name: "gate image, helm version fails", inImage: true, hostErr: broken, wantFatal: true},
+		{name: "gate image, other release", inImage: true, host: "v4.1.4", wantFatal: true, wantText: []string{"v4.1.4", "v4.2.0", gateDockerfileRel}},
+		{name: "gate image, no helm", inImage: true, hostErr: notFound, wantFatal: true, wantText: []string{"no usable helm", notFound.Error()}},
+		{name: "gate image, helm version fails", inImage: true, hostErr: broken, wantFatal: true, wantText: []string{broken.Error()}},
 		{name: "host, pinned release", host: "v4.2.0", wantRun: true},
-		{name: "host, other release", host: "v4.1.4", wantSkip: true},
-		{name: "host, no helm", hostErr: notFound, wantSkip: true},
-		{name: "host, helm version fails", hostErr: broken, wantFatal: true},
+		{name: "host, other release", host: "v4.1.4", wantSkip: true, wantText: []string{"v4.1.4", "v4.2.0", gateDockerfileRel}},
+		{name: "host, no helm", hostErr: notFound, wantSkip: true, wantText: []string{"not on PATH", notFound.Error()}},
+		{name: "host, LENNY_HELM_BIN names a missing file", hostErr: missingPath, wantFatal: true, wantText: []string{missingPath.Error()}},
+		{name: "host, helm version fails", hostErr: broken, wantFatal: true, wantText: []string{broken.Error()}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -257,19 +289,84 @@ func TestEmbeddedManifestRenderDecision(t *testing.T) {
 			if got := d.failed != ""; got != tc.wantFatal {
 				t.Errorf("fails = %v, want %v (decision %+v)", got, tc.wantFatal, d)
 			}
-			if d.skip != "" && tc.host != "" && !strings.Contains(d.skip, tc.host) {
-				t.Errorf("skip reason %q does not name the host's release %s", d.skip, tc.host)
+			reason := d.skip + d.failed
+			for _, w := range tc.wantText {
+				if !strings.Contains(reason, w) {
+					t.Errorf("reason %q does not name %q", reason, w)
+				}
 			}
 		})
 	}
 }
 
+// TestResolveHelmReadsTheNamedBinary checks that resolveHelm returns the
+// absolute path and the release of the binary LENNY_HELM_BIN names, so the
+// render runs the binary whose release was checked, and that a binary
+// that prints no release or does not exist is an error. It carries no
+// `// spec:` annotation, because it tests the check's own tooling.
+func TestResolveHelmReadsTheNamedBinary(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("blocked: sh is not on PATH")
+	}
+	dir := t.TempDir()
+	script := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	good := script("helm-good", "printf v9.9.9")
+	t.Setenv("LENNY_HELM_BIN", good)
+	bin, version, err := resolveHelm()
+	if err != nil || bin != good || version != "v9.9.9" {
+		t.Errorf("resolveHelm() = %q, %q, %v; want %q, v9.9.9, nil", bin, version, err, good)
+	}
+	t.Setenv("LENNY_HELM_BIN", script("helm-silent", "exit 0"))
+	if _, _, err := resolveHelm(); err == nil || !strings.Contains(err.Error(), "no release") {
+		t.Errorf("resolveHelm() with a binary that prints no release: err = %v, want a no-release error", err)
+	}
+	t.Setenv("LENNY_HELM_BIN", script("helm-broken", "exit 1"))
+	if _, _, err := resolveHelm(); err == nil {
+		t.Error("resolveHelm() with a failing binary returned no error")
+	}
+	t.Setenv("LENNY_HELM_BIN", filepath.Join(dir, "absent"))
+	if _, _, err := resolveHelm(); err == nil {
+		t.Error("resolveHelm() with a missing binary returned no error")
+	}
+}
+
+// TestGateImageMarkerPresence checks how the marker file decides the
+// environment: a present file is the gate image, an absent one is a host,
+// and a path the process cannot stat for another reason is an error
+// rather than a host. It carries no `// spec:` annotation, because the
+// gate image's marker is a rule of the merge gate's tooling.
+func TestGateImageMarkerPresence(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "image")
+	if err := os.WriteFile(marker, []byte("lenny-gate:test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := inGateImage(marker); err != nil || !got {
+		t.Errorf("inGateImage(present) = %v, %v; want true, nil", got, err)
+	}
+	if got, err := inGateImage(filepath.Join(dir, "absent")); err != nil || got {
+		t.Errorf("inGateImage(absent) = %v, %v; want false, nil", got, err)
+	}
+	// A path through a regular file fails with ENOTDIR, which is neither
+	// the gate image nor a host.
+	if got, err := inGateImage(filepath.Join(marker, "below")); err == nil {
+		t.Errorf("inGateImage(not a directory) = %v, nil; want an error", got)
+	}
+}
+
 // TestGateDockerfilePinsOneHelmRelease checks that the gate image's
 // Dockerfile pins exactly one helm release, which the render comparison
-// compares the host's helm with, and that the reader refuses a Dockerfile
-// with no pin or with two. It carries no `// spec:` annotation, because
-// the gate image's toolchain pin is a rule of the merge gate's tooling
-// rather than a requirement under spec/.
+// compares the host's helm with, that it writes the marker file the check
+// reads to recognize the gate image, and that the reader refuses a
+// Dockerfile with no pin or with two. It carries no `// spec:` annotation,
+// because the gate image's toolchain pin is a rule of the merge gate's
+// tooling rather than a requirement under spec/.
 func TestGateDockerfilePinsOneHelmRelease(t *testing.T) {
 	root := schematest.RepoRoot(t)
 	dockerfile, err := os.ReadFile(filepath.Join(root, gateDockerfileRel))
@@ -282,6 +379,9 @@ func TestGateDockerfilePinsOneHelmRelease(t *testing.T) {
 	}
 	if !regexp.MustCompile(`^v\d+\.\d+\.\d+$`).MatchString(pinned) {
 		t.Errorf("%s pins helm %q, want a release of the form vMAJOR.MINOR.PATCH", gateDockerfileRel, pinned)
+	}
+	if !bytes.Contains(dockerfile, []byte("> "+gateImageMarker)) {
+		t.Errorf("%s does not write the gate image marker %s, which the sync check reads to recognize the gate image", gateDockerfileRel, gateImageMarker)
 	}
 	if _, err := pinnedHelmVersion([]byte("FROM scratch\n")); err == nil {
 		t.Error("pinnedHelmVersion accepted a Dockerfile with no HELM_VERSION argument")
@@ -299,7 +399,7 @@ func TestGateDockerfilePinsOneHelmRelease(t *testing.T) {
 // leaked hook resource would be created as an ordinary object and run
 // against the embedded stack. The `--no-hooks` render must keep them out.
 //
-// spec: §17.4 (pre-rendered embedded manifests).
+// spec: §17.4 (Local Development Mode).
 func TestEmbeddedManifestsCarryNoHelmHook(t *testing.T) {
 	root := schematest.RepoRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, embeddedManifestRel))
@@ -321,7 +421,7 @@ func TestEmbeddedManifestsCarryNoHelmHook(t *testing.T) {
 // applier's GVR resolution and abort bring-up, contradicting the §17.4
 // "no cert-manager" requirement.
 //
-// spec: §17.4 (pre-rendered embedded manifests).
+// spec: §17.4 (Local Development Mode).
 func TestEmbeddedManifestsCarryNoCertManager(t *testing.T) {
 	root := schematest.RepoRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, embeddedManifestRel))
