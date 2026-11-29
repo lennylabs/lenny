@@ -1,6 +1,6 @@
 # A formal model of the session lifecycle
 
-Status: `In progress`, revision 5, 2026-11-27.
+Status: `In progress`, revision 6, 2026-11-28.
 
 ## Problem
 
@@ -19,7 +19,7 @@ It leaves out:
 
 ## Ordering
 
-The change starts after branch `change/0166-delegation-primitives` merges into `main`, so the model reads the delegation operations as they land. The owner set this order on 2026-11-25. Change 0166 merged into `main` as records with merge `6bc1c2859`, so the precondition holds, and step 0175.S1 started on 2026-11-27. Under decision 1 the step first moved the state-machine rules of 0166 into 0146 (0146 revision 24, 0166 revision 19), and the model reads 0146 as revised.
+The change starts after branch `change/0166-delegation-primitives` merges into `main`, so the model reads the delegation operations as they land. The owner set this order on 2026-11-25. Change 0166 merged into `main` as records with merge `6bc1c2859`, so the precondition holds, and step 0175.S1 started on 2026-11-27. Under decision 1 the step first moved the state-machine rules of 0166 into 0146 (0146 revision 24, 0166 revision 19), and the model reads 0146 as revised. The owner answered open decisions O4 to O10 on 2026-11-28 with a redesign under which a paused ancestor binds its whole subtree, after two adversarial reviews of it (decisions 4 to 15). Step 0175.S2 records the answers in 0146 (revision 25), 0166 (revision 20), 0170, 0138, 0135, 0139, and 0131, and updates and reruns the model against 0146 at revision 25.
 
 ## Terms
 
@@ -28,7 +28,7 @@ The change starts after branch `change/0166-delegation-primitives` merges into `
 | Model | The TLA+ specification of the session state machine this change adds under `tests/formal/`. |
 | Counterexample | A trace of the model that breaks one of the properties. |
 | Configuration | A `.cfg` file of the model that fixes the planned tree, the suspension causes in play, the cap, and the bounds on suspensions, pod losses, leaves, kills, and crashes. |
-| Root's client, nearest paused ancestor, live state, paused state | As 0146 "Terms" defines them. |
+| Root's client, nearest paused ancestor, under a paused ancestor, return state, live state, paused state | As 0146 "Terms" defines them. |
 
 ## High-level design
 
@@ -46,7 +46,7 @@ None. The change adds a model and tests of the specification and changes no requ
 
 ## Current state
 
-The model was read on 2026-11-27 against:
+Step 0175.S2 read the model on 2026-11-28 against 0146 at revision 25 and 0166 at revision 20, on its branch, with the specification and the code on `main` as below, which the redesign does not change: it edits no `spec/` file and no code. Step 0175.S1 read it on 2026-11-27 against:
 
 - **Change 0146 at revision 24** and **change 0166 at revision 19**, on this step's branch. 0146 states the states of SL-1, the transitions of SL-2, the suspension of the open turn (SL-3), the tree suspension (SL-4), the messages to a waiting or paused session (SL-5), dormancy (SL-6), the close rule and the hand-off (SL-7), the child events (SL-8), the cascade with the ordering of `onParentEnd`, the force-terminate, and the tree terminate (SL-9), admission, the parallelism count, and the timers with a child's age (SL-10), and recovery with no ordering (SL-12). 0166 states the platform operations, the leaves by `session.transfer` and `session.release` ("Leaving the parent" in DP-2, DPR-16), and the tree terminate route.
 - **The specification on `main` at `cf4cb5480`.** §7.2 lists the states `created` to `starting`, `running` with the sub-state `input_required`, `suspended`, `resume_pending`, `resuming`, `awaiting_client_action`, and the terminal states; it has no `idle`, `dormant`, or `blocked`. §6.2 suspends one session on `interrupt_request` and does not cascade to children. §8.10 applies `cascadeOnFailure` (`cancel_all`, `await_completion`, `detach`) at a parent's terminal transition. §24.11 force-terminates one session to `failed` with `FORCE_TERMINATED`. §15.1 has no tree terminate route.
@@ -60,38 +60,42 @@ None of the states `idle`, `dormant`, or `blocked`, the tree suspension, the clo
 
 ### LC-1 Properties in plain words
 
-The review of 0146 as revised wrote these properties before the model was built. Each names the rule it comes from.
+The review of 0146 as revised wrote these properties before the model was built, and step 0175.S2 restated them for the redesign of decisions 4 to 15: P4b became the liveness property L5, P6 left with the direct resume it checked, P5, P11, P14, and P17 follow the new rules, and P18, P19, and L6 were added. Each names the rule it comes from.
 
 Safety, which holds in every reachable state or step:
 
 - **P1.** The parent links form a forest: no session is its own ancestor.
 - **P2.** No session leaves a terminal state (SL-1).
 - **P3.** Every change of state is a transition that the SL-2 table lists.
-- **P4.** A `blocked` session's `paused_ancestor_id` names one of its ancestors ("Row fields" in SL-1). **P4b.** No `blocked` session is left under a terminal session that is not `ended_suspended` (SLR-28 as written).
-- **P5.** No session is live while it has a paused ancestor, except a session whose own pause the root's client lifted and a `dormant` session that an external-limit suspension left `dormant` (SLR-4, L42).
-- **P6.** A resume or a message by which the root's client lifted a session's own pause is not undone: the session does not return to `blocked` until something pauses it again (SL-2, SLR-4).
-- **P7.** Only the root's client lifts a pause: a session leaves `suspended` or `blocked` for a non-terminal state only by a step of the root's client, or by the gateway's tree resume after its paused ancestor entered a live state (SL-4 "Who suspends and who lifts", SLR-5).
+- **P4.** A `blocked` session's `paused_ancestor_id` names one of its ancestors ("Row fields" in SL-1).
+- **P5.** No session is live or in `awaiting_client_action` while it has a paused ancestor, except one that carries its own `suspension_requested` (SLR-4, L49, L60).
+- **P7.** Only the root's client lifts a pause: a session leaves `suspended` or `blocked` for a non-terminal state only by a step of the root's client, by backlog resume acting on the root's client's held message, or by the gateway's tree resume after its paused ancestor entered a live state (SL-4 "Who suspends and who lifts", SLR-5).
 - **P8.** A suspension of a `running` session cuts its turn and records the resume notice, so no paused session holds an open turn (SL-3, SLR-3, SLR-7).
 - **P9.** An `idle` session does not become `dormant` while a descendant is `running` (SLR-9).
 - **P10.** The sessions in the counted states never exceed the tenant's cap (SLR-12).
-- **P11.** A parent's children in the counted states and in `blocked` never exceed `maxParallelChildren` (SL-10 "A parent's parallelism").
+- **P10** counts a paused session that holds its pod (L57).
+- **P11.** A parent's non-terminal children never exceed `maxParallelChildren` (SL-10 "A parent's parallelism", L58).
 - **P12.** A close records `completed` only for a session with no open turn whose last turn ended with a message, and `cancelled` otherwise (SLR-8).
 - **P13.** `onParentEnd` only narrows down the tree: a child of a `close_all` session is `close_all` (SLR-32).
-- **P14.** A session in `awaiting_client_action` does not expire while an ancestor is suspended (SLR-21).
+- **P14.** `perChildMaxAge` expires no session that has a paused ancestor or is `suspended`, and `maxAwaitingClientActionSeconds` none that has a paused ancestor (SLR-21, L50).
 - **P15.** A terminal session's inbox is closed, so no child event opens a turn in it (SLR-10).
 - **P16.** A handed-off root ended `completed`, and its successor is a root (SLR-30).
-- **P17.** A parent acts on a child only while the parent runs, so a paused session acts on no other session (SLR-13).
+- **P17.** A parent creates or acts on a child only while the parent runs and has no paused ancestor, so no session under a pause acts on another session (SLR-13, L49).
+- **P18.** No session moves to `running` while it has a paused ancestor (SLR-3, SLR-26, L49).
+- **P19.** No step lifts a paused session whose parent ended while paused, or by a force-terminate or a tree terminate, before the cascade closes it (SLR-31, L52).
 
 Liveness, under the fairness the README states:
 
 - **L1.** Every child of a terminal parent ends: at once under `close_all`, and under `let_finish` when its turn ends or at `cascadeTimeoutSeconds` (SL-9, SLR-31).
 - **L2.** Every descendant of a force-terminated or tree-terminated session ends, whatever `onParentEnd` holds (SLR-31).
-- **L3.** A session `blocked` under an ancestor that entered a live state leaves `blocked`, or moves under another paused ancestor (SL-4 "Resuming a tree", SLR-6).
+- **L3.** A session `blocked` under an ancestor that entered a live state, or ended live, leaves `blocked`, or moves under another paused ancestor (SL-4 "Resuming a tree", SLR-6, SLR-28).
 - **L4.** A live session left under a paused ancestor by a partial suspension is paused by the backlog sweep (SLR-20).
+- **L5.** A `blocked` session whose `paused_ancestor_id` names a terminal session leaves `blocked` (SLR-28, L52; P4b of step 0175.S1 as liveness).
+- **L6.** A `dormant` session with no paused ancestor that holds a message in its `wakeOn` wakes (the tree resume's wake, L60).
 
 ### LC-2 What the model abstracts
 
-A suspension call writes the suspension root's row and each descendant's row in one step, because SL-4 says the call returns once those rows are written; a coordinator crash is a call that writes the root's row alone, which the sweep finishes. The cascade closes one child per step, as `cascadeToChildren` does, so a child can act between its parent's end and its own close. Resume admission and creation admission are one check against the tenant's cap. Timers are steps that may fire, so a raise of `perChildMaxAge` by `session.set_limits` changes no state of the model. Budget suspension, the egress halt, checkpoints, questions, approvals, client tools, and the `sealOnly` and `none` checkpoint policies are left out; the README lists why.
+A suspension call writes the suspension root's row and each descendant's row in one step, because SL-4 says the call returns once those rows are written; a coordinator crash is a call that writes the root's row alone, which the sweep finishes one descendant per step, so `MaxCrash` also stands for a suspension whose descendant writes interleave with other steps. Each other step is one guarded write that computes the nearest paused ancestor in the write, which "Serialization" in 0146 "SL-4" states for a leave, a parent's terminal write, and a `session.send` against a suspension's descendant writes; the model does not split those operations into a check and a later commit, because under that rule the commit re-checks in its write and leads to the same states as one step. A `blocked` row records its return state (`ret`), and the flag that closes descendants at once (`forced`) stands for `closes_descendants`, set by a force-terminate, a tree terminate, and an end while paused. The frozen clocks are a guard on the expiry steps rather than a time, as every timer is. The cascade closes one child per step, as `cascadeToChildren` does, so a child can act between its parent's end and its own close. Resume admission and creation admission are one check against the tenant's cap. Timers are steps that may fire, so a raise of `perChildMaxAge` by `session.set_limits` changes no state of the model. Budget suspension, the egress halt, checkpoints, questions, approvals, client tools, and the `sealOnly` and `none` checkpoint policies are left out; the README lists why.
 
 ### LC-3 Configurations
 
@@ -99,7 +103,7 @@ The configurations split the concerns, because one configuration with every part
 
 ## Specification and non-specification changes
 
-None to the specification. The model and its runner are non-specification files under `tests/formal/`. Under decision 1 the step edits the records of changes 0146 (revision 24) and 0166 (revision 19), which "Ordering" names. A confirmed counterexample becomes an open decision of this change, and its fix lands in 0146, 0166, or another change.
+None to the specification. The model and its runner are non-specification files under `tests/formal/`. Under decision 1 the step edits the records of changes 0146 (revision 24) and 0166 (revision 19), which "Ordering" names. A confirmed counterexample becomes an open decision of this change, and its fix lands in 0146, 0166, or another change. Step 0175.S2 edits the records of 0146 (revision 25), 0166 (revision 20), 0170, 0138, 0135, 0139, and 0131 under decisions 4 to 15, and each of those changes names in its specification section the statements of `spec/` that the redesign changes, so the build step that owns each statement carries it; the digest of 0175.S2 lists them.
 
 ## Documentation
 

@@ -1,9 +1,10 @@
 ---
 id: DTREE-I5
-status: open
+status: planned
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0175.S2
 ---
 
 # A leave that commits between a parent's end and the cascade takes the session out of a force-terminate
@@ -24,4 +25,4 @@ The text does not say whether a leave may commit after the session's parent has 
 
 ## Suggested resolution
 
-Open decision O10 of change 0175: refuse a leave from a parent that ended by a force-terminate or a tree terminate (recommended), refuse a leave from any ended parent, or state the race.
+Settled on 2026-11-28 by decision 10 of change 0175 (the owner's answer "(a)" to LS-7, open decision O10): a leave whose parent link names a terminal session is refused with `409 INVALID_STATE_TRANSITION`, whatever ended the parent. Step 0175.S2 records it in 0146 revision 25 (L54, SLR-33) and 0166 revision 20 (DPR-16), and the model's `chain3_end_leave` holds L1 and L2 under it; the issue closes when that step lands, and 0166.S1 and 0146.S4 build it.

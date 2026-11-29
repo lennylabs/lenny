@@ -1,9 +1,10 @@
 ---
 id: DTREE-I2
-status: open
+status: planned
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0175.S2
 ---
 
 # A leave keeps descendants blocked under a session that is no longer their ancestor
@@ -24,4 +25,4 @@ Only the leaving session is re-pointed. A descendant whose `paused_ancestor_id` 
 
 ## Suggested resolution
 
-Open decision O7 of change 0175: recompute the nearest paused ancestor of every such descendant in the leave's write (recommended), or refuse the leave.
+Settled on 2026-11-28 by decision 11 of change 0175 (the owner's "5: ok", which supersedes LS-4 (a), open decision O7): a leave is refused while any session in the leaving subtree is `blocked`, so a leave changes no `paused_ancestor_id`. Step 0175.S2 records it in 0146 revision 25 (L55, SLR-33) and 0166 revision 20 (DPR-16), and the issue closes when that step lands; 0166.S1 and 0146.S4 build it.

@@ -1,9 +1,10 @@
 ---
 id: DTREE-I4
-status: open
+status: planned
 kind: spec-defect
 severity: low
 requirements: []
+change: 0175.S2
 ---
 
 # SLR-28 claims more than the re-pointing it states gives
@@ -24,4 +25,4 @@ The "so no `blocked` session is left under ..." clause of SLR-28 does not follow
 
 ## Suggested resolution
 
-Reword SLR-28 to state the re-pointing alone, and state in SLR-6 or SL-9 that backlog resume treats a `paused_ancestor_id` naming a terminal session that is not `ended_suspended` as lifted. This is a wording fix in 0146 and raises no decision.
+Settled on 2026-11-28 by decision 7 of change 0175 (M6 "(a)", widened by "1-3: ok"): a session that ends while paused closes its descendants at once, `ended_suspended` leaves, and SLR-28 is rewritten to state that a `blocked` session whose pointer names a session that ended live is returned by the tree resume or backlog resume. Step 0175.S2 records it in 0146 revision 25 (L52, SLR-28, SL-9), and the issue closes when that step lands.
