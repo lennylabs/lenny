@@ -46,23 +46,28 @@ func TestIdempotencyPrincipalReadsTheAuthenticatedPrincipal(t *testing.T) {
 	}{
 		{
 			authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceLenny, JTI: "j1"},
-			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "lenny"}, idempotency.Credential{JTI: "j1"},
+			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "lenny"},
+			idempotency.Credential{JTI: "j1"},
 		},
 		{
 			authmw.Principal{TenantID: "acme", Subject: "alice", SessionID: "s1", Source: auth.SourceAgent},
-			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "agent", SessionID: "s1"}, idempotency.Credential{},
+			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "agent", SessionID: "s1"},
+			idempotency.Credential{},
 		},
 		{
 			authmw.Principal{TenantID: "acme", Subject: "alice", SessionID: "s0", Source: auth.SourceLenny, JTI: "child-1", Act: &jwt.ActorClaim{Subject: "agent-7", TenantID: "acme"}},
-			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "lenny", SessionID: "s0"}, idempotency.Credential{JTI: "child-1"},
+			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "lenny", SessionID: "s0"},
+			idempotency.Credential{JTI: "child-1"},
 		},
 		{
 			authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceIdP, Client: "cli"},
-			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "idp"}, idempotency.Credential{Client: "cli"},
+			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "idp"},
+			idempotency.Credential{Client: "cli"},
 		},
 		{
 			authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceDev},
-			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "dev"}, idempotency.Credential{},
+			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "dev"},
+			idempotency.Credential{},
 		},
 	} {
 		r := req.WithContext(authmw.WithPrincipal(req.Context(), tc.p))

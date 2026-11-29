@@ -39,7 +39,6 @@ func (a *admission) AdmitRouteReplay(w http.ResponseWriter, _ *http.Request, pat
 	return true
 }
 
-
 // counting returns a handler that answers each call with 200 and a body
 // naming the call's ordinal and the path values it saw, and its counter.
 func counting() (http.Handler, *atomic.Int64) {
