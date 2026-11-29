@@ -1,10 +1,12 @@
 ---
 id: ERASE-I15
-status: planned
+status: closed
 kind: question
 severity: low
 requirements: []
 change: 0176.S4
+closed: fixed
+closed-by: 0176.S4
 ---
 
 # The quota fence's completion check compares the erasure runner's clock with the checkpoint pass's clock
