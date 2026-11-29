@@ -57,6 +57,13 @@ type Service struct {
 	Metrics MetricEmitter
 	// Now is the injectable clock. Nil selects time.Now().UTC().
 	Now func() time.Time
+	// PipelineWaitMargin is the §12.8 pipeline wait margin
+	// (--terminal-pipeline-wait-margin). Checkpoint subtracts it from the
+	// pass start before the completed-erasure check, so the check holds
+	// while the clock of the replica that runs the pass and the clock of
+	// the replica that completed the erasure job differ by less than the
+	// margin. Zero compares with the pass start itself.
+	PipelineWaitMargin time.Duration
 	// Logf, when set, receives a one-line diagnostic per sweep.
 	Logf func(format string, args ...any)
 }
@@ -111,15 +118,19 @@ type CounterResult struct {
 // transaction. The pass lists its subjects and reads their counters before
 // it writes, so without the fence a pass that read a user's counter before
 // user erasure deleted the user's quota rows would write a row keyed to
-// the erased user's id after the deletion. The fence holds while the
-// restriction is set; ERASE-I12 records the write that commits after the
-// job completed.
+// the erased user's id after the deletion. The completion transaction
+// clears the restriction, so the pass records its start before it lists
+// its subjects, and the store also skips a user whose erasure job
+// completed at or after that start minus PipelineWaitMargin.
 //
 // spec: §11.2; §12.8 (Lifecycle fence and drain).
 func (s *Service) Checkpoint(ctx context.Context) {
 	if s == nil || s.Store == nil || s.Subjects == nil || s.Periods == nil || s.Reader == nil {
 		return
 	}
+	// The pass start precedes every counter read, so an erasure that
+	// completes after a read completes at or after it.
+	passStart := s.now()
 	subjects, err := s.Subjects.ListActiveSubjects(ctx)
 	if err != nil {
 		s.logf("quotacheckpoint: checkpoint: list active subjects: %v", err)
@@ -136,7 +147,7 @@ func (s *Service) Checkpoint(ctx context.Context) {
 	if len(rows) == 0 {
 		return
 	}
-	if err := s.Store.WriteUnlessRestricted(ctx, rows); err != nil {
+	if err := s.Store.WriteUnlessRestricted(ctx, rows, passStart.Add(-s.PipelineWaitMargin)); err != nil {
 		s.logf("quotacheckpoint: checkpoint: write %d row(s): %v", len(rows), err)
 		return
 	}

@@ -92,19 +92,21 @@ type Store interface {
 	Write(ctx context.Context, rows []Row) error
 	// WriteUnlessRestricted upserts each row as Write does, except a
 	// per-user row (ScopeUser) whose user's registry row has
-	// processing_restricted set, which it skips. The transaction that writes
-	// a tenant's rows reads each such user's row under a shared row lock on
-	// the Postgres primary before it writes that user's row, the fence user
-	// erasure relies on. The row of a user absent from the users table is
-	// written, and an error reading the marker fails the tenant's write. The periodic
-	// checkpoint writes through it, so a pass that read a user's counter
-	// before user erasure deleted the user's rows, and that writes while the
-	// restriction is set, does not write them again. A write that commits
-	// after the erasure job completed and cleared the restriction is not
-	// fenced (ERASE-I12).
+	// processing_restricted set, or whose user has a completed erasure job
+	// whose completion time is at or after completedSince, which it skips.
+	// The transaction that writes a tenant's rows reads each such user's row
+	// under a shared row lock on the Postgres primary, and then the user's
+	// completed erasure jobs, before it writes that user's row, the fence
+	// user erasure relies on. A user absent from the users table carries no
+	// marker, and the job read still applies to it. An error reading the
+	// marker or the jobs fails the tenant's write. The periodic checkpoint
+	// writes through it with completedSince set to the pass start minus the
+	// pipeline wait margin, so a pass that read a user's counter before user
+	// erasure deleted the user's rows does not write them again, whether it
+	// writes while the restriction is set or after the job completed.
 	//
 	// spec: §12.8 (Lifecycle fence and drain)
-	WriteUnlessRestricted(ctx context.Context, rows []Row) error
+	WriteUnlessRestricted(ctx context.Context, rows []Row, completedSince time.Time) error
 	// ListActive returns every checkpoint row across all tenants for the
 	// platform-wide recovery reconstruction.
 	ListActive(ctx context.Context) ([]Row, error)

@@ -396,7 +396,8 @@ type gatewayWiringFields struct {
 	// pipelineWaitMargin is the lifecycle drain's pipeline wait margin
 	// (--terminal-pipeline-wait-margin). The erasure pipeline gate and the
 	// tenant-deletion session terminator add it to postTerminalCap; no other
-	// reader of the budget does.
+	// reader of the budget does. The quota checkpoint service subtracts it
+	// from the pass start of its completed-erasure check.
 	pipelineWaitMargin time.Duration
 	sessionSrv         *sessionserver.Server
 	storageCounter     storagequota.Counter
