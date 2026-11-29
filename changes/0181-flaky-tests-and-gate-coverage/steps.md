@@ -26,11 +26,12 @@ FT-3, as decision 1 settles it, in `tests/testinfra/containers`. The next runs o
 
 ### 0181.S3 The embedded-manifest check in the gate image
 - status: Planned
+- ruled-ready: 2026-11-27, the owner settled open decision O2 as decision 3
 - lanes: [code, documentation]
 - depends-on: []
 - closes: [GATE-I17]
 
-EM-1, as open decision O2 settles. Under (a), the check moves to the static tier with its host skip, `gateDocsFiles` drops it, and `TESTING.md` names it. Under (b) or (c), the rule text of the v1 merge policy changes. The diff touches `cmd/lenny-test/` or `tests/static/`, so it is reviewed with the `review` skill before it merges.
+EM-1, as decision 3 settles it: the check moves to the static tier with its host skip, `gateDocsFiles` drops it, and `TESTING.md` names it. The diff touches `cmd/lenny-test/` or `tests/static/`, so it is reviewed with the `review` skill before it merges.
 
 ### 0181.S4 Coverage of the component and contract tiers
 - status: Planned
@@ -39,4 +40,13 @@ EM-1, as open decision O2 settles. Under (a), the check moves to the static tier
 - depends-on: []
 - closes: [GATE-I14]
 
-CV-1 to CV-4 in `cmd/lenny-test`, with their unit tests, and "Restricted runs and coverage" and "Verdict" in `TESTING.md` and the `--cover` line of `cmd/lenny-test/README.md`. The step is built and measured under "Validation owed", and it merges only when open decision O3 adopts it; the rule texts that O3 names change in the same step. The diff touches `cmd/lenny-test/`, so it is reviewed with the `review` skill before it merges.
+CV-1 to CV-4 in `cmd/lenny-test`, with their unit tests, and "Restricted runs and coverage" and "Verdict" in `TESTING.md` and the `--cover` line of `cmd/lenny-test/README.md`. The step is built and measured under "Validation owed", and decision 4 adopts it; the rule texts that decision 4 names change in the same step. The diff touches `cmd/lenny-test/`, so it is reviewed with the `review` skill before it merges.
+
+### 0181.S5 The Redis start timeout and the container stop timeouts
+- status: Building
+- ruled-ready: 2026-11-27, the owner answered "GATE-I19: ok" in chat, recorded as decision 2
+- lanes: [code]
+- depends-on: []
+- closes: [GATE-I19]
+
+FT-4, as decision 2 settles it, in `tests/testinfra/containers`. The next runs of the gate-main workflow confirm that the timeouts do not recur.

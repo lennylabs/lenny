@@ -163,11 +163,7 @@ func runPostgres(ctx context.Context, opts PostgresOptions, extra ...testcontain
 // opts.MigrationsDir, and opens the handle's pool.
 func finishPostgres(t testing.TB, ctx context.Context, container *tcpostgres.PostgresContainer, opts PostgresOptions) *Postgres {
 	t.Helper()
-	t.Cleanup(func() {
-		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer stopCancel()
-		_ = container.Terminate(stopCtx)
-	})
+	t.Cleanup(func() { _ = terminateContainer(container) })
 
 	dsn, err := postgresDSN(ctx, container)
 	if err != nil {
@@ -204,9 +200,7 @@ func (p *Postgres) Stop(t testing.TB) {
 	if p.container == nil {
 		t.Fatal("Postgres.Stop: the database lives on a SharedPostgres container, which one test may not stop; use StartPostgres for an outage")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := p.container.Terminate(ctx); err != nil {
+	if err := terminateContainer(p.container); err != nil {
 		t.Fatalf("Postgres.Stop: terminate: %v", err)
 	}
 }

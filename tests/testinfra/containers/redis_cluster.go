@@ -177,9 +177,7 @@ func startRedisClusterOnce(t testing.TB, opts RedisClusterOptions, hostPorts []i
 
 // terminateRedisCluster stops and removes a cluster container.
 func terminateRedisCluster(c testcontainers.Container) {
-	stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer stopCancel()
-	_ = c.Terminate(stopCtx)
+	_ = terminateContainer(c)
 }
 
 // portBindingTexts are the texts a container runtime's error carries when it

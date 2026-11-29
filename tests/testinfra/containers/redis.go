@@ -15,13 +15,35 @@ import (
 // defaultRedisImage is the Redis image used by tests. Pinned by major.
 const defaultRedisImage = "redis:7-alpine"
 
+// defaultRedisStartupTimeout is the StartupTimeout of StartRedis when the
+// caller sets none. It matches the 60 seconds of the Postgres, MinIO, and
+// fake GCS fixtures. At 30 seconds, a burst of parallel starts on a loaded
+// workstation ran past the bound in the Docker API call that starts the
+// container, and a rerun on the same commit passed (GATE-I19). The wait ends
+// as soon as the container is ready, so the bound adds time only to a start
+// that would otherwise fail. Change 0181, decision 2, sets the value.
+const defaultRedisStartupTimeout = 60 * time.Second
+
 // RedisOptions configures StartRedis. The zero value is sensible.
 type RedisOptions struct {
 	// Image is the container image. Defaults to defaultRedisImage.
 	Image string
-	// StartupTimeout caps how long we wait for the container to accept
-	// connections. Defaults to 30 seconds.
+	// StartupTimeout caps how long each start attempt waits for the
+	// container to be created and started, to log that it accepts
+	// connections, and to publish its port. Defaults to
+	// defaultRedisStartupTimeout.
 	StartupTimeout time.Duration
+}
+
+// withDefaults returns opts with each unset field set to its default.
+func (opts RedisOptions) withDefaults() RedisOptions {
+	if opts.Image == "" {
+		opts.Image = defaultRedisImage
+	}
+	if opts.StartupTimeout == 0 {
+		opts.StartupTimeout = defaultRedisStartupTimeout
+	}
+	return opts
 }
 
 // Redis is the handle returned by StartRedis.
@@ -38,12 +60,7 @@ type Redis struct {
 // The cleanup hook stops the container at test end.
 func StartRedis(t testing.TB, opts RedisOptions) *Redis {
 	t.Helper()
-	if opts.Image == "" {
-		opts.Image = defaultRedisImage
-	}
-	if opts.StartupTimeout == 0 {
-		opts.StartupTimeout = 30 * time.Second
-	}
+	opts = opts.withDefaults()
 
 	container, err := genericContainer(defaultStaleReaperRetry, opts.StartupTimeout, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
@@ -64,11 +81,7 @@ func StartRedis(t testing.TB, opts RedisOptions) *Redis {
 	if err != nil {
 		t.Fatalf("StartRedis: %v", err)
 	}
-	t.Cleanup(func() {
-		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer stopCancel()
-		_ = container.Terminate(stopCtx)
-	})
+	t.Cleanup(func() { _ = terminateContainer(container) })
 
 	ctx, cancel := context.WithTimeout(context.Background(), opts.StartupTimeout)
 	defer cancel()
@@ -94,9 +107,7 @@ func StartRedis(t testing.TB, opts RedisOptions) *Redis {
 // registered by StartRedis tolerates a double Terminate.
 func (r *Redis) Stop(t testing.TB) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := r.container.Terminate(ctx); err != nil {
+	if err := terminateContainer(r.container); err != nil {
 		t.Fatalf("Redis.Stop: terminate: %v", err)
 	}
 }
