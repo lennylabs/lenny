@@ -1,6 +1,6 @@
 # A formal model of the upload-token keys and consumed state
 
-Status: `In progress`, revision 3, 2026-11-28.
+Status: `Implemented`, revision 4, 2026-11-29.
 
 ## Problem
 
