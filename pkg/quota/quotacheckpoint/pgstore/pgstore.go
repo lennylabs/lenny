@@ -71,10 +71,14 @@ const readUserRestrictedSQL = `SELECT processing_restricted FROM users WHERE ten
 
 // readCompletedErasureSQL reports whether the user has an erasure job that
 // completed at or after a time. It runs after readUserRestrictedSQL in the
-// same READ COMMITTED transaction. erasurejob/pgstore.Store.Complete locks
-// the user row FOR UPDATE, so the FOR SHARE read blocks until a concurrent
-// Complete commits, and this statement's snapshot, taken after that read
-// returns, includes the job row Complete wrote.
+// same READ COMMITTED transaction. erasurejob/pgstore.Store.Complete writes
+// the job row and then locks the user row FOR UPDATE before it clears the
+// restriction, so a FOR SHARE read that runs while a Complete is open either
+// reads the restriction still set or blocks until Complete commits, and this
+// statement's snapshot, taken after that read returns, then includes the job
+// row Complete wrote. A user with no user row takes no lock, so the
+// ordering holds only for a user with a row; Start refuses a user without
+// one, and user erasure deletes no user row.
 const readCompletedErasureSQL = `SELECT EXISTS (
     SELECT 1 FROM erasure_jobs
      WHERE tenant_id = $1 AND user_id = $2 AND status = 'completed' AND completed_at >= $3)`
