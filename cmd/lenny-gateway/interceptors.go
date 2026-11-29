@@ -78,7 +78,11 @@ func (w *gatewayWiring) buildQuotaCheckpoint() {
 			}),
 			Metrics: gwMetrics,
 			Now:     clockinject.Now,
-			Logf:    log.Printf,
+			// §12.8 (Lifecycle fence and drain): the periodic pass's
+			// completed-erasure check allows for clock skew between replicas
+			// with the pipeline wait margin.
+			PipelineWaitMargin: w.pipelineWaitMargin,
+			Logf:               log.Printf,
 		}
 	}
 }
