@@ -1,9 +1,10 @@
 ---
 id: ERASE-I15
-status: open
+status: planned
 kind: question
 severity: low
 requirements: []
+change: 0176.S4
 ---
 
 # The quota fence's completion check compares the erasure runner's clock with the checkpoint pass's clock
@@ -24,5 +25,8 @@ Decision 10 of change [0176](../../changes/0176-erasure-waits-for-terminal-pipel
 A pass that starts before the job's `QuotaStore` step starts before `ReceiptAt` in real time, and the interval between them is the time the job spends deleting the remaining stores, pseudonymizing, and verifying, which can be under a second. When the clock of the replica that runs the pass is ahead of the runner's clock by more than that interval, the pass records a start after `completed_at`, the check does not skip the user, and a write that commits after the completion writes a per-user row keyed to the raw user id, which ERASE-I12 describes.
 
 ## Suggested resolution
+
+Settled by decision 11 of change 0176 (owner, 2026-11-28, option (a)); step 0176.S4 builds it.
+
 
 Open decision O9 of change 0176, which step 0176.S4 waits for. Options: (a) the check compares `completed_at` with the pass start minus the pipeline wait margin, which §12.8 already sets to cover clock skew between replicas, so a skip can also drop a checkpoint of a user whose job completed up to one margin before the pass started (recommended, because it reuses the stated clock assumption and adds no column); (b) the pass reads its start from the Postgres primary's clock, and `Complete` records the primary's time of the completion transaction in a new column that the check reads, which removes the replica clocks from the comparison and adds a migration; (c) keep the comparison as decided and state the clock assumption in §12.8.
