@@ -1,10 +1,12 @@
 ---
 id: APICONV-I5
-status: planned
+status: closed
 change: 0178.S3
 kind: build-gap
 severity: medium
 requirements: []
+closed: fixed
+closed-by: 0178.S3
 ---
 
 # A REST idempotency key replays one route's response for another route with an equal body

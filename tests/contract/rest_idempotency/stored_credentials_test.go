@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
-	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
@@ -44,7 +43,7 @@ func TestStoredCreateRecordsHoldNoUploadToken(t *testing.T) {
 			if resp1.StatusCode != http.StatusCreated {
 				t.Fatalf("%s: status %d (%v), want 201", tc.path, resp1.StatusCode, b1)
 			}
-			rec, found, err := idem.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Value: tc.key})
+			rec, found, err := idem.Get(context.Background(), ownerprincipal.RecordKey("acme", ownerprincipal.Alice, tc.path, tc.key))
 			if err != nil || !found {
 				t.Fatalf("idempotency record: found=%v err=%v", found, err)
 			}

@@ -1,10 +1,12 @@
 ---
 id: APICONV-I6
-status: planned
+status: closed
 change: 0178.S4
 kind: build-gap
 severity: medium
 requirements: []
+closed: fixed
+closed-by: 0178.S4
 ---
 
 # An idempotent replay returns a stored response without the checks the operation runs before it executes

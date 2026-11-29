@@ -1711,6 +1711,16 @@
       "file": "spec/interfaces/gateway-seams.md"
     },
     {
+      "id": "GWSEAM-AdmitRouteReplay",
+      "anchor": "gwseam-admitroutereplay",
+      "file": "spec/interfaces/gateway-seams.md"
+    },
+    {
+      "id": "GWSEAM-AdmitToolReplay",
+      "anchor": "gwseam-admittoolreplay",
+      "file": "spec/interfaces/gateway-seams.md"
+    },
+    {
       "id": "GWSEAM-AfterRevokeWrite",
       "anchor": "gwseam-afterrevokewrite",
       "file": "spec/interfaces/gateway-seams.md"

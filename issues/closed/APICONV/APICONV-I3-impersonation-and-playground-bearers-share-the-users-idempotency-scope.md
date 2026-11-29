@@ -1,10 +1,12 @@
 ---
 id: APICONV-I3
-status: planned
+status: closed
 change: 0178.S3
 kind: spec-defect
 severity: medium
 requirements: []
+closed: fixed
+closed-by: 0178.S3
 ---
 
 # The impersonation bearer and the playground bearer share the user's idempotency records

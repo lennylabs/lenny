@@ -4,6 +4,7 @@ package seam
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -38,6 +39,13 @@ type Caller struct {
 	// WebSocket transport's revocation watch keys on both.
 	JTI    string
 	Origin string
+	// Source is the principal source of the caller, the verifier path that
+	// authenticated it (`lenny`, `idp`, `agent`, `service`, or `dev`), which
+	// the idempotency record scope names. Client is the client application
+	// an identity-provider token names, empty for every other source, which
+	// the idempotency row records with JTI to attribute a stored response.
+	Source string
+	Client string
 }
 
 // CallerChecks is served by the session core to the platform tools seam.
@@ -279,3 +287,17 @@ var (
 	// could not mint.
 	ErrTokenServiceUnavailable = errors.New("seam: token service unavailable")
 )
+
+// ReplayAdmission is served by the session core to the platform tools
+// seam's idempotency hook.
+type ReplayAdmission interface {
+	// AdmitToolReplay is GWSEAM-AdmitToolReplay. It runs the replay
+	// admission checks of tool, reading the caller from ctx and the stored
+	// call from arguments, before the hook returns a stored result. It returns nil when the replay may proceed; a
+	// *CallerRefusal once the creating-caller refusal's audit row is
+	// durable; a *Refusal with the code and details the tool itself would
+	// have answered, such as USER_INVALIDATED, ERASURE_IN_PROGRESS,
+	// FORBIDDEN, or TARGET_NOT_IN_SCOPE; ErrSessionNotFound for a parent
+	// session the caller may not act on; or a transient error.
+	AdmitToolReplay(ctx context.Context, tool string, arguments json.RawMessage) error
+}

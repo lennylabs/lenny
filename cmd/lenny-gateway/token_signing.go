@@ -318,10 +318,16 @@ func embeddedBearerVerifier(primary, trusted jwt.Verifier, tenantClaim string) j
 // member of the bearer verifier is not wrapped: a Lenny-issued token
 // resolves from its own `tenant_id`. spec: §10.2 (Authentication:
 // `tenant_id` extraction).
+//
+// The member is normalized and reports the idp principal source as the
+// upstream IdP member does (jwt.IdPMember), so a token from the embedded
+// key carries no act claim to the principal and files its §11.5
+// idempotency records under the idp source.
+// spec: §11.5 (Idempotency)
 func embeddedHMACVerifier(trusted jwt.Verifier, tenantClaim string) jwt.Verifier {
-	return jwt.NewTenantClaimVerifier(jwt.NewClaimChecker(trusted, jwt.ExpectedClaims{
+	return jwt.NewTenantClaimVerifier(jwt.IdPMember(jwt.NewClaimChecker(trusted, jwt.ExpectedClaims{
 		Audiences: []string{embeddedOIDCAudience},
-	}), tenantClaim)
+	})), tenantClaim)
 }
 
 // buildIdPVerifier returns the §10.2 verifier of bearers the deployer's

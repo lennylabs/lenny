@@ -1,10 +1,12 @@
 ---
 id: APICONV-I20
-status: planned
+status: closed
 kind: build-gap
 severity: medium
 requirements: []
 change: 0178.S4
+closed: fixed
+closed-by: 0178.S4
 ---
 
 # The gateway's idempotency middleware stores or releases a claim with the request context, so a client disconnect leaves the claim pending for 24 hours

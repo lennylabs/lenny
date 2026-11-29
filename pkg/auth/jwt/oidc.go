@@ -262,11 +262,29 @@ func normalizeAudience(payload []byte) ([]byte, error) {
 // credential material, so the step clears all three. The key that
 // verified the token is the discriminator, because an IdP-signed token
 // can carry any payload.
+//
+// The `act` claim is cleared too: only a Lenny mint writes an acting party,
+// and an IdP-signed payload that names one would otherwise reach the
+// principal, which no Lenny verifier would admit. It is also removed from
+// Extras, so ClaimString cannot read it from the raw payload.
+//
+// spec: §10.2 (Authentication) "JWT claims" `user_bearer`
 func normalizeUserBearer(c Claims) Claims {
 	c.Typ = auth.TokenUserBearer
 	c.SessionID = ""
 	c.DelegationDepth = 0
 	c.Origin = ""
+	c.Act = nil
+	if c.Extras != nil {
+		extras := make(map[string]json.RawMessage, len(c.Extras))
+		for k, v := range c.Extras {
+			if k == "act" {
+				continue
+			}
+			extras[k] = v
+		}
+		c.Extras = extras
+	}
 	return c
 }
 

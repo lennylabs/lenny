@@ -451,7 +451,7 @@ func TestWiredCancelSessionForwardRefusalsStayOutOfTheIdempotencyCache_spec_11_5
 			if n := leases.gets.Load(); n != 2 {
 				t.Errorf("forward reached %d times, want 2: a same-key retry after a refusal runs again", n)
 			}
-			if _, ok, _ := cache.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Value: "cancel-key"}); ok {
+			if _, ok, _ := cache.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Source: "dev", Method: http.MethodPost, Route: "/mcp", Value: "cancel-key"}); ok {
 				t.Error("the refusal was stored in the idempotency cache")
 			}
 			if row, _ := store.Get(context.Background(), "acme", "sess_t"); row.State != session.StateRunning || !row.TerminatedAt.IsZero() {

@@ -1,10 +1,12 @@
 ---
 id: AUTHN-I2
-status: planned
+status: closed
 change: 0178.S3
 kind: build-gap
 severity: low
 requirements: []
+closed: fixed
+closed-by: 0178.S3
 ---
 
 # An upstream IdP token keeps its act claim through normalization to user_bearer

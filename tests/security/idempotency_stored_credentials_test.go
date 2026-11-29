@@ -21,7 +21,6 @@ import (
 	"testing"
 
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
-	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
@@ -91,7 +90,7 @@ func TestStoredCreatesCarryNoCredentialAndRefusalsLeakNoDigest(t *testing.T) {
 	body := map[string]any{"runtimeRef": "claude-code", "uploadTokenDigest": digest}
 	first := createAs(t, ts, ownerprincipal.Alice, "k1", body)
 	replay := createAs(t, ts, ownerprincipal.Alice, "k1", body)
-	rec, found, err := table.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Value: "k1"})
+	rec, found, err := table.Get(context.Background(), ownerprincipal.RecordKey("acme", ownerprincipal.Alice, "/v1/sessions", "k1"))
 	if err != nil || !found {
 		t.Fatalf("record: found=%v err=%v", found, err)
 	}
@@ -121,7 +120,7 @@ func TestStoredCreatesCarryNoCredentialAndRefusalsLeakNoDigest(t *testing.T) {
 	if status != http.StatusBadRequest || !bytes.Contains(inUse, []byte(`"digest_in_use"`)) {
 		t.Fatalf("second live create with the digest: status %d body %s, want 400 digest_in_use", status, inUse)
 	}
-	if _, found, _ := table.Get(context.Background(), idempotency.Key{TenantID: "acme", Subject: ownerprincipal.Alice, Value: "k2"}); found {
+	if _, found, _ := table.Get(context.Background(), ownerprincipal.RecordKey("acme", ownerprincipal.Alice, "/v1/sessions", "k2")); found {
 		t.Fatal("the digest_in_use refusal was stored")
 	}
 }

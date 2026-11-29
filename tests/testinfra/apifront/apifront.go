@@ -17,6 +17,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/api/pipeline"
 	"github.com/lennylabs/lenny/pkg/gateway/api/routetable"
 	"github.com/lennylabs/lenny/pkg/gateway/seam"
+	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 )
 
 // Core is what the API front reads of a test's session server, which
@@ -110,4 +111,25 @@ func Listener(srv Core, l seam.Listener) http.Handler {
 		}
 	})
 	return f.table.Handler(l)
+}
+
+// IdempotentHandler returns the client listener's handler of a request
+// pipeline over srv's routes whose stored routes run the idempotency lookup
+// over store, with opts and the replay admission of admission, after each
+// route's access check, as cmd/lenny-gateway mounts it. srv's own pipeline,
+// which Handler returns, runs no lookup.
+func IdempotentHandler(srv Core, admission seam.RouteReplayAdmission, store idempotencymw.Store, opts idempotencymw.Options) http.Handler {
+	Pipeline(srv)
+	sessions, permissions := srv.RequestChecks()
+	p, err := pipeline.New(pipeline.Config{
+		Table: frontOf(srv).table, Sessions: sessions, Permissions: permissions,
+		DevTenantHeader: srv.DevTenantHeader(),
+		Idempotency: &pipeline.Idempotency{
+			Store: store, Options: opts, Routes: pipeline.StoredRoutes, Admission: admission,
+		},
+	})
+	if err != nil {
+		panic(fmt.Sprintf("apifront: build the idempotent request pipeline: %v", err))
+	}
+	return p.Handler(seam.ListenerClient)
 }
