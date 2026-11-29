@@ -1,10 +1,12 @@
 ---
 id: ERASE-I3
-status: planned
+status: closed
 kind: build-gap
 severity: high
 requirements: []
 change: 0176.S2
+closed: fixed
+closed-by: 0176.S2
 ---
 
 # A `session.completed` billing event appended after the terminal pipeline's budget is staged and inserted after the erasure has passed

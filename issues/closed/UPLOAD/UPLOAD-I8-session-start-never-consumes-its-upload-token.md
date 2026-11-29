@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I8
-status: planned
+status: closed
 kind: build-gap
 severity: low
 requirements: []
 change: 0177.S4
+closed: fixed
+closed-by: 0177.S4
 ---
 
 # POST /v1/sessions/start never marks its upload token consumed

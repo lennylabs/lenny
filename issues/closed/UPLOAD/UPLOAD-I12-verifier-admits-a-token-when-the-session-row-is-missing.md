@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I12
-status: planned
+status: closed
 kind: build-gap
 severity: low
 requirements: []
 change: 0182.S1
+closed: fixed
+closed-by: 0182.S1
 ---
 
 # The upload-token check admits a token when the session row it re-reads is missing

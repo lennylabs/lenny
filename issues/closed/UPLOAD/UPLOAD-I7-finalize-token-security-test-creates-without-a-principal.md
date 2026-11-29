@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I7
-status: planned
+status: closed
 kind: test-gap
 severity: medium
 requirements: []
 change: 0182.S1
+closed: fixed
+closed-by: 0182.S1
 ---
 
 # The security test of finalize upload tokens creates its sessions with no principal and fails before it reaches finalize

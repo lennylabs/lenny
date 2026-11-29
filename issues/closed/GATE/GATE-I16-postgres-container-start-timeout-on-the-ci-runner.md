@@ -1,10 +1,12 @@
 ---
 id: GATE-I16
-status: planned
+status: closed
 kind: test-gap
 severity: low
 requirements: []
 change: 0181.S2
+closed: fixed
+closed-by: 0181.S2
 ---
 
 # Postgres test containers time out at start on the gate-main runner

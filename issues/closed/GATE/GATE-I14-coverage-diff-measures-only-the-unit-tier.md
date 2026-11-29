@@ -1,10 +1,12 @@
 ---
 id: GATE-I14
-status: planned
+status: closed
 kind: build-gap
 severity: medium
 requirements: []
 change: 0181.S4
+closed: fixed
+closed-by: 0181.S4
 ---
 
 # `coverage --diff` measures only the unit tier, so code that component tests cover reads as uncovered
