@@ -241,12 +241,16 @@ func PoolIsolationWarning(tenantID, poolName, poolIsolation, matchedPolicyRule, 
 // a periodic per-session token-usage snapshot carrying the token counts
 // consumed in the checkpoint window. It has no event-type-specific
 // Conditional fields — the tokens_input / tokens_output live on the
-// common envelope.
-func TokenUsageCheckpoint(tenantID, sessionID, userID string, tokensInput, tokensOutput uint64) billingstore.Event {
+// common envelope. The event carries no user id: a consumer that needs the
+// user joins it on session_id with the session's session.created event, so
+// a checkpoint appended after user erasure pseudonymized the user's events
+// carries nothing the erasure rewrites.
+//
+// spec: §11.2.1 (Billing Event Stream), §12.8 (Lifecycle fence and drain)
+func TokenUsageCheckpoint(tenantID, sessionID string, tokensInput, tokensOutput uint64) billingstore.Event {
 	return billingstore.Event{
 		TenantID:     tenantID,
 		SessionID:    sessionID,
-		UserID:       userID,
 		EventType:    billingstore.EventTokenUsageCheckpoint,
 		TokensInput:  tokensInput,
 		TokensOutput: tokensOutput,

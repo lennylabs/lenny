@@ -16,7 +16,12 @@
 // that has produced no new tokens since the last checkpoint emits
 // nothing.
 //
-// spec: §11.2.1 — token_usage.checkpoint. F-11.2.1.
+// The event carries no user id. A consumer joins it on session_id with
+// the session's session.created event, whose user id user erasure
+// pseudonymizes.
+//
+// spec: §11.2.1 — token_usage.checkpoint. F-11.2.1. §12.8 (Lifecycle fence
+// and drain).
 package billingcheckpoint
 
 import (
@@ -28,12 +33,14 @@ import (
 	"github.com/lennylabs/lenny/pkg/billing/sessionusage"
 )
 
-// Session is one active session to checkpoint, identified by the tuple
-// the §11.2.1 billing envelope needs for cost attribution.
+// Session is one active session to checkpoint. It names no user, because
+// the token_usage.checkpoint event carries none: a consumer joins it on
+// session_id with the session's session.created event.
+//
+// spec: §11.2.1 (Billing Event Stream)
 type Session struct {
 	TenantID  string
 	SessionID string
-	UserID    string
 }
 
 // SessionLister enumerates the active (non-terminal) sessions whose
@@ -77,8 +84,11 @@ func New(emitter *billingfanout.Emitter, sessions SessionLister, usage UsageRead
 
 // Checkpoint snapshots every active session once: for each, it reads the
 // cumulative token totals, emits a token_usage.checkpoint carrying the
-// delta since the last checkpoint when that delta is positive, and
-// records the new baseline. Baselines for sessions no longer active are
+// delta since the last checkpoint when that delta is positive and no user
+// id, and records the new baseline. The pass can list a session before
+// user erasure drained it and append after the erasure pseudonymized the
+// user's billing events, directly or through the failover tiers, and the
+// event then carries nothing the erasure rewrites. Baselines for sessions no longer active are
 // pruned so the map cannot grow without bound. A read or list error for
 // one session is skipped; the pass is best-effort.
 func (c *Checkpointer) Checkpoint(ctx context.Context) {
@@ -117,7 +127,7 @@ func (c *Checkpointer) Checkpoint(ctx context.Context) {
 			continue
 		}
 		c.emitter.Emit(ctx, billingfanout.TokenUsageCheckpoint(
-			s.TenantID, s.SessionID, s.UserID, uint64(dIn), uint64(dOut),
+			s.TenantID, s.SessionID, uint64(dIn), uint64(dOut),
 		))
 		c.baseline[key] = cur
 	}
