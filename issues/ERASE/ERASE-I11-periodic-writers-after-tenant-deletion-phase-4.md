@@ -1,0 +1,28 @@
+---
+id: ERASE-I11
+status: open
+kind: build-gap
+severity: low
+requirements: []
+---
+
+# The periodic billing and quota checkpoints can write a deleted tenant's rows after Phase 4
+
+## Specification
+
+§12.8 **Tenant deletion lifecycle.**, Phase 4: the controller executes `DeleteByTenant` on every store in the erasure scope table, the `QuotaStore` and the `EventStore` (billing) included. §12.8 **Lifecycle fence and drain.**, *Periodic writers.*: the fence on the periodic quota checkpoint reads the user's `processing_restricted` marker, and the periodic `token_usage.checkpoint` event carries no `user_id`. Neither statement covers a tenant whose `TenantState` is `deleting`.
+
+## Evidence
+
+- Found while building step 0176.S3 on 2026-11-28.
+- `cmd/lenny-gateway/worker_seams.go`, `tenantsLister.ListTenants`, lists tenants with `tenantstore.ListFilter{}`, which keeps a tenant in `disabling` or `deleting`. `billingSessionLister.ListActiveSessions` and `pkg/quota/quotacheckpoint/adapters.go`, `SessionSubjectLister.ListActiveSubjects`, then list each tenant's sessions with `sessionstore.ListFilter{}`, which reads a replica, and keep every row that is not terminal.
+- `pkg/quota/quotacheckpoint/pgstore/pgstore.go`, `WriteUnlessRestricted`, reads the user marker and no tenant marker, and writes the per-tenant rollup row unconditionally.
+- `pkg/billing/billingcheckpoint/billingcheckpoint.go`, `Checkpoint`, appends through `billingfanout.Emitter`, whose slow appends go to the failover tiers and are flushed later.
+
+## Gap
+
+A pass that lists a session from a replica that has not yet replayed the Phase 2 drain, or that reads a counter before Phase 4 and writes after it, writes a `token_usage_checkpoint` row (the per-tenant rollup, or a per-user row of a user with no restriction) or a `token_usage.checkpoint` billing event for the tenant after Phase 4 deleted that store. The tenant row is a tombstone, so the foreign key admits the write, and nothing deletes the row afterwards. The rows hold no user identifier when the user is restricted, but the tenant's data outlives its deletion receipt. The window is the replica lag at the end of Phase 2 plus the time between a pass's read and its write.
+
+## Suggested resolution
+
+Decide whether the periodic writers read the tenant marker as well: (a) the quota write transaction reads the tenant row `FOR SHARE` and skips every row of a tenant whose `TenantState` is not `active` or `disabling`, and the tenant lister of both loops leaves out tenants in `deleting` or `deleted` (recommended, the same fence as the creation fence's tenant rule); (b) Phase 4 deletes the tenant's quota checkpoint rows and billing events again after a wait of one checkpoint interval; (c) accept the residue and state it in §12.8.
