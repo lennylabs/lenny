@@ -187,7 +187,7 @@ func renderDevProfile(t *testing.T, root string) []byte {
 // gateway/controller/RBAC objects. Regenerate with `make generate`.
 //
 // spec: §17.4 (pre-rendered embedded manifests).
-func TestEmbeddedManifestsMatchDevProfileRender_spec_17_4(t *testing.T) {
+func TestEmbeddedManifestsMatchDevProfileRender(t *testing.T) {
 	root := schematest.RepoRoot(t)
 	committed, err := os.ReadFile(filepath.Join(root, embeddedManifestRel))
 	if err != nil {
@@ -300,7 +300,7 @@ func TestGateDockerfilePinsOneHelmRelease(t *testing.T) {
 // against the embedded stack. The `--no-hooks` render must keep them out.
 //
 // spec: §17.4 (pre-rendered embedded manifests).
-func TestEmbeddedManifestsCarryNoHelmHook_spec_17_4(t *testing.T) {
+func TestEmbeddedManifestsCarryNoHelmHook(t *testing.T) {
 	root := schematest.RepoRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, embeddedManifestRel))
 	if err != nil {
@@ -322,7 +322,7 @@ func TestEmbeddedManifestsCarryNoHelmHook_spec_17_4(t *testing.T) {
 // "no cert-manager" requirement.
 //
 // spec: §17.4 (pre-rendered embedded manifests).
-func TestEmbeddedManifestsCarryNoCertManager_spec_17_4(t *testing.T) {
+func TestEmbeddedManifestsCarryNoCertManager(t *testing.T) {
 	root := schematest.RepoRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, embeddedManifestRel))
 	if err != nil {
