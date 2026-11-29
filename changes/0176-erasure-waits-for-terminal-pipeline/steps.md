@@ -31,7 +31,7 @@ Decisions 3, 4, and 6. The `session.completed` billing event of the terminal pip
 Decisions 7, 8, and 9. §11.2.1's `user_id` row states that `token_usage.checkpoint` leaves it empty, as `session.completed` does. Then `billingcheckpoint.Checkpoint` emits the event with an empty user id, with a unit test that the emitted event carries no user id and a test that a checkpoint event appended after the erasure of its session's user carries no user identifier. §12.8 names the periodic quota checkpoint among the fenced writers (decision 8), and §7.1 and §12.8 state the margin's ceiling (decision 9). Then the fence on the periodic quota write, with a test that a pass whose write follows the erasure leaves no quota row for the user, and the startup refusal of a margin above the terminal pipeline budget, with a unit test. Then the billing documentation's join on `session_id`, and the ceiling on the configuration page.
 
 ### 0176.S4 The quota fence after the erasure job completes
-- status: Planned
+- status: Building
 - lanes: [specification, code, documentation]
 - depends-on: [0176.S3]
 - closes: [ERASE-I12, ERASE-I15]
