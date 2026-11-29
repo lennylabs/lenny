@@ -14,6 +14,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/clockinject"
 	"github.com/lennylabs/lenny/pkg/gateway/api/admin"
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
+	"github.com/lennylabs/lenny/pkg/quota/quotastore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/storage/retentiongc"
 )
@@ -133,5 +134,32 @@ func TestErasureAndTenantDeletionWaitTheBudgetPlusTheMargin(t *testing.T) {
 	}
 	if err := term().TerminateTenantSessions(ctx, "acme"); err != nil {
 		t.Errorf("tenant terminator past the budget plus the margin = %v, want nil", err)
+	}
+}
+
+// TestQuotaCheckpointServiceReceivesThePipelineWaitMargin pins the wiring of
+// the periodic quota checkpoint's completed-erasure check: buildQuotaCheckpoint
+// hands the quota checkpoint service the margin --terminal-pipeline-wait-margin
+// sets, 30 s by default, which the service subtracts from its pass start.
+//
+// spec: §12.8 (Lifecycle fence and drain)
+func TestQuotaCheckpointServiceReceivesThePipelineWaitMargin(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want time.Duration
+	}{
+		{nil, admin.DefaultPipelineWaitMargin},
+		{[]string{"--terminal-pipeline-wait-margin=45s"}, 45 * time.Second},
+	} {
+		w := flagPostureWiring(t, tc.args...)
+		w.pgPool = lazyPool(t)
+		w.quotaCounter = quotastore.New(nil)
+		w.buildQuotaCheckpoint()
+		if w.quotaCheckpointSvc == nil {
+			t.Fatalf("args %v: no quota checkpoint service, want one over the counter, the pool, and the session store", tc.args)
+		}
+		if got := w.quotaCheckpointSvc.PipelineWaitMargin; got != tc.want {
+			t.Errorf("args %v: service margin = %v, want %v", tc.args, got, tc.want)
+		}
 	}
 }

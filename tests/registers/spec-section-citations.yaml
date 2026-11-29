@@ -42,7 +42,7 @@ packages:
     - package: cmd/lenny-egress-capture
       count: 1
     - package: cmd/lenny-gateway
-      count: 1544
+      count: 1545
     - package: cmd/lenny-migrate
       count: 4
     - package: cmd/lenny-ocsf-mapping-gen
@@ -780,9 +780,9 @@ packages:
     - package: pkg/quota/quotabudget
       count: 16
     - package: pkg/quota/quotacheckpoint
-      count: 37
+      count: 39
     - package: pkg/quota/quotacheckpoint/pgstore
-      count: 10
+      count: 12
     - package: pkg/quota/quotaerasure
       count: 4
     - package: pkg/quota/quotafailopen
@@ -1076,7 +1076,7 @@ packages:
     - package: tests/component/storagequota
       count: 1
     - package: tests/component/stores
-      count: 344
+      count: 347
     - package: tests/component/tenantsalt
       count: 4
     - package: tests/component/tokenproperties
