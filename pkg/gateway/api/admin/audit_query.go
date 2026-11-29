@@ -751,12 +751,15 @@ const gapReasonNextvalRollback = "nextval_rollback"
 // A receipted redaction of the row before the gap gets no tolerance,
 // because the redaction keeps the Hash its successor links to, matching
 // the chain classifier. The window spans the timestamps of the rows
-// bracketing the gap.
+// bracketing the gap. A gap before the start of the link checks
+// (audit.LinkCheckStart) is not reported, as classifyRow does not.
 //
 // spec: §25.9.
 func gapWindows(rows []audit.Row) []AuditGapWindow {
 	var out []AuditGapWindow
-	for i := 1; i < len(rows); i++ {
+	// The link checks start at audit.LinkCheckStart, as in classifyRow,
+	// so no window is reported before or at the start row.
+	for i := audit.LinkCheckStart(rows) + 1; i < len(rows); i++ {
 		if rows[i].Seq == rows[i-1].Seq+1 {
 			continue
 		}

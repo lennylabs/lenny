@@ -320,8 +320,10 @@ type VerifyResult struct {
 //   - the content hash matches H(canonical_bytes(row)); a mismatch
 //     on a non-redacted row is ChainBroken; a mismatch on a redacted
 //     row carrying a valid receipt is ChainRedactedGDPR.
-//   - the prev_hash links to the predecessor via linkHash; a
-//     mismatch is ChainBroken.
+//   - from the row LinkCheckStart names on, the prev_hash links to
+//     the predecessor via linkHash, and the start row carries the
+//     sentinel at sequence number 1; a mismatch is ChainBroken. A
+//     gdpr.* row before the start has its content check alone.
 //
 // An empty chain is ChainVerified (nothing to break).
 func (c *Chain) Verify() VerifyResult {
@@ -403,7 +405,9 @@ func (c *Chain) Verify() VerifyResult {
 //
 // Per-row classification:
 //   - verified              — content hash matches and the row links to
-//     its predecessor (or, for the genesis row, to the sentinel).
+//     its predecessor, or is the start of the link checks
+//     (LinkCheckStart) and carries the sentinel when it is sequence
+//     number 1, or is a gdpr.* row before the start.
 //   - redacted_gdpr         — content-hash break on a §12.8-redacted row
 //     carrying a valid signed receipt; the discontinuity is lawful.
 //   - gap_suspected         — the sequence number jumps relative to the

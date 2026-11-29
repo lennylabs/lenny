@@ -86,7 +86,7 @@ func TestRetentionSweepLeavesNoHoleAfterTheFirstRowItKeeps(t *testing.T) {
 // reports a break (AUDIT-I10, AUDIT-I11). A row removed after the start
 // still reads broken.
 //
-// spec: §11.7 (Audit Logging), §12.3 (Postgres HA and Write Path), §16.4 (Logging)
+// spec: §11.7 (Audit Logging), §12.3 (Postgres HA Requirements), §16.4 (Logging)
 // diagnosis: a verifier checked the link of row 4 to the row the sweep
 // removed, or asserted the genesis sentinel on the oldest remaining row,
 // so a lawful retention sweep read as a broken chain.
@@ -160,4 +160,88 @@ func readSweptChain(t *testing.T, router *admin.Router) auditquery.Chain {
 		t.Fatalf("read the §25.9 list: %v", err)
 	}
 	return chain
+}
+
+// TestRetentionSweepPrefixWithTheSIEMGuardAndTheGDPRWindow pins decision 8
+// of change 0180 where the prefix bound meets the SIEM delivery guard and
+// the gdpr.* retention window. A row the guard holds is a row the sweep
+// keeps, so it bounds the prefix; the SIEM held-row count counts the rows
+// past the cutoff that the guard holds and leaves out those the prefix
+// rule holds; and a gdpr.* row older than the gdpr.* cutoff stays when it
+// lies after the first ordinary row the sweep keeps.
+//
+// spec: §16.4 (Logging), §12.8 (Compliance Interfaces)
+// diagnosis: the prefix bound ignored the SIEM delivery guard, counted
+// rows the prefix rule holds as held by the guard, or deleted a gdpr.*
+// row after the first ordinary row the sweep keeps, leaving a hole the
+// verifiers read as a broken chain.
+func TestRetentionSweepPrefixWithTheSIEMGuardAndTheGDPRWindow(t *testing.T) {
+	t.Parallel()
+	pg := startPG(t)
+	store := auditstore.New(pg.Router(t))
+	ctx := context.Background()
+
+	t.Run("the SIEM guard bounds the prefix", func(t *testing.T) {
+		seedTenant(t, ctx, pg, "acme")
+		for _, ev := range []struct {
+			et string
+			at time.Time
+		}{
+			{"session.created", sweepOld},
+			{"session.created", sweepOld},
+			{"gdpr.erasure_deadletter_redacted", sweepOld},
+			{"session.created", sweepOld},
+			{"session.created", sweepRecent},
+		} {
+			mustAppend(t, ctx, store, "acme", ev.et, ev.at)
+		}
+		if _, err := pg.Pool.Exec(ctx,
+			`INSERT INTO siem_delivery_state (tenant_id, last_acked_sequence) VALUES ('acme', 1)`); err != nil {
+			t.Fatalf("seed siem_delivery_state: %v", err)
+		}
+		n, err := store.PruneRetention(ctx, "acme", auditstore.PruneOptions{GeneralCutoff: sweepCutoff, SIEMConfigured: true})
+		if err != nil || n != 1 {
+			t.Fatalf("guarded sweep deleted %d rows, %v; want 1 (row 1)", n, err)
+		}
+		if seqs := remainingSeqs(t, ctx, store, "acme"); !equalSeqs(seqs, []uint64{2, 3, 4, 5}) {
+			t.Fatalf("remaining seqs = %v, want [2 3 4 5]", seqs)
+		}
+		held, err := store.SIEMHeldCount(ctx, "acme", sweepCutoff)
+		if err != nil || held != 2 {
+			t.Fatalf("SIEMHeldCount = %d, %v; want 2 (rows 2 and 4)", held, err)
+		}
+		n, err = store.PruneRetention(ctx, "acme", auditstore.PruneOptions{
+			GeneralCutoff: sweepCutoff, GDPRCutoff: sweepCutoff, SIEMConfigured: true, Force: true,
+		})
+		if err != nil || n != 3 {
+			t.Fatalf("forced sweep deleted %d rows, %v; want 3 (rows 2, 3, and 4)", n, err)
+		}
+		if res, err := store.Verify(ctx, "acme"); err != nil || res.Integrity != audit.ChainVerified {
+			t.Fatalf("Verify after the forced sweep = %+v, %v; want verified", res, err)
+		}
+	})
+
+	t.Run("a gdpr row after the first kept row stays", func(t *testing.T) {
+		seedTenant(t, ctx, pg, "globex")
+		mustAppend(t, ctx, store, "globex", "session.created", sweepOld)
+		mustAppend(t, ctx, store, "globex", "session.created", sweepRecent)
+		mustAppend(t, ctx, store, "globex", "gdpr.erasure_deadletter_redacted", sweepOld)
+		mustAppend(t, ctx, store, "globex", "session.created", sweepRecent)
+		stats, err := store.RetentionWindowStats(ctx, "globex", sweepCutoff)
+		if err != nil || stats.Count != 1 {
+			t.Fatalf("forced-drop statistics = %+v, %v; want 1 row (row 1)", stats, err)
+		}
+		n, err := store.PruneRetention(ctx, "globex", auditstore.PruneOptions{
+			GeneralCutoff: sweepCutoff, GDPRCutoff: sweepCutoff, Force: true,
+		})
+		if err != nil || n != 1 {
+			t.Fatalf("sweep deleted %d rows, %v; want 1 (row 1)", n, err)
+		}
+		if seqs := remainingSeqs(t, ctx, store, "globex"); !equalSeqs(seqs, []uint64{2, 3, 4}) {
+			t.Fatalf("remaining seqs = %v, want [2 3 4]: the gdpr row after row 2 stays", seqs)
+		}
+		if res, err := store.Verify(ctx, "globex"); err != nil || res.Integrity != audit.ChainVerified {
+			t.Fatalf("Verify after the sweep = %+v, %v; want verified", res, err)
+		}
+	})
 }

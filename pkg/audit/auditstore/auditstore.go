@@ -714,7 +714,7 @@ func (s *Store) PruneRetention(ctx context.Context, tenantID string, opts PruneO
 		// sequence at the forwarder's acknowledged high-water mark
 		// (0 when the forwarder has acked nothing, holding everything).
 		// The last clause deletes only below the first row that is not
-		// gdpr.* and that this sweep keeps , so the
+		// gdpr.* and that this sweep keeps, so the
 		// sweep never removes a row between two rows it keeps.
 		tag, err := tx.Exec(
 			ctx, `
@@ -851,7 +851,10 @@ func (s *Store) RetentionWindowStats(ctx context.Context, tenantID string, cutof
 // because the forwarder has not consumed them. gdpr.* rows are excluded
 // (they are held under the separate gdprRetentionDays floor, not the
 // SIEM guard), and a tenant with no siem_delivery_state row has an
-// implicit high-water mark of 0, so every past-TTL row is held.
+// implicit high-water mark of 0, so every past-TTL row is held. A row at
+// or after the first non-gdpr.* row younger than cutoff is held by the
+// prefix rule of PruneRetention rather than by the guard, even when the
+// guard is bypassed, and is not counted.
 //
 // spec: §16.4; §16.5 (AuditPartitionDropBlocked).
 func (s *Store) SIEMHeldCount(ctx context.Context, tenantID string, cutoff time.Time) (int, error) {
@@ -874,7 +877,11 @@ func (s *Store) SIEMHeldCount(ctx context.Context, tenantID string, cutoff time.
 			  AND event_type NOT LIKE 'gdpr.%'
 			  AND created_at < $2
 			  AND sequence_number > COALESCE(
-			        (SELECT last_acked_sequence FROM siem_delivery_state WHERE tenant_id = $1), 0)`,
+			        (SELECT last_acked_sequence FROM siem_delivery_state WHERE tenant_id = $1), 0)
+			  AND sequence_number < COALESCE((
+			        SELECT min(k.sequence_number) FROM audit_log k
+			        WHERE k.tenant_id = $1 AND k.event_type NOT LIKE 'gdpr.%' AND k.created_at >= $2
+			      ), 9223372036854775807)`,
 			tenantID, cutoff.UTC()).Scan(&held)
 	})
 	if err != nil {

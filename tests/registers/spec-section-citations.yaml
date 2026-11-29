@@ -1008,7 +1008,7 @@ packages:
     - package: tests/component/auditintegrity
       count: 5
     - package: tests/component/auditstore
-      count: 72
+      count: 74
     - package: tests/component/breakers
       count: 3
     - package: tests/component/controllers

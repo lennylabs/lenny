@@ -150,8 +150,8 @@ type chainGap struct {
 // and reports its §11.7 integrity state. start is the sequence number of
 // the tenant's first row that is not a gdpr.* row, read with the window,
 // or 0 when the tenant has none: the link checks start there. A row of the
-// window before start is a gdpr.* row the retention sweep kept and is not
-// link-checked; the start row carries the genesis sentinel only when it
+// window before start is a gdpr.* row, one the retention sweep kept or one
+// that leads the chain, and is not link-checked; the start row carries the genesis sentinel only when it
 // is sequence number 1; every later row of the window must link to the
 // row before it in the window. A window that begins after start is
 // verified by its prev_hash links alone. The returned chainGap is
@@ -163,7 +163,7 @@ type chainGap struct {
 // ChainBroken. The retention sweep deletes only below start, so a row after
 // start that does not link marks a removed or rewritten row.
 //
-// spec: §11.7 (Audit Logging), §12.3 (Postgres HA and Write Path), §16.4 (Logging)
+// spec: §11.7 (Audit Logging), §12.3 (Postgres HA Requirements), §16.4 (Logging)
 func verifyChainWindow(tenantID string, rows []audit.Row, start uint64) (audit.VerifyResult, chainGap) {
 	for i, cur := range rows {
 		switch {
@@ -328,7 +328,7 @@ func loadChainRows(ctx context.Context, db Querier, tenantID string) ([]audit.Ro
 // retention sweep between two reads cannot move it past rows the window
 // still holds. lastN <= 0 loads the chain in full.
 //
-// spec: §12.3 (Postgres HA and Write Path), §11.7 (Audit Logging)
+// spec: §12.3 (Postgres HA Requirements), §11.7 (Audit Logging)
 func loadRecentChainRows(ctx context.Context, db Querier, tenantID string, lastN int) ([]audit.Row, uint64, error) {
 	if lastN <= 0 {
 		rows, err := loadChainRows(ctx, db, tenantID)

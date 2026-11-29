@@ -272,7 +272,7 @@ func TestVerifyChainWindowSingleRowWindow(t *testing.T) {
 // not link-checked; the start row carries the genesis sentinel only at
 // sequence number 1; a row after the start that does not link is broken.
 //
-// spec: §11.7 (Audit Logging), §12.3 (Postgres HA and Write Path), §16.4 (Logging)
+// spec: §11.7 (Audit Logging), §12.3 (Postgres HA Requirements), §16.4 (Logging)
 func TestVerifyChainWindowStartsAtTheFirstOrdinaryRow(t *testing.T) {
 	gdprAt := func(rows []audit.Row, seqs ...uint64) []audit.Row {
 		// Rebuild the chain with the listed rows as gdpr.* rows, so each
