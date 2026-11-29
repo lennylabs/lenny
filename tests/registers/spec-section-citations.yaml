@@ -154,7 +154,7 @@ packages:
     - package: pkg/audit/auditscope
       count: 2
     - package: pkg/audit/auditstore
-      count: 76
+      count: 78
     - package: pkg/audit/auditstore/auditbatch
       count: 7
     - package: pkg/audit/deploymentconfigstore
@@ -354,7 +354,7 @@ packages:
     - package: pkg/experiment
       count: 10
     - package: pkg/gateway/api/admin
-      count: 1339
+      count: 1341
     - package: pkg/gateway/api/admintoken
       count: 25
     - package: pkg/gateway/api/admintoken/k8ssecret

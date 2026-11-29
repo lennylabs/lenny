@@ -302,51 +302,94 @@ func (s *Store) appendOnPool(ctx context.Context, pool *pgxpool.Pool, tenantID, 
 // in place by a §12.8 step-14 dead-letter redaction is flagged Redacted
 // and carries its preserved pre-redaction hash (from the RedactionReceipt)
 // so the chain stays linked and the verifier classifies the break as a
-// lawful redacted_gdpr discontinuity.
+// lawful redacted_gdpr discontinuity. The rows and the receipts come from
+// one snapshot (Snapshot).
 func (s *Store) Rows(ctx context.Context, tenantID string) ([]audit.Row, error) {
+	rows, _, err := s.Snapshot(ctx, tenantID)
+	return rows, err
+}
+
+// Snapshot returns the tenant's audit rows in sequence order, with the
+// receipts applied as Rows applies them, and the tenant's RedactionReceipts
+// keyed by sequence number, both read in one read-only REPEATABLE READ
+// transaction. The erasure job commits a row's payload rewrite and its
+// receipt together, so a verifier that read them in two transactions could
+// see the row before the redaction beside the receipt written after it and
+// report a lawful redaction broken. Store.Verify and the audit query API
+// verify what one Snapshot returns.
+//
+// spec: §11.7 (Audit Logging), §12.8 (Compliance Interfaces)
+func (s *Store) Snapshot(ctx context.Context, tenantID string) ([]audit.Row, map[uint64]audit.RedactionReceipt, error) {
 	pool, err := s.readShard(ctx, tenantID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []audit.Row
-	err = pgtenant.InTx(ctx, pool, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx,
-			`SELECT `+selectList+` FROM audit_log WHERE tenant_id = $1
-			 ORDER BY sequence_number`, tenantID)
-		if err != nil {
+	var (
+		out      []audit.Row
+		receipts map[uint64]audit.RedactionReceipt
+	)
+	err = inSnapshot(ctx, pool, tenantID, func(tx pgx.Tx) error {
+		var err error
+		if out, err = queryRows(ctx, tx, tenantID); err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			r, err := scanRow(rows, tenantID)
-			if err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
+		receipts, err = queryReceipts(ctx, tx, tenantID)
+		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	receipts, err := s.Receipts(ctx, tenantID)
+	applyReceipts(out, receipts)
+	return out, receipts, nil
+}
+
+// inSnapshot runs fn in a read-only REPEATABLE READ transaction scoped to
+// tenantID, so every statement fn runs reads the same snapshot.
+func inSnapshot(ctx context.Context, pool *pgxpool.Pool, tenantID string, fn func(pgx.Tx) error) error {
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return fmt.Errorf("auditstore: begin snapshot: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := pgtenant.SetLocal(ctx, tx, tenantID); err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("auditstore: commit snapshot: %w", err)
+	}
+	return nil
+}
+
+// queryRows reads the tenant's audit rows in sequence order inside tx.
+func queryRows(ctx context.Context, tx pgx.Tx, tenantID string) ([]audit.Row, error) {
+	rows, err := tx.Query(ctx,
+		`SELECT `+selectList+` FROM audit_log WHERE tenant_id = $1
+		 ORDER BY sequence_number`, tenantID)
 	if err != nil {
 		return nil, err
 	}
-	applyReceipts(out, receipts)
-	return out, nil
+	defer rows.Close()
+	var out []audit.Row
+	for rows.Next() {
+		r, err := scanRow(rows, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // Verify walks the tenant's persisted chain and reports its §11.7
 // integrity state, using the same verification as the in-memory
-// pkg/audit chain. The §12.8 RedactionReceipts are loaded so a lawfully
-// redacted row is classified redacted_gdpr rather than broken.
+// pkg/audit chain. The rows and the §12.8 RedactionReceipts come from one
+// Snapshot, so a lawfully redacted row is classified redacted_gdpr rather
+// than broken, also while an erasure commits.
 func (s *Store) Verify(ctx context.Context, tenantID string) (audit.VerifyResult, error) {
-	rows, err := s.Rows(ctx, tenantID)
-	if err != nil {
-		return audit.VerifyResult{}, err
-	}
-	receipts, err := s.Receipts(ctx, tenantID)
+	rows, receipts, err := s.Snapshot(ctx, tenantID)
 	if err != nil {
 		return audit.VerifyResult{}, err
 	}
