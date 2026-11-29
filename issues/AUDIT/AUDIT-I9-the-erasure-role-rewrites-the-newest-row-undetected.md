@@ -22,6 +22,8 @@ change: 0180.S3
 - The model of change 0180 (`tests/formal/auditchain/`, configuration `erasure`) finds it in one step. From a chain whose rows 1 to 3 are committed, row 2 redacted with its receipt, the role rewrites the payload of row 3 to other content without the marker. The query verifier, the window check, and the receipt scan accept the chain, and an append that follows links to the rewritten row. `TamperDetected` and `PlainRewriteDetected` fail; with that rewrite also accepted, `TamperDetectedExceptPlainRewrite` holds with two and with three tamper steps (`erasure`, `erasure_three`).
 - Found while building step 0180.S1 on 2026-11-27.
 
+- Step 0180.S2 (decisions 3 and 8) checks every `gdpr.*` row before the start of the link checks alone, so no successor pins such a row either: the rewrite extends from the newest row to every `gdpr.*` row before the first ordinary row, on a chain a sweep has touched or not (security and general review of step 0180.S2, 2026-11-29). The stored hash of decision 7 checks both.
+
 ## Gap
 
 A holder of the `lenny_erasure` database credentials replaces the content of a tenant's newest audit row with anything that does not carry the redaction marker, and every verifier reads the chain as intact, then and after later appends. Step 0177.S3 covers the same rewrite when it writes the marker, which the receipt scan counts as a row without a receipt.

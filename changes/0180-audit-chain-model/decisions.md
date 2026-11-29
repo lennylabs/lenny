@@ -2,7 +2,7 @@
 
 ## Open decisions
 
-Each decision below comes from a counterexample of the model ("Model results" in `change.md`). Steps 0180.S2 and 0180.S3 of this change build the fixes that decisions 3 to 7 settle. Step 0180.S2 raised O8, O9, and O10 on 2026-11-28 when it updated the model to decisions 3 and 7; the owner settled them as decisions 8, 9, and 10. Its security review raised O11, which amends the wording of decision 6.
+Each decision below comes from a counterexample of the model ("Model results" in `change.md`). Steps 0180.S2 and 0180.S3 of this change build the fixes that decisions 3 to 7 settle. Step 0180.S2 raised O8, O9, and O10 on 2026-11-28 when it updated the model to decisions 3 and 7; the owner settled them as decisions 8, 9, and 10. Its security review raised O11, which amends the wording of decision 6, and its review of decisions 3 and 8 raised O12 and O13.
 
 ### O11. The SIEM copy of a row marked dead-lettered before its translation (AUDIT-I21)
 
@@ -15,6 +15,29 @@ Options:
 - (c) Option (c) of decision 6: redact only a row for which a dead-letter record exists outside `audit_log`.
 
 Recommendation: (a). The application role writes every audit event, so a compromised role can already withhold or falsify an event before it reaches the SIEM (limit L1); marking a row in the seconds before its translation gives it no capability it lacks as the writer.
+
+### O12. A row with a `created_at` in the future holds the retention sweep (AUDIT-I22)
+
+The security review of step 0180.S2 found that under decision 8 one ordinary row whose `created_at` lies in the future holds every row after it from the sweep until that time passes, because the sweep deletes only below the first ordinary row it keeps. `lenny_app` writes `created_at` as the caller supplies it (`sealAndInsert`), and no trigger bounds it, so a compromised application role, or a replica whose clock runs far ahead, can stop retention for a tenant and keep its rows past `audit.retentionDays` with no alert. Before decision 8 such a row kept only itself. The model's `TsJitter` covers a `created_at` behind the clock only. Step 0180.S2 states the behavior in §16.4 and the configuration reference.
+
+Options:
+
+- (a) The `lenny_audit_immutability` trigger refuses an `INSERT` whose `created_at` is more than a stated skew ahead of `now()`, a documented setting; step 0180.S3 builds it with the trigger's other checks.
+- (b) A gauge of the rows older than the cutoff that the sweep keeps for the prefix rule, per tenant, with an alert when it stays above zero past a threshold.
+- (c) State it as a limit of the roles that write `created_at`.
+
+Recommendation: (a) and (b) together. (a) removes the cause for every role but a superuser, and (b) makes a held sweep visible whatever holds it, the SIEM delivery guard included.
+
+### O13. Check the link of adjacent rows before the start (AUDIT-I23)
+
+The security review of step 0180.S2 proposed checking the link of every pair of rows whose sequence numbers are adjacent, before the start of the link checks too: the sweep deletes a prefix and never removes a row between two adjacent rows it keeps, so such a link holds unless a row was changed. It would detect an unmarked rewrite of a `gdpr.*` row before the start whose successor is adjacent, and an insertion before the start (R15) whose successor survives, without waiting for step 0180.S3. It changes the design of decisions 3 and 8 and needs the model rerun for `NoWindowFalseAlarm` and `NoQueryFalseAlarm`.
+
+Options:
+
+- (a) Keep decision 8 as built: rows before the start are checked alone, and step 0180.S3's stored hash and sequence check close the gaps.
+- (b) Also check the link of adjacent rows before the start, after the model holds it.
+
+Recommendation: (a). Step 0180.S3 closes both gaps for every row whatever its neighbours, and (b) covers only rows whose neighbour survives, at the cost of a second link rule in every verifier.
 
 ## Decisions
 

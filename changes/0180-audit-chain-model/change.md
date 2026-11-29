@@ -106,8 +106,8 @@ Step 0180.S1 changed no specification. The model and its runner are non-specific
 | §11.7, **Dead-letter handling** (`ocsf_translation_state`) | The application role decides the dead-letter state; the SIEM copy keeps the original of a forwarded row. | 6, open O11 | S2 (built) |
 | §12.3, **Startup chain-continuity check** | The window check starts its link checks at the first row that is not `gdpr.*` when its window reaches it, reading that row's sequence number in the statement that reads the window. | 3, 8 | S2 |
 | §12.8 step 14 and **`RedactionReceipt` schema** | The verifier reads rows and receipts in one snapshot; the rotation in two rollouts; the application role's control of the dead-letter state. | 4, 5, 6 | S2 (built) |
-| §16.4, **Log retention and EventStore management** | The sweep, and the force-drop path, delete a row older than the cutoff only below the first row that is not `gdpr.*` and that they keep. | 8 | S2 |
-| §16.4, the same paragraph | The sweep never deletes a tenant's newest row. | 10 | S3 |
+| §16.4, **Audit retention deletes a prefix of the chain** (new) | The sweep, and the force-drop path, delete a row older than the cutoff only below the first row that is not `gdpr.*` and that they keep; a future-dated or SIEM-held row holds the rows after it. | 8 | S2 |
+| §16.4, **Audit retention deletes a prefix of the chain** | The sweep never deletes a tenant's newest row. | 10 | S3 |
 | §11.7 item 3, **Concurrency control for `prev_hash`** | The trigger refuses an `INSERT` whose `prev_hash` differs from the tail's stored hash, and one whose `sequence_number` is not above every row the tenant holds. | 7, 9 | S3 |
 | §11.7 item 3 and §12.8 | The stored hash of each row, the verifiers' comparison with it, and the external verification. | 7 | S3 |
 
@@ -120,7 +120,8 @@ Step 0180.S2 edits:
 - `docs/operator-guide/security.md`, "Redaction Receipt Signing Key": the rotation in two rollouts (decision 5), the key set an external verifier reads between them, and the application role's control of the dead-letter state (decision 6).
 - `docs/runbooks/audit-redaction-receipt-missing.md`: the alert during a rotation in one rollout.
 - `docs/operator-guide/audit-ocsf.md`: the one-snapshot read of decision 4, which an external verifier that reads the tables itself follows, and where a verifier starts its link checks after a sweep (decisions 3 and 8), which an external verifier follows too.
-- `docs/reference/configuration.md`, where it describes `audit.retentionDays`: a row older than the window stays while a younger row before it in the sequence is kept (decision 8).
+- `docs/reference/configuration.md`, `audit.retentionPreset` and `audit.retentionDays`: the sweep deletes a prefix, and a future-dated or SIEM-held row holds the rows after it (decision 8).
+- `docs/operator-guide/lenny-ctl.md` and `docs/operator-guide/troubleshooting.md`, where they describe the forced partition drop: it keeps a row past its retention after a younger row (decision 8).
 - `docs/runbooks/audit-chain-gap.md`: a row after a sweep reads as the start of the checked chain rather than as a break.
 
 Step 0180.S3 edits the security guide and the external verification procedure for the stored hash and the trigger's checks, and the retention description for the newest row the sweep keeps (decision 10).
