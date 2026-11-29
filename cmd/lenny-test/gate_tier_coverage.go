@@ -418,7 +418,7 @@ func joinAnd(items []string) string {
 // can cover: a file that is not a test file, outside a tier's test
 // directory, a testdata directory, and vendor/. `lenny-test coverage
 // --diff` also counts a changed file under testdata/ or vendor/, which no
-// run covers (issue GATE-I22). names are the changed paths.
+// run covers (issue GATE-I23). names are the changed paths.
 func changedCoverPaths(names []string) []string {
 	seen := map[string]bool{}
 	var dirs []string
