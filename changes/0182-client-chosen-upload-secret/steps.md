@@ -17,7 +17,7 @@ Decisions 1, 5, 6, and 8, and the parts of decisions 2 and 3 that the step reach
 The step closes [UPLOAD-I7](../../issues/closed/UPLOAD/UPLOAD-I7-finalize-token-security-test-creates-without-a-principal.md), whose security test it rewrites, [UPLOAD-I12](../../issues/closed/UPLOAD/UPLOAD-I12-verifier-admits-a-token-when-the-session-row-is-missing.md), and [UPLOAD-I19](../../issues/closed/UPLOAD/UPLOAD-I19-the-finalize-audit-row-carries-the-upload-token-digest.md) as fixed, and [UPLOAD-I14](../../issues/closed/UPLOAD/UPLOAD-I14-replica-whose-key-reload-fails-refuses-valid-tokens.md) as obsolete (decision 3).
 
 ### 0182.S2 Retirement of the restore and the upload-token key ring
-- status: Planned
+- status: Building
 - lanes: [specification, code, documentation]
 - depends-on: [0182.S1]
 - closes: [UPLOAD-I3, UPLOAD-I5, UPLOAD-I13, UPLOAD-I16, UPLOAD-I17, UPLOAD-I18, UPLOAD-I24]
