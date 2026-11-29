@@ -2,7 +2,7 @@
 id: ERASE-I11
 status: open
 kind: build-gap
-severity: low
+severity: medium
 requirements: []
 ---
 
@@ -21,7 +21,7 @@ requirements: []
 
 ## Gap
 
-A pass that lists a session from a replica that has not yet replayed the Phase 2 drain, or that reads a counter before Phase 4 and writes after it, writes a `token_usage_checkpoint` row (the per-tenant rollup, or a per-user row of a user with no restriction) or a `token_usage.checkpoint` billing event for the tenant after Phase 4 deleted that store. The tenant row is a tombstone, so the foreign key admits the write, and nothing deletes the row afterwards. The rows hold no user identifier when the user is restricted, but the tenant's data outlives its deletion receipt. The window is the replica lag at the end of Phase 2 plus the time between a pass's read and its write.
+A pass that lists a session from a replica that has not yet replayed the Phase 2 drain, or that reads a counter before Phase 4 and writes after it, writes a `token_usage_checkpoint` row (the per-tenant rollup, or a per-user row of a user with no restriction) or a `token_usage.checkpoint` billing event for the tenant after Phase 4 deleted that store. The tenant row is a tombstone, so the foreign key admits the write, and nothing deletes the row afterwards. Tenant deletion restricts no user, and Phase 4 deletes the tenant's `users` rows (`pkg/tenancy/userstore/pgstore`, `DeleteByTenant`), so the fence finds no registry row and writes per-user rows keyed to raw user ids as well as the rollup. The tenant's data, its users' ids included, outlives its deletion receipt. The window is the replica lag at the end of Phase 2 plus the time between a pass's read and its write.
 
 ## Suggested resolution
 
