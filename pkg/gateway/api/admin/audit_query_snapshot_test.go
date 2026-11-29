@@ -77,6 +77,8 @@ func TestAuditQueryReadsRowsAndReceiptsInOneSnapshot(t *testing.T) {
 	since := "since=" + auditTestClock.Add(-2*time.Hour).Format(time.RFC3339)
 	before, after, receipts := redactionRaceBackends()
 
+	// A control: the two-read path a backend without Snapshot takes shows
+	// the race that the snapshot read closes.
 	t.Run("two reads around the commit read the redacted row broken", func(t *testing.T) {
 		backend := &receiptedAuditLog{craftedAuditLog{rows: before}, receipts}
 		_, env := listAudit(t, newCraftedRouter(backend, &recordingSink{}), since)
