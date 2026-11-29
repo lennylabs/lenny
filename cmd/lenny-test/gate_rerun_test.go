@@ -144,8 +144,8 @@ func TestRerunPlansRerunTheFailedTopLevelTests(t *testing.T) {
 // refusal: a run that passed or did not fail, a dirty run, a run with a
 // reason under gate.unverified, a run of an earlier lenny-test, a failed
 // static or documentation tier, a tier with a package that failed outside
-// a test, a tier whose failures are not all recorded, and a failure
-// outside the module.
+// a test, a tier whose coverage could not be merged, a tier whose failures
+// are not all recorded, and a failure outside the module.
 func TestRerunPlansRefuseARunWhoseFailuresAreNotIndividualTests(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -173,6 +173,11 @@ func TestRerunPlansRefuseARunWhoseFailuresAreNotIndividualTests(t *testing.T) {
 			c.PackageFailures = []string{rerunPkg}
 			v.Tiers[tierComponent] = c
 		}, "failed outside a test"},
+		{"coverage error", func(v *verdict) {
+			c := failedComponentTier()
+			c.CoverageError = "merge the component coverage profile: its mode is set"
+			v.Tiers[tierComponent] = c
+		}, "could not merge its coverage"},
 		{"unrecorded failure", func(v *verdict) {
 			c := failedComponentTier()
 			c.Failed = 3

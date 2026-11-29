@@ -14,9 +14,11 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lennylabs/lenny/cmd/lenny-test/verdictstatus"
@@ -34,13 +36,15 @@ import (
 // hash, verdict, and tier checks of `coverage --diff` read one profile.
 //
 // The tier profiles go to a directory the run creates for itself outside
-// the checkout, and the merge reads only that directory, so a profile an
-// earlier run left, or a file a test writes under tests/results/, is
-// never merged. The directory is removed when the run ends. The branch
-// under test runs the test binaries that write the profiles, so this is
-// no defense against the branch itself, the limit gate_cover_hash.go
-// states. The harness is contributor tooling, so this file carries no
-// specification annotation.
+// the checkout, and the merge reads only the profiles the run's own
+// invocations were given (tierCoverage), so a profile an earlier run left,
+// a file a test writes under tests/results/, and a file of another name a
+// test writes into the directory are never merged. The directory is
+// removed when the run ends. It sits under the temporary directory, which
+// the test binaries also use, and the branch under test runs the test
+// binaries that write the profiles, so this is no defense against the
+// branch itself, the limit gate_cover_hash.go states. The harness is
+// contributor tooling, so this file carries no specification annotation.
 
 // coverTiers are the tiers, besides the unit tier, whose tests a gate run
 // with --cover builds with coverage of the changed packages, in the order
@@ -57,44 +61,87 @@ func tierCoverProfile(dir, tier string, n int) string {
 	return filepath.Join(dir, fmt.Sprintf("%s-%d.out", tier, n))
 }
 
+// tierCoverage is the coverage of the component and contract tiers of one
+// gate run with --cover: the directory the run created for their profiles
+// and, per tier, the profile paths its `go test` invocations were given.
+// The merge reads those paths and no other file of the directory.
+type tierCoverage struct {
+	dir   string
+	mu    sync.Mutex
+	files map[string][]string
+}
+
+// newTierCoverage returns the coverage of a run whose tier profiles go to
+// dir.
+func newTierCoverage(dir string) *tierCoverage {
+	return &tierCoverage{dir: dir, files: map[string][]string{}}
+}
+
+// profile returns the profile path of the n-th invocation of tier and
+// records it as one the merge reads.
+func (c *tierCoverage) profile(tier string, n int) string {
+	name := tierCoverProfile(c.dir, tier, n)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !slices.Contains(c.files[tier], name) {
+		c.files[tier] = append(c.files[tier], name)
+	}
+	return name
+}
+
+// written returns, per tier, the recorded profile paths in name order.
+func (c *tierCoverage) written() map[string][]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := map[string][]string{}
+	for t, names := range c.files {
+		out[t] = slices.Sorted(slices.Values(names))
+	}
+	return out
+}
+
 // tierCoverFlags returns the coverage flags of the n-th `go test`
 // invocation of a component or contract plan: atomic mode, the changed
-// packages as -coverpkg, and a profile of the invocation's own. A plan
-// with no coverage directory or no package to cover gets none.
+// packages as -coverpkg, and a profile of its own, which it records as
+// one the merge reads. A plan with no coverage or no package to cover gets
+// none.
 func tierCoverFlags(p tierPlan, n int) []string {
-	if p.coverDir == "" || len(p.coverPkgs) == 0 {
+	if p.cover == nil || len(p.coverPkgs) == 0 {
 		return nil
 	}
 	return []string{
 		"-covermode=atomic",
 		"-coverpkg=" + strings.Join(p.coverPkgs, ","),
-		"-coverprofile=" + tierCoverProfile(p.coverDir, p.name, n),
+		"-coverprofile=" + p.cover.profile(p.name, n),
 	}
 }
 
-// planTierCoverage sets the coverage directory and the packages to cover
-// on the plans of coverTiers that the run selected.
-func planTierCoverage(plans map[string]tierPlan, dir string, pkgs []string) {
+// planTierCoverage sets the run's coverage and each tier's packages to
+// cover on the plans of coverTiers that the run selected and that have a
+// package to cover.
+func planTierCoverage(plans map[string]tierPlan, c *tierCoverage, pkgs map[string][]string) {
 	for _, t := range coverTiers {
 		p, ok := plans[t]
-		if !ok {
+		if !ok || len(pkgs[t]) == 0 {
 			continue
 		}
-		p.coverDir = dir
-		p.coverPkgs = append([]string{}, pkgs...)
+		p.cover = c
+		p.coverPkgs = append([]string{}, pkgs[t]...)
 		plans[t] = p
 	}
 }
 
 // prepareTierCoverage readies the component and contract tiers of a run
-// with --cover: it lists the packages the branch changes against base,
-// creates the run's coverage directory, and sets both on the plans
-// (planTierCoverage). It returns the directory, or "" when the run
-// selected neither tier or changed no package, in which case the tiers
-// run without coverage. A tier whose coverage cannot be readied does not
-// run and fails with the reason, as the unit tier does when its profile
-// cannot be readied, so coverage --diff finds no profile that passed.
-func (g gateRunner) prepareTierCoverage(v *verdict, plans map[string]tierPlan, base string) string {
+// with --cover: it lists, for each selected tier, the packages the branch
+// changes against base that load with the tier's build tag, creates the
+// run's coverage directory, and sets both on the plans
+// (planTierCoverage). It returns the run's tier coverage, or nil when the
+// run selected neither tier or changed no package, in which case the
+// tiers run without coverage. A tier whose coverage cannot be readied does
+// not run and fails with the reason, as the unit tier does when its
+// profile cannot be readied, so coverage --diff finds no profile that
+// passed.
+func (g gateRunner) prepareTierCoverage(v *verdict, plans map[string]tierPlan, base string) *tierCoverage {
 	var selected []string
 	for _, t := range coverTiers {
 		if _, ok := plans[t]; ok {
@@ -102,39 +149,64 @@ func (g gateRunner) prepareTierCoverage(v *verdict, plans map[string]tierPlan, b
 		}
 	}
 	if len(selected) == 0 || g.coverPkgs == nil {
-		return ""
+		return nil
 	}
-	pkgs, err := g.coverPkgs(base)
+	pkgs := map[string][]string{}
+	var err error
+	for _, t := range selected {
+		var list []string
+		if list, err = g.coverPkgs(base, t); err != nil {
+			break
+		}
+		if len(list) > 0 {
+			pkgs[t] = list
+		}
+	}
 	var dir string
 	if err == nil && len(pkgs) > 0 {
-		dir, err = os.MkdirTemp("", "lenny-gate-cover-")
+		mkdir := g.coverMkdir
+		if mkdir == nil {
+			mkdir = mkdirTierCoverage
+		}
+		dir, err = mkdir()
 	}
 	if err != nil {
 		for _, t := range selected {
 			delete(plans, t)
 			v.recordTier(t, verdictstatus.Fail, 0, "ready the coverage of the "+t+" tests: "+err.Error())
 		}
-		return ""
+		return nil
 	}
-	if dir != "" {
-		planTierCoverage(plans, dir, pkgs)
+	if dir == "" {
+		return nil
 	}
-	return dir
+	c := newTierCoverage(dir)
+	planTierCoverage(plans, c, pkgs)
+	return c
+}
+
+// writeMergedProfile writes the merged profile; a test replaces it to
+// fail the write.
+var writeMergedProfile = writeFileAtomic
+
+// mkdirTierCoverage creates the coverage directory of a run.
+func mkdirTierCoverage() (string, error) {
+	return os.MkdirTemp("", "lenny-gate-cover-")
 }
 
 // finishTierCoverage merges the component and contract profiles of the
-// run's coverage directory dir into profile (mergeTierCoverage), fails
+// run's tier coverage c into profile (mergeTierCoverage), fails
 // each tier whose profiles it could not merge, records the tiers whose
 // coverage the profile holds as gate.cover_tiers, and removes dir. It runs
 // after the last phase and before the gate hashes the profile, so the hash
 // covers the merged profile.
-func (g gateRunner) finishTierCoverage(v *verdict, dir, profile, root string) {
-	if dir != "" {
-		defer os.RemoveAll(dir)
+func (g gateRunner) finishTierCoverage(v *verdict, c *tierCoverage, profile, root string) {
+	if c != nil {
+		defer os.RemoveAll(c.dir)
 	}
 	_, statErr := os.Stat(profile)
 	unitWrote := statErr == nil
-	merged, failed := mergeTierCoverage(dir, profile, root)
+	merged, failed := mergeTierCoverage(c, profile, root)
 	for _, t := range append([]string{tierUnit}, coverTiers...) {
 		if err, ok := failed[t]; ok {
 			failCoverTier(v, t, err)
@@ -148,7 +220,9 @@ func (g gateRunner) finishTierCoverage(v *verdict, dir, profile, root string) {
 }
 
 // failCoverTier fails tier for a coverage error, keeping the counts, the
-// failures, and the detail its run recorded.
+// failures, and the detail its run recorded, and records the error as the
+// tier's coverage_error, so `gate --rerun-failed` refuses to rerun the
+// tier: a rerun cannot repair the profile.
 func failCoverTier(v *verdict, tier string, err error) {
 	prev, had := v.Tiers[tier]
 	detail := err.Error()
@@ -156,34 +230,31 @@ func failCoverTier(v *verdict, tier string, err error) {
 		detail = prev.Detail + "\n" + detail
 	}
 	v.recordTier(tier, verdictstatus.Fail, time.Duration(prev.DurationMS)*time.Millisecond, detail)
+	t := v.Tiers[tier]
+	t.CoverageError = err.Error()
 	if !had {
+		v.Tiers[tier] = t
 		return
 	}
-	t := v.Tiers[tier]
 	t.Total, t.Passed, t.Failed, t.Skipped = prev.Total, prev.Passed, prev.Failed, prev.Skipped
 	t.Failures, t.PackageFailures = prev.Failures, prev.PackageFailures
 	v.Tiers[tier] = t
 }
 
-// mergeTierCoverage merges the profiles of each tier of coverTiers in the
-// coverage directory dir into profile, and writes profile when it merged
-// any. It returns the tiers whose profiles it merged and, for each tier
-// whose profiles it could not read or merge, the reason; that tier's
-// coverage is left out. A profile it cannot read is the unit tier's
-// failure. A run whose unit tier wrote no profile starts from an empty
-// one of mode atomic, the mode tierCoverFlags sets.
-func mergeTierCoverage(dir, profile, root string) ([]string, map[string]error) {
-	if dir == "" {
+// mergeTierCoverage merges the profiles that the invocations of each tier
+// of coverTiers were given (tierCoverage.written) into profile, and writes
+// profile when it merged any. A recorded profile that does not exist, of
+// an invocation that ran no test, is skipped. It returns the tiers whose
+// profiles it merged and, for each tier whose profiles it could not read
+// or merge, the reason; that tier's coverage is left out. A profile it
+// cannot read is the unit tier's failure. A run whose unit tier wrote no
+// profile starts from an empty one of mode atomic, the mode tierCoverFlags
+// sets.
+func mergeTierCoverage(c *tierCoverage, profile, root string) ([]string, map[string]error) {
+	if c == nil {
 		return nil, nil
 	}
-	files, err := tierProfileFiles(dir)
-	if err != nil {
-		failed := map[string]error{}
-		for _, t := range coverTiers {
-			failed[t] = err
-		}
-		return nil, failed
-	}
+	files := c.written()
 	acc := newCoverMerge("atomic")
 	if f, err := os.Open(profile); err == nil {
 		err = acc.add(f)
@@ -211,7 +282,11 @@ func mergeTierCoverage(dir, profile, root string) ([]string, map[string]error) {
 	if len(merged) == 0 {
 		return nil, failed
 	}
-	if err := writeFileAtomic(profile, acc.bytes(), 0o644); err != nil {
+	err := os.MkdirAll(filepath.Dir(profile), 0o755)
+	if err == nil {
+		err = writeMergedProfile(profile, acc.bytes(), 0o644)
+	}
+	if err != nil {
 		for _, t := range merged {
 			failed[t] = fmt.Errorf("write the coverage profile %s with the %s coverage: %w", profile, t, err)
 		}
@@ -219,24 +294,6 @@ func mergeTierCoverage(dir, profile, root string) ([]string, map[string]error) {
 	}
 	matchOwner(profile, root)
 	return merged, failed
-}
-
-// tierProfileFiles lists the profiles in the coverage directory dir by
-// tier, each tier's in name order: the files tierCoverProfile names.
-func tierProfileFiles(dir string) (map[string][]string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, fmt.Errorf("list the coverage directory %s: %w", dir, err)
-	}
-	files := map[string][]string{}
-	for _, e := range entries {
-		for _, t := range coverTiers {
-			if strings.HasPrefix(e.Name(), t+"-") && strings.HasSuffix(e.Name(), ".out") {
-				files[t] = append(files[t], filepath.Join(dir, e.Name()))
-			}
-		}
-	}
-	return files, nil
 }
 
 // coverMerge accumulates Go coverage profiles of one mode: a block that
@@ -294,6 +351,9 @@ func (m *coverMerge) add(r io.Reader) error {
 func (m *coverMerge) addFiles(tier string, files []string) error {
 	for _, name := range files {
 		f, err := os.Open(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("read the %s coverage profile %s: %w", tier, name, err)
 		}
@@ -340,10 +400,25 @@ func (m *coverMerge) bytes() []byte {
 	return out.Bytes()
 }
 
+// joinAnd joins items as an English list: "a", "a and b", "a, b, and c".
+func joinAnd(items []string) string {
+	switch len(items) {
+	case 0:
+		return ""
+	case 1:
+		return items[0]
+	case 2:
+		return items[0] + " and " + items[1]
+	}
+	return strings.Join(items[:len(items)-1], ", ") + ", and " + items[len(items)-1]
+}
+
 // changedCoverPaths returns the directories, relative to the module root,
-// of the changed Go files that `lenny-test coverage --diff` measures: a
-// file that is not a test file, outside a tier's test directory, a
-// testdata directory, and vendor/. names are the changed paths.
+// of the changed Go files whose packages the component and contract runs
+// can cover: a file that is not a test file, outside a tier's test
+// directory, a testdata directory, and vendor/. `lenny-test coverage
+// --diff` also counts a changed file under testdata/ or vendor/, which no
+// run covers (issue GATE-I22). names are the changed paths.
 func changedCoverPaths(names []string) []string {
 	seen := map[string]bool{}
 	var dirs []string
@@ -367,10 +442,12 @@ func changedCoverPaths(names []string) []string {
 
 // changedCoverPackages returns the import paths of the module's packages
 // that hold a non-test Go file the branch adds or changes against base,
-// in the checkout at root. A directory that no longer exists, holds no
-// buildable non-test file, or belongs to no package of the module is left
-// out, because -coverpkg refuses a pattern that matches no package.
-func changedCoverPackages(root, base string) ([]string, error) {
+// in the checkout at root, as `go list` loads them with the build tag tag
+// of the tier whose tests cover them. A directory that no longer exists,
+// holds no non-test file that builds with the tag, or belongs to no
+// package of the module is left out, because -coverpkg refuses a pattern
+// that matches no package.
+func changedCoverPackages(root, base, tag string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), coverPackagesTimeout)
 	defer cancel()
 	out, err := gitOutput(ctx, root, "diff", "--name-only", "-z", "--diff-filter=d", base, "HEAD", "--", "*.go")
@@ -386,14 +463,14 @@ func changedCoverPackages(root, base string) ([]string, error) {
 	if len(dirs) == 0 {
 		return nil, nil
 	}
-	args := append([]string{"list", "-e", "-f", "{{if and (not .Error) (or .GoFiles .CgoFiles)}}{{.ImportPath}}{{end}}"}, dirs...)
+	args := append([]string{"list", "-e", "-tags=" + tag, "-f", "{{if and (not .Error) (or .GoFiles .CgoFiles)}}{{.ImportPath}}{{end}}"}, dirs...)
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = root
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	list, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("go list the changed packages: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("go list the changed packages with the %s tag: %w: %s", tag, err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.Fields(string(list)), nil
 }

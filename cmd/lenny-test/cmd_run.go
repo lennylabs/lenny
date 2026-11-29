@@ -178,14 +178,14 @@ type tierPlan struct {
 	// `run --changed` and `--tier unit` leave it false and keep writing
 	// tests/results/cover.out, which `lenny-test coverage --diff` reads.
 	noCoverage bool
-	// coverDir is the directory a gate run with --cover creates for the
-	// tier profiles, and coverPkgs the import paths of the changed
-	// packages. The run sets both on its component and contract plans
-	// (planTierCoverage), whose `go test` invocations then cover those
-	// packages and write their profiles into coverDir (tierCoverFlags),
-	// and the gate merges them into its profile. Every other plan leaves
-	// both empty.
-	coverDir  string
+	// cover is the coverage of the component and contract tiers of a gate
+	// run with --cover, and coverPkgs the import paths of the changed
+	// packages that load with the tier's build tag. The run sets both on
+	// its component and contract plans (planTierCoverage), whose `go test`
+	// invocations then cover those packages and write their profiles to
+	// the paths cover records (tierCoverFlags), and the gate merges those
+	// profiles into its own. Every other plan leaves both empty.
+	cover     *tierCoverage
 	coverPkgs []string
 	// exclude lists package directories, relative to the module root,
 	// whose packages an unscoped unit run leaves out; the run lists the

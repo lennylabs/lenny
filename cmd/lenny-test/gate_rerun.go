@@ -361,6 +361,8 @@ func rerunTierPlan(id, name string, t tierStat) (tierPlan, []gateRerunTest, erro
 		return tierPlan{}, nil, fmt.Errorf("the %s tier of gate run %s failed, and --rerun-failed reruns only the %s tiers", name, id, strings.Join(rerunTiers, ", "))
 	case t.Status != verdictstatus.Fail:
 		return tierPlan{}, nil, fmt.Errorf("the %s tier of gate run %s is %s (%s); only a tier that failed on its tests can be rerun", name, id, t.Status, firstLine(t.Reason+t.Detail))
+	case t.CoverageError != "":
+		return tierPlan{}, nil, fmt.Errorf("the %s tier of gate run %s could not merge its coverage into the profile (%s); a rerun cannot repair the profile, so run `lenny-test gate` again", name, id, firstLine(t.CoverageError))
 	case len(t.PackageFailures) > 0:
 		return tierPlan{}, nil, fmt.Errorf("the %s tier of gate run %s has packages that failed outside a test (%s): a build or setup failure, a failure with no failed test, or a test binary that exited, panicked, or timed out before its tests ended, leaving later tests unrun; run `lenny-test gate` again", name, id, strings.Join(t.PackageFailures, ", "))
 	case len(t.Failures) == 0 || t.Failed != len(t.Failures):
@@ -560,71 +562,40 @@ func mergeRerunCoverage(profile, partial, want, root string) (string, error) {
 	return bytesSHA256(merged), nil
 }
 
-// mergeCoverProfiles merges two Go coverage profiles of the same mode: a
-// block both name gets the sum of its counts (in set mode, a count of 1
-// when either covers it), and a block only add names is appended. The
-// order of base's blocks is kept.
+// mergeCoverProfiles merges two Go coverage profiles of the same mode
+// with coverMerge: a block both name gets the sum of its counts (in set
+// mode, a count of 1 when either covers it), and a block only add names is
+// appended. The order of base's blocks is kept.
 func mergeCoverProfiles(base, add []byte) ([]byte, error) {
-	baseMode, baseLines, err := splitCoverProfile(base)
+	baseMode, err := coverProfileMode(base)
 	if err != nil {
 		return nil, fmt.Errorf("the original profile: %w", err)
 	}
-	addMode, addLines, err := splitCoverProfile(add)
+	addMode, err := coverProfileMode(add)
 	if err != nil {
 		return nil, fmt.Errorf("the rerun's profile: %w", err)
 	}
 	if baseMode != addMode {
 		return nil, fmt.Errorf("the original profile's mode is %s and the rerun's is %s", baseMode, addMode)
 	}
-	counts := map[string]int64{}
-	var order []string
-	for _, lines := range [][]string{baseLines, addLines} {
-		for _, line := range lines {
-			cut := strings.LastIndexByte(line, ' ')
-			if cut < 0 {
-				return nil, fmt.Errorf("malformed profile line %q", line)
-			}
-			n, err := strconv.ParseInt(line[cut+1:], 10, 64)
-			if err != nil {
-				return nil, fmt.Errorf("malformed count in profile line %q", line)
-			}
-			block := line[:cut]
-			prev, seen := counts[block]
-			if !seen {
-				order = append(order, block)
-			}
-			switch {
-			case baseMode == "set" && (prev > 0 || n > 0):
-				counts[block] = 1
-			case baseMode != "set":
-				counts[block] = prev + n
-			default:
-				counts[block] = 0
-			}
-		}
+	m := newCoverMerge(baseMode)
+	if err := m.add(bytes.NewReader(base)); err != nil {
+		return nil, fmt.Errorf("the original profile: %w", err)
 	}
-	var out bytes.Buffer
-	out.WriteString("mode: " + baseMode + "\n")
-	for _, block := range order {
-		fmt.Fprintf(&out, "%s %d\n", block, counts[block])
+	if err := m.add(bytes.NewReader(add)); err != nil {
+		return nil, fmt.Errorf("the rerun's profile: %w", err)
 	}
-	return out.Bytes(), nil
+	return m.bytes(), nil
 }
 
-// splitCoverProfile returns a profile's mode and its block lines.
-func splitCoverProfile(body []byte) (string, []string, error) {
-	lines := strings.Split(strings.TrimRight(string(body), "\n"), "\n")
-	mode, ok := strings.CutPrefix(lines[0], "mode: ")
+// coverProfileMode returns the mode a profile's first line names.
+func coverProfileMode(body []byte) (string, error) {
+	first, _, _ := bytes.Cut(body, []byte("\n"))
+	mode, ok := strings.CutPrefix(string(first), "mode: ")
 	if !ok || mode == "" {
-		return "", nil, errors.New("it does not open with a mode line")
+		return "", errors.New("it does not open with a mode line")
 	}
-	var blocks []string
-	for _, l := range lines[1:] {
-		if l != "" {
-			blocks = append(blocks, l)
-		}
-	}
-	return mode, blocks, nil
+	return mode, nil
 }
 
 // bytesSHA256 returns the hex SHA-256 of body.

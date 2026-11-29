@@ -35,7 +35,7 @@ EM-1, as decision 3 settles it: the check moves to the static tier with its host
 
 ### 0181.S4 Coverage of the component and contract tiers
 - status: Building
-- ruled-ready: 2026-11-27, the owner approved the build order whose last item is GATE-I14; the issue asks for the measurement before adoption, which open decision O3 then settles
+- ruled-ready: 2026-11-27, the owner approved the build order whose last item is GATE-I14; the issue asks for the measurement before adoption, which open decision O3 then settles, and decision 4 adopted the step on 2026-11-27
 - lanes: [code, documentation]
 - depends-on: []
 - closes: [GATE-I14]

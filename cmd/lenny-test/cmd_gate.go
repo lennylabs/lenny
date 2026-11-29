@@ -1183,9 +1183,13 @@ type gateRunner struct {
 	// state reads the commit and whether the tree is dirty.
 	state func() (head string, dirty bool)
 	// coverPkgs lists the import paths of the packages the branch
-	// changes against base, which a run with --cover measures in the
-	// component and contract tiers (changedCoverPackages). Nil lists none.
-	coverPkgs func(base string) ([]string, error)
+	// changes against base that load with the build tag of tier, which a
+	// run with --cover measures in that tier (changedCoverPackages). Nil
+	// lists none.
+	coverPkgs func(base, tier string) ([]string, error)
+	// coverMkdir creates the coverage directory of a run with --cover;
+	// nil uses mkdirTierCoverage.
+	coverMkdir func() (string, error)
 	// bases resolves the merge base the static tier compares with for
 	// the gate's --base and the merge base with the integration branch.
 	bases func(base string) gateBases
@@ -1309,7 +1313,7 @@ func defaultGateRunner(root string) gateRunner {
 		docs:      func() (string, string, *tierResult) { return runGateDocs(root) },
 		state:     func() (string, bool) { return gitState(root) },
 		bases:     func(base string) gateBases { return resolveGateBases(context.Background(), root, base) },
-		coverPkgs: func(base string) ([]string, error) { return changedCoverPackages(root, base) },
+		coverPkgs: func(base, tier string) ([]string, error) { return changedCoverPackages(root, base, tier) },
 	}
 }
 
@@ -1423,7 +1427,7 @@ func (g gateRunner) run(o gateOptions) *verdict {
 	}
 	plans := g.resolvePlans(v, o, compare)
 	coverReady := o.cover
-	var coverDir string
+	var tierCover *tierCoverage
 	if o.cover {
 		if err := prepareCoverProfile(o.coverProfile, plans); err != nil {
 			coverReady = false
@@ -1432,7 +1436,7 @@ func (g gateRunner) run(o gateOptions) *verdict {
 			delete(plans, tierUnit)
 			v.recordTier(tierUnit, verdictstatus.Fail, 0, err.Error())
 		} else {
-			coverDir = g.prepareTierCoverage(v, plans, compare)
+			tierCover = g.prepareTierCoverage(v, plans, compare)
 		}
 	}
 
@@ -1473,7 +1477,7 @@ func (g gateRunner) run(o gateOptions) *verdict {
 	// a `run --changed` on the host, has its profile recorded as the gate's;
 	// coverage --diff then reads the profile it hashed.
 	if coverReady {
-		g.finishTierCoverage(v, coverDir, o.coverProfile, o.root)
+		g.finishTierCoverage(v, tierCover, o.coverProfile, o.root)
 		if err := finishCoverProfile(o.coverProfile); err != nil {
 			v.recordTier(tierUnit, verdictstatus.Fail, 0, err.Error())
 		}
@@ -1878,7 +1882,7 @@ func printGateSummary(w io.Writer, v *verdict, path string) {
 				profile += " (SHA-256 " + sum[:12] + ")"
 			}
 			if len(v.Gate.CoverTiers) > 0 {
-				profile += "; the coverage of the " + strings.Join(v.Gate.CoverTiers, ", ") + " tests"
+				profile += "; the coverage of the " + joinAnd(v.Gate.CoverTiers) + " tests"
 			}
 			fmt.Fprintf(w, "  coverage:    %s\n", profile)
 		}

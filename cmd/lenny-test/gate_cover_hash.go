@@ -337,7 +337,7 @@ func checkProfileAgainstGate(root, path string, body []byte, requireGate bool) (
 		note = fmt.Sprintf("the profile is the one gate run %s recorded for %s, a rerun of the failed tests of gate run %s, which ran %s", run.runID, shortCommit(commit), run.rerunOf, gateRunTiers(run))
 	}
 	if len(run.coverTiers) > 0 {
-		note += ", and it holds the coverage of the " + strings.Join(run.coverTiers, ", ") + " tests"
+		note += ", and it holds the coverage of the " + joinAnd(run.coverTiers) + " tests"
 	}
 	return note, nil
 }
