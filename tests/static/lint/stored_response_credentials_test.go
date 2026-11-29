@@ -34,51 +34,32 @@ type storedResponse struct {
 	opaque map[string]string
 }
 
+// sessionOpaque lists the opaque parts of the session envelope that the
+// session routes and the session-creating tools encode, keyed by JSON path.
+// Each is data the client supplied when it created or finalized the session,
+// or that the session's own messages carry, and GET /v1/sessions/{id}, or the
+// session's message read, returns it to the same caller; the gateway stores
+// no credential of its own in any of them.
+var sessionOpaque = map[string]string{
+	"workspacePlan":                         "the workspace plan the client supplied at creation or finalize, which GET /v1/sessions/{id} returns to the same caller",
+	"runtimeOptions":                        "the runtime options the client supplied at creation, which GET /v1/sessions/{id} returns to the same caller",
+	"env":                                   "the environment variables the client supplied at creation, which GET /v1/sessions/{id} returns to the same caller",
+	"labels":                                "the labels the client supplied at creation, which GET /v1/sessions/{id} returns to the same caller",
+	"metadata":                              "the metadata the client supplied at creation, which GET /v1/sessions/{id} returns to the same caller",
+	"policyEnforcementState":                "the gateway's policy counters of the session (retry and enforcement state)",
+	"taskRecord.messages.parts.annotations": "the annotations of a message part of the task record, which the session's own messages carry and its message read returns",
+}
+
 // storedResponses maps each stored REST route and each tool of the /mcp
 // storage allow-list to its response.
 var storedResponses = map[string]storedResponse{
-	"POST /v1/sessions": {reflect.TypeOf(sessionserver.CreateSessionResponse{}), map[string]string{
-		"workspacePlan":          "the session's stored workspace plan, which the parser keeps free of credentials (no URL userinfo; auth holds a mode and a lease scope) and which GET /v1/sessions/{id} returns to the same caller",
-		"runtimeOptions":         "echoes the runtime options of the request",
-		"annotations":            "the annotations of a message part of the task record, which the session's own messages carry and the session's read operations return",
-		"policyEnforcementState": "the gateway's policy counters of the session (retry and enforcement state), which hold no credential",
-	}},
-	"POST /v1/environments/{name}/sessions": {reflect.TypeOf(sessionserver.CreateSessionResponse{}), map[string]string{
-		"workspacePlan":          "the session's stored workspace plan, which the parser keeps free of credentials (no URL userinfo; auth holds a mode and a lease scope) and which GET /v1/sessions/{id} returns to the same caller",
-		"runtimeOptions":         "echoes the runtime options of the request",
-		"annotations":            "the annotations of a message part of the task record, which the session's own messages carry and the session's read operations return",
-		"policyEnforcementState": "the gateway's policy counters of the session (retry and enforcement state), which hold no credential",
-	}},
-	"POST /v1/sessions/start": {reflect.TypeOf(sessionserver.CreateSessionResponse{}), map[string]string{
-		"workspacePlan":          "the session's stored workspace plan, which the parser keeps free of credentials (no URL userinfo; auth holds a mode and a lease scope) and which GET /v1/sessions/{id} returns to the same caller",
-		"runtimeOptions":         "echoes the runtime options of the request",
-		"annotations":            "the annotations of a message part of the task record, which the session's own messages carry and the session's read operations return",
-		"policyEnforcementState": "the gateway's policy counters of the session (retry and enforcement state), which hold no credential",
-	}},
-	"POST /v1/sessions/{id}/finalize": {reflect.TypeOf(sessionserver.SessionResponse{}), map[string]string{
-		"workspacePlan":          "the session's stored workspace plan, which the parser keeps free of credentials (no URL userinfo; auth holds a mode and a lease scope) and which GET /v1/sessions/{id} returns to the same caller",
-		"runtimeOptions":         "echoes the runtime options of the request",
-		"annotations":            "the annotations of a message part of the task record, which the session's own messages carry and the session's read operations return",
-		"policyEnforcementState": "the gateway's policy counters of the session (retry and enforcement state), which hold no credential",
-	}},
-	"POST /v1/sessions/{id}/start": {reflect.TypeOf(sessionserver.SessionResponse{}), map[string]string{
-		"workspacePlan":          "the session's stored workspace plan, which the parser keeps free of credentials (no URL userinfo; auth holds a mode and a lease scope) and which GET /v1/sessions/{id} returns to the same caller",
-		"runtimeOptions":         "echoes the runtime options of the request",
-		"annotations":            "the annotations of a message part of the task record, which the session's own messages carry and the session's read operations return",
-		"policyEnforcementState": "the gateway's policy counters of the session (retry and enforcement state), which hold no credential",
-	}},
-	"POST /v1/sessions/{id}/resume": {reflect.TypeOf(sessionserver.SessionResponse{}), map[string]string{
-		"workspacePlan":          "the session's stored workspace plan, which the parser keeps free of credentials (no URL userinfo; auth holds a mode and a lease scope) and which GET /v1/sessions/{id} returns to the same caller",
-		"runtimeOptions":         "echoes the runtime options of the request",
-		"annotations":            "the annotations of a message part of the task record, which the session's own messages carry and the session's read operations return",
-		"policyEnforcementState": "the gateway's policy counters of the session (retry and enforcement state), which hold no credential",
-	}},
-	"POST /v1/sessions/{id}/derive": {reflect.TypeOf(sessionserver.DeriveResponse{}), map[string]string{
-		"workspacePlan":          "the session's stored workspace plan, which the parser keeps free of credentials (no URL userinfo; auth holds a mode and a lease scope) and which GET /v1/sessions/{id} returns to the same caller",
-		"runtimeOptions":         "echoes the runtime options of the request",
-		"annotations":            "the annotations of a message part of the task record, which the session's own messages carry and the session's read operations return",
-		"policyEnforcementState": "the gateway's policy counters of the session (retry and enforcement state), which hold no credential",
-	}},
+	"POST /v1/sessions":                     {reflect.TypeOf(sessionserver.CreateSessionResponse{}), sessionOpaque},
+	"POST /v1/environments/{name}/sessions": {reflect.TypeOf(sessionserver.CreateSessionResponse{}), sessionOpaque},
+	"POST /v1/sessions/start":               {reflect.TypeOf(sessionserver.CreateSessionResponse{}), sessionOpaque},
+	"POST /v1/sessions/{id}/finalize":       {reflect.TypeOf(sessionserver.SessionResponse{}), sessionOpaque},
+	"POST /v1/sessions/{id}/start":          {reflect.TypeOf(sessionserver.SessionResponse{}), sessionOpaque},
+	"POST /v1/sessions/{id}/resume":         {reflect.TypeOf(sessionserver.SessionResponse{}), sessionOpaque},
+	"POST /v1/sessions/{id}/derive":         {reflect.TypeOf(sessionserver.DeriveResponse{}), sessionOpaque},
 	"POST /v1/sessions/{id}/tool-use/{toolCallId}/approve": {nil, map[string]string{
 		"": "a map of the interaction's id, phase, and resolution time (resolveInteraction in pkg/gateway/platformtools)",
 	}},
@@ -88,12 +69,7 @@ var storedResponses = map[string]storedResponse{
 	"lenny/create_session": {nil, map[string]string{
 		"": "text of the session id and state; the tool keeps the upload secret on the replica",
 	}},
-	"lenny/create_and_start_session": {reflect.TypeOf(sessionserver.CreateSessionResponse{}), map[string]string{
-		"workspacePlan":          "the session's stored workspace plan, which the parser keeps free of credentials (no URL userinfo; auth holds a mode and a lease scope) and which GET /v1/sessions/{id} returns to the same caller",
-		"runtimeOptions":         "echoes the runtime options of the request",
-		"annotations":            "the annotations of a message part of the task record, which the session's own messages carry and the session's read operations return",
-		"policyEnforcementState": "the gateway's policy counters of the session (retry and enforcement state), which hold no credential",
-	}},
+	"lenny/create_and_start_session": {reflect.TypeOf(sessionserver.CreateSessionResponse{}), sessionOpaque},
 	"lenny/delegate_task": {nil, map[string]string{
 		"": "text of the child session's handle and state",
 	}},
@@ -162,31 +138,38 @@ type fieldProblem struct {
 
 // walkCredentialFields walks the JSON-encoded fields of t and returns each
 // field whose JSON name marks a credential, whose type is a credential type,
-// or whose type the walk cannot read: json.RawMessage, an interface, and a
-// type with a JSON or text marshaler of its own, reached through pointers,
-// slices, arrays, and map values. An embedded struct is walked whether or
-// not its type is exported, as encoding/json encodes its exported fields.
+// or whose type the walk cannot read: json.RawMessage, an interface, a type
+// with a JSON or text marshaler of its own, and a map, whose keys are data,
+// reached through pointers, slices, arrays, and map values. Each finding
+// names its dotted JSON path. An embedded struct is walked whether or not
+// its type is exported, as encoding/json encodes its exported fields.
 func walkCredentialFields(t reflect.Type, path string, seen map[reflect.Type]bool) []fieldProblem {
+	var out []fieldProblem
 	for {
 		if credentialType(t) {
-			return []fieldProblem{{name: path, problem: "field " + path + " has the credential type " + t.String()}}
+			return append(out, fieldProblem{name: path, problem: "field " + path + " has the credential type " + t.String()})
 		}
 		if opaqueType(t) {
-			return []fieldProblem{{name: path, opaque: true, problem: "field " + path + " (" + t.String() + ") is opaque to the walk; list it with the reason it holds no credential"}}
+			return append(out, fieldProblem{name: path, opaque: true, problem: "field " + path + " (" + t.String() + ") is opaque to the walk; list it with the reason it holds no credential"})
 		}
 		switch t.Kind() {
-		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+		case reflect.Map:
+			// The keys of a map are data the walk cannot read, so the map is
+			// opaque; its values are still walked for a credential type.
+			out = append(out, fieldProblem{name: path, opaque: true, problem: "field " + path + " (" + t.String() + ") has keys the walk cannot read; list it with the reason it holds no credential"})
+			t = t.Elem()
+			continue
+		case reflect.Pointer, reflect.Slice, reflect.Array:
 			t = t.Elem()
 			continue
 		}
 		break
 	}
 	if t.Kind() != reflect.Struct || seen[t] {
-		return nil
+		return out
 	}
 	seen[t] = true
 	defer delete(seen, t)
-	var out []fieldProblem
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		name, skip := jsonName(f)
@@ -209,10 +192,14 @@ func walkCredentialFields(t reflect.Type, path string, seen map[reflect.Type]boo
 		if name == "" {
 			name = f.Name
 		}
-		if storedcredential.IsCredentialName(name) {
-			out = append(out, fieldProblem{name: name, problem: "field " + name + " is named as a credential"})
+		child := name
+		if path != "" {
+			child = path + "." + name
 		}
-		out = append(out, walkCredentialFields(f.Type, name, seen)...)
+		if storedcredential.IsCredentialName(name) {
+			out = append(out, fieldProblem{name: child, problem: "field " + child + " is named as a credential"})
+		}
+		out = append(out, walkCredentialFields(f.Type, child, seen)...)
 	}
 	return out
 }
@@ -275,10 +262,11 @@ func containsString(list []string, s string) bool {
 // TestTheStoredCredentialWalkFindsACredentialField checks the walk on
 // types built for the test: a field named as a token, a nested credential
 // type, a credential reached through a map value, an unexported embedded
-// struct's token, and the opaque kinds (json.RawMessage behind a pointer, in
-// a slice, or in a map, an interface, a slice of any, and a type that
-// marshals itself) are found, and a plain type passes; and it checks the
-// name rule's positives and negatives.
+// struct's token, a token behind an exported embedded pointer, a secret of a
+// self-referencing type, and the opaque kinds (json.RawMessage behind a
+// pointer, in a slice, or in a map, a map's keys, an interface, a slice of
+// any, and a type that marshals itself) are found by their paths, and a plain
+// type passes; and it checks the name rule's positives and negatives.
 //
 // The test checks test tooling and verifies no requirement.
 func TestTheStoredCredentialWalkFindsACredentialField(t *testing.T) {
@@ -305,16 +293,34 @@ func TestTheStoredCredentialWalkFindsACredentialField(t *testing.T) {
 		List        []any                         `json:"list"`
 		Iface       interface{ String() string }  `json:"iface"`
 		Self        selfMarshaling                `json:"self"`
-		Skipped     string                        `json:"-"`
+		Next        *cyclic                       `json:"next"`
+		*EmbeddedHolder
+		Skipped string `json:"-"`
 	}
 	type good struct {
-		ID     string            `json:"id"`
-		Items  []string          `json:"items"`
-		Labels map[string]string `json:"labels"`
-		At     time.Time         `json:"at"`
+		ID    string    `json:"id"`
+		Items []string  `json:"items"`
+		At    time.Time `json:"at"`
 	}
-	if got := walkCredentialFields(reflect.TypeOf(bad{}), "", map[reflect.Type]bool{}); len(got) != 13 {
-		t.Errorf("walk of a type with thirteen findings found %d: %+v", len(got), got)
+	var got []string
+	for _, f := range walkCredentialFields(reflect.TypeOf(bad{}), "", map[reflect.Type]bool{}) {
+		kind := "credential"
+		if f.opaque {
+			kind = "opaque"
+		}
+		got = append(got, f.name+" "+kind)
+	}
+	sort.Strings(got)
+	want := []string{
+		"accessToken credential", "blob opaque", "byHost credential", "byHost opaque",
+		"config credential", "holders opaque", "holders.bearerToken credential", "iface opaque",
+		"inner.cred credential", "list opaque", "next.secret credential",
+		"rawList opaque", "rawMap opaque", "rawMap opaque", "rawPtr opaque", "self opaque",
+		"uploadToken credential", "uploadToken credential",
+	}
+	sort.Strings(want)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("walk findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if got := walkCredentialFields(reflect.TypeOf(good{}), "", map[reflect.Type]bool{}); len(got) != 0 {
 		t.Errorf("walk of a plain type = %+v, want none", got)
@@ -329,6 +335,19 @@ func TestTheStoredCredentialWalkFindsACredentialField(t *testing.T) {
 			t.Errorf("%q is classed as a credential name", name)
 		}
 	}
+}
+
+// cyclic is a self-referencing type with a credential field, so the walk
+// meets it again behind its own pointer.
+type cyclic struct {
+	Next   *cyclic `json:"next"`
+	Secret string  `json:"secret"`
+}
+
+// EmbeddedHolder is an exported type that the walk's self-test embeds by
+// pointer.
+type EmbeddedHolder struct {
+	AccessToken string `json:"accessToken"`
 }
 
 // selfMarshaling is a type that encodes itself, which the walk cannot read.
