@@ -135,9 +135,9 @@ func (w *gatewayWiring) buildTokenSigningStores(tenants tenantstore.Store, uploa
 		Issuer:    *bearerExpectedIssuer,
 		Audiences: expectedAuds,
 	}, idpVerifier, *tenantIDClaim)
-	// spec: §4.1 — record the §7.1 upload token lifetime and the §4 KMS and
-	// §10.2 / §10.3 signing and verification surfaces on the accumulator for
-	// the credential-assignment step and the run loop.
+	// Record the upload token lifetime and the KMS, signing, and
+	// verification surfaces on the accumulator for the credential-assignment
+	// step and the run loop.
 	w.uploadTokenTTL = uploadTokenLifetime
 	w.kmsProvider = kmsProvider
 	w.kmsBreakerObs = kmsBreakerObs
