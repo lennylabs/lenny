@@ -1,9 +1,10 @@
 ---
 id: DTREE-I6
-status: open
+status: planned
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0146.S1
 ---
 
 # A descendant of an ended session can be lifted, act, or leave the tree before the cascade closes it
@@ -30,4 +31,4 @@ Nothing refuses a lift, a turn-opening message, a platform operation, a send, a 
 
 ## Suggested resolution
 
-Open decision O11 of change 0175, as revised on 2026-11-28: (a) a predicate "under an ended ancestor", read under 0146's "Serialization" rule, that refuses each of those steps with `409 INVALID_STATE_TRANSITION`, triggers no blocking walk, and closes such a session at its setup or restore commit (recommended); (b) count a terminal session that carries `closes_descendants` as a paused ancestor until its cascade finishes and check a live `close_all` end the same way; or (c) state the window in 0146 "Limits".
+Settled on 2026-11-28 by decision 16 of change 0175, the owner's answer "(a)" to open decision O11 on the M3 readiness decision page: a predicate "under an ended ancestor", read under 0146's "Serialization" rule, refuses a resume, a message that would open a turn, `session.create`, every platform operation on another session, `session.send`, and a leave with `409 INVALID_STATE_TRANSITION`, no suspension walk blocks such a session, and a setup or restore commit closes it at once. Change 0146 records it as L61 and SLR-34 (revision 27), applied to an ancestor that carries `closes_descendants` or ended under `close_all`; whether an end under `let_finish` counts too is open decision O14 of change 0175. Step 0146.S1 builds the predicate, and step 0166.S1 builds the refusal of a leave with the leave operations and routes. The model of change 0175 guards its steps on the predicate, and `chain2_closing`, `chain3_closing_kill`, and `chain3_end_leave` are expected to hold P19, P21, and L2 on their next run.
