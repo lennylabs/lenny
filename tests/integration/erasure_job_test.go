@@ -638,11 +638,13 @@ var eraseTwinUserTables = []struct{ name, insert, count string }{
 		count:  `SELECT COUNT(*) FROM credentials WHERE tenant_id = $1 AND user_id = $2`,
 	},
 	{
-		// A record filed under a bound session, which the user eraser
-		// deletes along with the user's records under no session.
+		// A record stored under a record scope other than the user's
+		// session create, which the user eraser deletes along with the
+		// user's other records (migration 0209 keys a row by its scope
+		// digest).
 		name: "idempotency_keys",
-		insert: `INSERT INTO idempotency_keys (tenant_id, subject, session_id, idempotency_key, body_hash, response_status)
-			VALUES ($1, $2, 'seed-session', 'seed-key', 'h', 201)`,
+		insert: `INSERT INTO idempotency_keys (tenant_id, subject, scope_digest, idempotency_key, body_hash, response_status)
+			VALUES ($1, $2, sha256('seed-scope'::bytea), 'seed-key', 'h', 201)`,
 		count: `SELECT COUNT(*) FROM idempotency_keys WHERE tenant_id = $1 AND subject = $2 AND idempotency_key = 'seed-key'`,
 	},
 }
