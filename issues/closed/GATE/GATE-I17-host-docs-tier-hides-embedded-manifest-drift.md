@@ -1,10 +1,12 @@
 ---
 id: GATE-I17
-status: planned
+status: closed
 kind: test-gap
 severity: medium
 requirements: []
 change: 0181.S3
+closed: fixed
+closed-by: 0181.S3
 ---
 
 # The docs tier on the host always fails the embedded-manifest check, so a real drift passes as a known failure
