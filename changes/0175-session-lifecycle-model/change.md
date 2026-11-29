@@ -1,6 +1,6 @@
 # A formal model of the session lifecycle
 
-Status: `In progress`, revision 11, 2026-11-29.
+Status: `In progress`, revision 12, 2026-11-29.
 
 ## Problem
 
@@ -150,6 +150,14 @@ Step 0175.S2 ran the configurations on 2026-11-28 and 2026-11-29 on the model at
 Every safety property holds in every configuration that lists it, P19 and P21 in every safety configuration among them, so the window under an ended ancestor is closed (R7 does not recur), and L1 and L2 hold in `chain2_end` and `chain3_end_leave`, so R6 does not recur at depth two. The counterexamples R1 to R5 of step 0175.S1 do not recur.
 
 **R8. A session that resume admission refuses can wait for room forever (L6 and L3, `chain3_resume`).** With a cap of 2 on the chain r, a, b, live sessions can hold the cap's two places for ever, because the model gives no fairness to the steps that end a turn or a session: in the first trace a `dormant` r holds `a`'s `end_of_turn` event while a is `idle` and b is `running` for ever, so r's wake is never admitted (L6); in the second, after a suspension of r and its resume, b is `blocked` under a without a pod while r and a alternate between `running` and `idle` for ever, so the tree resume never returns b (L3). 0146 promises the wake and the return only once the cap has room, and `maxSessionAge` bounds the sessions that hold it, so the step judges R8 a missing assumption of the model; open decision O15 in `decisions.md` holds the options, with (a), a fairness assumption that stands for `maxSessionAge`, recommended and not applied. The runs that follow leave L3 and L6 out of `chain3_resume` until O15 is answered.
+
+**The overnight block (2026-11-29).** The block of decision 17 took the workstation's lock at 02:16 and held it for every run: `chain4_leave` explored 42,543,136 distinct states in 1 h 16 min with no violation, P19 and P21 included, so the narrowed leave refusal of decision 18 breaks no checked property on the chain of four. `chain3_resume` (P1, P13, L5, L7) explored its 682,713 distinct states in about 6 minutes, and its check of L5 and L7 over 4,096,278 distinct states of the behavior graph had not finished when the owner stopped the block at 08:14, 4 h 42 min after the run started, with the words "Yes, stop it", because the block had run 5 h 54 min against the approved block of about three hours. The coordinator stopped the driver first, so `chain4_leave_partial` did not start, then the TLC run, and the block released the lock at 08:14. `chain3_resume` has no verdict, and `chain4_leave_partial` has not run; both are listed for the owner's other machine, and no further model run starts without the owner's approval.
+
+| Configuration | Distinct states | Time | Violated |
+| :-- | --: | --: | :-- |
+| `chain4_leave` | 42,543,136 | 1 h 16 min | None |
+| `chain3_resume`, P1, P13, L5, L7 | 682,713 (4,096,278 in the temporal check) | stopped by the owner after 4 h 42 min | Not finished: no verdict |
+| `chain4_leave_partial` | Not run | | |
 
 ### Reruns under the redesign (step 0175.S2)
 
