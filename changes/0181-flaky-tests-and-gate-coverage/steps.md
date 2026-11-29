@@ -25,7 +25,7 @@ FT-1 and FT-2. The secret-probe fixture waits for the grant through a `SubjectAc
 FT-3, as decision 1 settles it, in `tests/testinfra/containers`. The next runs of the gate-main workflow confirm that the timeout does not recur.
 
 ### 0181.S3 The embedded-manifest check in the gate image
-- status: Planned
+- status: Building
 - ruled-ready: 2026-11-27, the owner settled open decision O2 as decision 3
 - lanes: [code, documentation]
 - depends-on: []
