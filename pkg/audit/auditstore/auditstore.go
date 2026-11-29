@@ -662,7 +662,13 @@ type PruneOptions struct {
 }
 
 // PruneRetention deletes the tenant's audit rows that have aged past
-// the §16.4 retention window and returns the count deleted. gdpr.*
+// the §16.4 retention window, below the first row that is not gdpr.* and
+// that the sweep keeps, and returns the count deleted. created_at is not
+// monotonic in sequence_number (a writer stamps it before it waits for the
+// advisory lock, and deferred writes keep their original timestamps), so a
+// row older than the cutoff that follows a younger row the sweep keeps
+// stays until that row ages out: the chain verifiers start their link
+// checks at the first row that is not gdpr.* and need every row after it. gdpr.*
 // erasure-receipt rows are held under the separate opts.GDPRCutoff
 // window (§16.4); every other row is eligible once it predates
 // opts.GeneralCutoff. When opts.SIEMConfigured is true and opts.Force is
@@ -684,7 +690,7 @@ type PruneOptions struct {
 // and never fails with a foreign-key violation (§12.8 RedactionReceipt
 // schema).
 //
-// spec: §16.4; §11.7; §12.8.
+// spec: §16.4 (Logging), §11.7 (Audit Logging), §12.8 (Compliance Interfaces)
 func (s *Store) PruneRetention(ctx context.Context, tenantID string, opts PruneOptions) (int, error) {
 	if tenantID == "" {
 		return 0, ErrEmptyScope
@@ -707,6 +713,9 @@ func (s *Store) PruneRetention(ctx context.Context, tenantID string, opts PruneO
 		// The SIEM guard, when active, caps the highest deletable
 		// sequence at the forwarder's acknowledged high-water mark
 		// (0 when the forwarder has acked nothing, holding everything).
+		// The last clause deletes only below the first row that is not
+		// gdpr.* and that this sweep keeps , so the
+		// sweep never removes a row between two rows it keeps.
 		tag, err := tx.Exec(
 			ctx, `
 			DELETE FROM audit_log
@@ -719,7 +728,15 @@ func (s *Store) PruneRetention(ctx context.Context, tenantID string, opts PruneO
 			        $4
 			     OR sequence_number <= COALESCE(
 			          (SELECT last_acked_sequence FROM siem_delivery_state WHERE tenant_id = $1), 0)
-			      )`,
+			      )
+			  AND sequence_number < COALESCE((
+			        SELECT min(k.sequence_number) FROM audit_log k
+			        WHERE k.tenant_id = $1 AND k.event_type NOT LIKE 'gdpr.%'
+			          AND NOT (k.created_at < $2 AND (
+			                $4
+			             OR k.sequence_number <= COALESCE(
+			                  (SELECT last_acked_sequence FROM siem_delivery_state WHERE tenant_id = $1), 0)))
+			      ), 9223372036854775807)`,
 			tenantID,
 			opts.GeneralCutoff.UTC(),
 			nullableTime(opts.GDPRCutoff),
@@ -760,9 +777,11 @@ type RetentionWindow struct {
 	SIEMStateExists bool
 }
 
-// RetentionWindowStats summarizes the tenant rows older than cutoff
-// (excluding gdpr.* erasure receipts, which are held under the separate
-// gdprRetentionDays floor) and reads the tenant's SIEM delivery
+// RetentionWindowStats summarizes the tenant rows older than cutoff that a
+// forced drop deletes (excluding gdpr.* erasure receipts, which are held
+// under the separate gdprRetentionDays floor, and the rows at or after the
+// first row that is not gdpr.* and is younger than cutoff, which
+// PruneRetention keeps) and reads the tenant's SIEM delivery
 // high-water mark, so the §16.4 force-drop override can record the
 // §16.7 audit.partition_drop_forced payload before it deletes the rows.
 //
@@ -786,7 +805,11 @@ func (s *Store) RetentionWindowStats(ctx context.Context, tenantID string, cutof
 		if err := tx.QueryRow(ctx, `
 			SELECT MIN(created_at), MAX(created_at), COUNT(*)
 			FROM audit_log
-			WHERE tenant_id = $1 AND event_type NOT LIKE 'gdpr.%' AND created_at < $2`,
+			WHERE tenant_id = $1 AND event_type NOT LIKE 'gdpr.%' AND created_at < $2
+			  AND sequence_number < COALESCE((
+			        SELECT min(k.sequence_number) FROM audit_log k
+			        WHERE k.tenant_id = $1 AND k.event_type NOT LIKE 'gdpr.%' AND k.created_at >= $2
+			      ), 9223372036854775807)`,
 			tenantID, cutoff.UTC()).Scan(&oldest, &newest, &count); err != nil {
 			return err
 		}

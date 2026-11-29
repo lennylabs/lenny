@@ -156,10 +156,13 @@ func TestVerifyRowsClassifiesByLinkBeforeSequence(t *testing.T) {
 			want: want{1: ChainVerified, 2: ChainVerified, 4: ChainGapSuspected},
 		},
 		{
-			name:   "deleted first row breaks the new head",
-			rows:   func() []Row { return deleteSeqs(classifyFixture(4), 1) },
-			want:   want{2: ChainBroken, 3: ChainVerified, 4: ChainVerified},
-			broken: 1,
+			// A removal of the oldest rows reads as the retention sweep:
+			// the new first row is where the link checks start, and it
+			// carries the genesis sentinel only at sequence number 1
+			// (decision 3 of change 0180, AUDIT-I11).
+			name: "deleted first row leaves the new head as the start",
+			rows: func() []Row { return deleteSeqs(classifyFixture(4), 1) },
+			want: want{2: ChainVerified, 3: ChainVerified, 4: ChainVerified},
 		},
 		{
 			// A trailing deletion leaves no successor carrying a stale

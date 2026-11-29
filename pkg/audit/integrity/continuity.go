@@ -120,11 +120,11 @@ func CheckChainContinuityRecent(ctx context.Context, auditDB, ctrlDB Querier, la
 	}
 	out := make([]ChainContinuityResult, 0, len(tenants))
 	for _, tenantID := range tenants {
-		rows, err := loadRecentChainRows(ctx, auditDB, tenantID, lastN)
+		rows, start, err := loadRecentChainRows(ctx, auditDB, tenantID, lastN)
 		if err != nil {
 			return nil, err
 		}
-		res, gap := verifyChainWindow(tenantID, rows)
+		res, gap := verifyChainWindow(tenantID, rows, start)
 		out = append(out, ChainContinuityResult{
 			TenantID:   tenantID,
 			Rows:       len(rows),
@@ -147,59 +147,70 @@ type chainGap struct {
 }
 
 // verifyChainWindow walks a sequence-ordered window of a tenant's chain
-// and reports its §11.7 integrity state. The genesis sentinel is
-// asserted only when the window starts at sequence_number 1, so a
-// partial recent-N window is verified by sequence contiguity and
-// prev_hash links. The returned chainGap is populated on a break.
+// and reports its §11.7 integrity state. start is the sequence number of
+// the tenant's first row that is not a gdpr.* row, read with the window,
+// or 0 when the tenant has none: the link checks start there. A row of the
+// window before start is a gdpr.* row the retention sweep kept and is not
+// link-checked; the start row carries the genesis sentinel only when it
+// is sequence number 1; every later row of the window must link to the
+// row before it in the window. A window that begins after start is
+// verified by its prev_hash links alone. The returned chainGap is
+// populated on a break.
 //
-// The audit sequence_number is allocated by nextval (§11.7), so a
-// transaction rollback consumes a value without committing a row and
-// leaves a benign interior sequence-number gap, and a swept chain that
-// restarts at a non-1 genesis linking to the genesis sentinel is
-// likewise benign. Chain integrity is therefore decided by the prev_hash
-// linkage rather than by sequence density: a sequence-number gap whose
-// prev_hash link is intact (cur.PrevHash == LinkHash(prev)) is detected
-// but not a broken chain, and only a non-linking prev_hash — a
-// committed-row tamper or removal — returns ChainBroken. This keeps a
-// benign nextval-rollback gap and a crash-dropped accepted buffered-T2
-// batch (both intact-link) from firing §16.5 AuditChainGap, while a
-// committed-row tamper still breaks the chain. spec: §11.7, §12.3.
-func verifyChainWindow(tenantID string, rows []audit.Row) (audit.VerifyResult, chainGap) {
-	if len(rows) == 0 {
-		return audit.VerifyResult{Integrity: audit.ChainVerified}, chainGap{}
-	}
-	if rows[0].Seq == 1 && rows[0].PrevHash != audit.GenesisPrevHash {
-		return audit.VerifyResult{
-			Integrity: audit.ChainBroken,
-			BreakSeq:  rows[0].Seq,
-			Detail:    fmt.Sprintf("genesis row %d prev_hash is not the sentinel", rows[0].Seq),
-		}, chainGap{}
-	}
-	for i := 1; i < len(rows); i++ {
-		prev, cur := rows[i-1], rows[i]
-		// The prev_hash link is the authoritative tamper signal, so it is
-		// evaluated before a sequence-number gap is considered. A
-		// non-linking prev_hash is a broken chain whether or not the
-		// sequence numbers are contiguous (a committed-row tamper leaves a
-		// contiguous non-linking pair; a committed-row removal leaves a
-		// sequence gap across a non-linking pair). spec: §11.7, §12.3.
-		if cur.PrevHash != audit.LinkHash(prev) {
-			detail := fmt.Sprintf("row %d prev_hash does not link to row %d", cur.Seq, prev.Seq)
-			if cur.Seq != prev.Seq+1 {
-				detail = fmt.Sprintf("prev_hash does not link across sequence gap between %d and %d", prev.Seq, cur.Seq)
+// A nextval rollback leaves a sequence gap whose successor still links to
+// the committed tail, and so does a crash-dropped buffered T2 batch; the
+// walk records neither as a break, and only a non-linking prev_hash returns
+// ChainBroken. The retention sweep deletes only below start, so a row after
+// start that does not link marks a removed or rewritten row.
+//
+// spec: §11.7 (Audit Logging), §12.3 (Postgres HA and Write Path), §16.4 (Logging)
+func verifyChainWindow(tenantID string, rows []audit.Row, start uint64) (audit.VerifyResult, chainGap) {
+	for i, cur := range rows {
+		switch {
+		case start == 0 || cur.Seq < start:
+			// A kept gdpr.* row before the start is checked alone.
+		case cur.Seq == start:
+			if cur.Seq == 1 && cur.PrevHash != audit.GenesisPrevHash {
+				return audit.VerifyResult{
+					Integrity: audit.ChainBroken,
+					BreakSeq:  cur.Seq,
+					Detail:    fmt.Sprintf("genesis row %d prev_hash is not the sentinel", cur.Seq),
+				}, chainGap{}
 			}
-			return audit.VerifyResult{
-				Integrity: audit.ChainBroken,
-				BreakSeq:  cur.Seq,
-				Detail:    detail,
-			}, chainGap{lowSeq: prev.Seq, highSeq: cur.Seq, start: prev.Timestamp, end: cur.Timestamp}
+		case i == 0:
+			// The window begins after the start; the row before it is
+			// outside the window.
+		default:
+			prev := rows[i-1]
+			// The prev_hash link is the authoritative tamper signal, so
+			// it is evaluated before a sequence-number gap is considered.
+			// A non-linking prev_hash is a broken chain whether or not the
+			// sequence numbers are contiguous; a linking one across a gap
+			// is a benign nextval rollback, detected but not broken.
+			if cur.PrevHash != audit.LinkHash(prev) {
+				detail := fmt.Sprintf("row %d prev_hash does not link to row %d", cur.Seq, prev.Seq)
+				if cur.Seq != prev.Seq+1 {
+					detail = fmt.Sprintf("prev_hash does not link across sequence gap between %d and %d", prev.Seq, cur.Seq)
+				}
+				return audit.VerifyResult{
+					Integrity: audit.ChainBroken,
+					BreakSeq:  cur.Seq,
+					Detail:    detail,
+				}, chainGap{lowSeq: prev.Seq, highSeq: cur.Seq, start: prev.Timestamp, end: cur.Timestamp}
+			}
 		}
-		// The prev_hash link is intact. A sequence-number gap here is a
-		// benign nextval-rollback (or a crash-dropped accepted buffered-T2
-		// batch that still linked to the committed tail), detected but not
-		// broken, so the walk continues. spec: §11.7, §12.3.
 	}
 	return audit.VerifyResult{Integrity: audit.ChainVerified}, chainGap{}
+}
+
+// linkCheckStartSeq returns the sequence number of the first row of a
+// whole, sequence-ordered chain that is not a gdpr.* row, or 0 when every
+// row is a gdpr.* row.
+func linkCheckStartSeq(rows []audit.Row) uint64 {
+	if i := audit.LinkCheckStart(rows); i < len(rows) {
+		return rows[i].Seq
+	}
+	return 0
 }
 
 // FirstBroken returns the first broken-chain result, or nil when every
@@ -310,15 +321,26 @@ func loadChainRows(ctx context.Context, db Querier, tenantID string) ([]audit.Ro
 }
 
 // loadRecentChainRows reads the most recent lastN rows of a tenant's
-// chain (the §12.3 audit.startupChainCheckEntries window) and
-// returns them in ascending sequence order. lastN <= 0 loads the chain
-// in full.
-func loadRecentChainRows(ctx context.Context, db Querier, tenantID string, lastN int) ([]audit.Row, error) {
+// chain (the §12.3 audit.startupChainCheckEntries window) in ascending
+// sequence order, and the sequence number of the tenant's first row that
+// is not a gdpr.* row, where the link checks start, or 0 when there is
+// none. The start is read in the statement that reads the window, so a
+// retention sweep between two reads cannot move it past rows the window
+// still holds. lastN <= 0 loads the chain in full.
+//
+// spec: §12.3 (Postgres HA and Write Path), §11.7 (Audit Logging)
+func loadRecentChainRows(ctx context.Context, db Querier, tenantID string, lastN int) ([]audit.Row, uint64, error) {
 	if lastN <= 0 {
-		return loadChainRows(ctx, db, tenantID)
+		rows, err := loadChainRows(ctx, db, tenantID)
+		if err != nil {
+			return nil, 0, err
+		}
+		return rows, linkCheckStartSeq(rows), nil
 	}
 	rows, err := db.Query(ctx, `
-		SELECT sequence_number, event_type, payload, created_at, prev_hash, id::text, event_schema_version
+		SELECT sequence_number, event_type, payload, created_at, prev_hash, id::text, event_schema_version,
+		       COALESCE((SELECT min(s.sequence_number) FROM audit_log s
+		                 WHERE s.tenant_id = $1 AND s.event_type NOT LIKE 'gdpr.%'), 0) AS start_seq
 		FROM (
 			SELECT sequence_number, event_type, payload, created_at, prev_hash, id, event_schema_version
 			FROM audit_log
@@ -328,13 +350,13 @@ func loadRecentChainRows(ctx context.Context, db Querier, tenantID string, lastN
 		) recent
 		ORDER BY sequence_number ASC`, tenantID, lastN)
 	if err != nil {
-		return nil, fmt.Errorf("integrity: query recent chain rows for %q: %w", tenantID, err)
+		return nil, 0, fmt.Errorf("integrity: query recent chain rows for %q: %w", tenantID, err)
 	}
-	out, err := scanChainRows(rows, tenantID)
+	out, start, err := scanChainRowsWithStart(rows, tenantID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return out, applyChainReceipts(ctx, db, tenantID, out)
+	return out, start, applyChainReceipts(ctx, db, tenantID, out)
 }
 
 // applyChainReceipts sets the Hash of each redaction-marked row that has a
@@ -392,8 +414,23 @@ func applyChainReceipts(ctx context.Context, db Querier, tenantID string, rows [
 // audit.Row values, recomputing each row's content hash (the table
 // does not store it). It closes rows before returning.
 func scanChainRows(rows pgx.Rows, tenantID string) ([]audit.Row, error) {
+	out, _, err := scanRows(rows, tenantID, false)
+	return out, err
+}
+
+// scanChainRowsWithStart scans a result set whose rows carry, after the
+// chain columns, the start_seq column of loadRecentChainRows, and returns
+// the rows and that start.
+func scanChainRowsWithStart(rows pgx.Rows, tenantID string) ([]audit.Row, uint64, error) {
+	return scanRows(rows, tenantID, true)
+}
+
+func scanRows(rows pgx.Rows, tenantID string, withStart bool) ([]audit.Row, uint64, error) {
 	defer rows.Close()
-	var out []audit.Row
+	var (
+		out   []audit.Row
+		start int64
+	)
 	for rows.Next() {
 		var (
 			seq      int64
@@ -402,8 +439,12 @@ func scanChainRows(rows pgx.Rows, tenantID string) ([]audit.Row, error) {
 			prevHash []byte
 			created  time.Time
 		)
-		if err := rows.Scan(&seq, &r.EventType, &payload, &created, &prevHash, &r.ID, &r.EventSchemaVersion); err != nil {
-			return nil, fmt.Errorf("integrity: scan chain row: %w", err)
+		dest := []any{&seq, &r.EventType, &payload, &created, &prevHash, &r.ID, &r.EventSchemaVersion}
+		if withStart {
+			dest = append(dest, &start)
+		}
+		if err := rows.Scan(dest...); err != nil {
+			return nil, 0, fmt.Errorf("integrity: scan chain row: %w", err)
 		}
 		r.Seq = uint64(seq)
 		r.TenantID = tenantID
@@ -414,7 +455,7 @@ func scanChainRows(rows pgx.Rows, tenantID string) ([]audit.Row, error) {
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("integrity: iterate chain rows: %w", err)
+		return nil, 0, fmt.Errorf("integrity: iterate chain rows: %w", err)
 	}
-	return out, nil
+	return out, uint64(start), nil
 }

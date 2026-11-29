@@ -1,0 +1,159 @@
+//go:build component
+
+// SPDX-License-Identifier: MIT
+
+package auditstore_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/lennylabs/lenny/pkg/audit"
+	"github.com/lennylabs/lenny/pkg/audit/auditstore"
+	"github.com/lennylabs/lenny/pkg/audit/integrity"
+	"github.com/lennylabs/lenny/pkg/gateway/api/admin"
+	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
+	"github.com/lennylabs/lenny/tests/testinfra/auditquery"
+)
+
+var (
+	sweepOld    = time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC) // older than sweepCutoff
+	sweepRecent = time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC) // inside the window
+	sweepCutoff = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+)
+
+// TestRetentionSweepLeavesNoHoleAfterTheFirstRowItKeeps pins decision 8 of
+// change 0180 on PruneRetention and the forced drop. created_at is not
+// monotonic in sequence_number, so row 3 is older than the cutoff while
+// row 2 before it is not. The sweep deletes row 1 and keeps row 3, which
+// lies after row 2, the first row it keeps; the chain still verifies, and
+// the forced-drop statistics count the rows the forced drop deletes.
+//
+// spec: §16.4 (Logging), §11.7 (Audit Logging)
+// diagnosis: the retention sweep deleted every row older than the cutoff,
+// so it removed row 3 between rows 2 and 4 and broke the chain the
+// verifiers check from the first ordinary row; or the forced-drop payload
+// counted rows the drop keeps.
+func TestRetentionSweepLeavesNoHoleAfterTheFirstRowItKeeps(t *testing.T) {
+	t.Parallel()
+	pg := startPG(t)
+	store := auditstore.New(pg.Router(t))
+	ctx := context.Background()
+	seedTenant(t, ctx, pg, "acme")
+	for _, at := range []time.Time{sweepOld, sweepRecent, sweepOld, sweepRecent, sweepOld} {
+		mustAppend(t, ctx, store, "acme", "session.created", at)
+	}
+
+	stats, err := store.RetentionWindowStats(ctx, "acme", sweepCutoff)
+	if err != nil {
+		t.Fatalf("RetentionWindowStats: %v", err)
+	}
+	if stats.Count != 1 {
+		t.Errorf("forced-drop statistics count %d rows, want 1 (row 1 alone)", stats.Count)
+	}
+	n, err := store.PruneRetention(ctx, "acme", auditstore.PruneOptions{GeneralCutoff: sweepCutoff, Force: true})
+	if err != nil {
+		t.Fatalf("PruneRetention: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("the sweep deleted %d rows, want 1", n)
+	}
+	if seqs := remainingSeqs(t, ctx, store, "acme"); !equalSeqs(seqs, []uint64{2, 3, 4, 5}) {
+		t.Fatalf("remaining seqs = %v, want [2 3 4 5]: rows older than the cutoff after row 2 stay", seqs)
+	}
+	if res, err := store.Verify(ctx, "acme"); err != nil || res.Integrity != audit.ChainVerified {
+		t.Fatalf("Verify after the sweep = %+v, %v; want verified", res, err)
+	}
+
+	// Once row 2 and row 4 age out, the next sweep deletes the prefix.
+	later := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	if n, err := store.PruneRetention(ctx, "acme", auditstore.PruneOptions{GeneralCutoff: later, Force: true}); err != nil || n != 4 {
+		t.Fatalf("the later sweep deleted %d rows, %v; want 4", n, err)
+	}
+	if seqs := remainingSeqs(t, ctx, store, "acme"); len(seqs) != 0 {
+		t.Fatalf("remaining seqs after the later sweep = %v, want none", seqs)
+	}
+}
+
+// TestVerifiersPassAfterASweepThatKeepsGDPRRows pins decisions 3 and 8 of
+// change 0180 on Store.Verify, the window check, and the §25.9 list. The
+// sweep deletes rows 1 and 3 and keeps the gdpr.* row 2 and the recent
+// row 4, whose prev_hash names the deleted row 3. Row 4 is the first row
+// that is not gdpr.*, so the link checks start there, and no verifier
+// reports a break (AUDIT-I10, AUDIT-I11). A row removed after the start
+// still reads broken.
+//
+// spec: §11.7 (Audit Logging), §12.3 (Postgres HA and Write Path), §16.4 (Logging)
+// diagnosis: a verifier checked the link of row 4 to the row the sweep
+// removed, or asserted the genesis sentinel on the oldest remaining row,
+// so a lawful retention sweep read as a broken chain.
+func TestVerifiersPassAfterASweepThatKeepsGDPRRows(t *testing.T) {
+	t.Parallel()
+	pg := startPG(t)
+	store := auditstore.New(pg.Router(t))
+	router := admin.NewRouter(tenantstore.NewMemory(), admin.Options{
+		Clock: func() time.Time { return sweepRecent.Add(time.Hour) },
+	}).WithAuditLog(store)
+	ctx := context.Background()
+	seedTenant(t, ctx, pg, "acme")
+	mustAppend(t, ctx, store, "acme", "session.created", sweepOld)
+	mustAppend(t, ctx, store, "acme", "gdpr.erasure_deadletter_redacted", sweepOld)
+	mustAppend(t, ctx, store, "acme", "session.created", sweepOld)
+	mustAppend(t, ctx, store, "acme", "session.created", sweepRecent)
+	mustAppend(t, ctx, store, "acme", "session.created", sweepRecent)
+	mustAppend(t, ctx, store, "acme", "session.created", sweepRecent)
+
+	if n, err := store.PruneRetention(ctx, "acme", auditstore.PruneOptions{GeneralCutoff: sweepCutoff}); err != nil || n != 2 {
+		t.Fatalf("PruneRetention deleted %d rows, %v; want 2", n, err)
+	}
+	if seqs := remainingSeqs(t, ctx, store, "acme"); !equalSeqs(seqs, []uint64{2, 4, 5, 6}) {
+		t.Fatalf("remaining seqs = %v, want [2 4 5 6]", seqs)
+	}
+
+	if res, err := store.Verify(ctx, "acme"); err != nil || res.Integrity != audit.ChainVerified {
+		t.Errorf("Verify after the sweep = %+v, %v; want verified", res, err)
+	}
+	results, err := integrity.CheckChainContinuityRecent(ctx, pg.Pool, pg.Pool, 1000)
+	if err != nil {
+		t.Fatalf("CheckChainContinuityRecent: %v", err)
+	}
+	if broken := integrity.FirstBroken(results); broken != nil {
+		t.Errorf("window check after the sweep = %+v, want no broken chain", broken.Result)
+	}
+	chain := readSweptChain(t, router)
+	if chain.Report.Broken != 0 {
+		t.Errorf("the list after the sweep reports %d broken rows: %+v", chain.Report.Broken, chain.NotVerified())
+	}
+
+	// A removal after the start is still a break.
+	deleteAuditRowAt(t, ctx, pg, "acme", 5)
+	if res, err := store.Verify(ctx, "acme"); err != nil || res.Integrity != audit.ChainBroken || res.BreakSeq != 6 {
+		t.Errorf("Verify after removing row 5 = %+v, %v; want broken at 6", res, err)
+	}
+	results, err = integrity.CheckChainContinuityRecent(ctx, pg.Pool, pg.Pool, 1000)
+	if err != nil {
+		t.Fatalf("CheckChainContinuityRecent: %v", err)
+	}
+	if broken := integrity.FirstBroken(results); broken == nil || broken.Result.BreakSeq != 6 {
+		t.Errorf("window check after removing row 5 = %+v, want broken at 6", broken)
+	}
+}
+
+// readSweptChain reads tenant acme's §25.9 list through the admin router.
+func readSweptChain(t *testing.T, router *admin.Router) auditquery.Chain {
+	t.Helper()
+	since := sweepOld.Add(-time.Hour).Format(time.RFC3339)
+	until := sweepRecent.Add(2 * time.Hour).Format(time.RFC3339)
+	chain, err := auditquery.ReadChain("acme", since, until, func(path string) (int, []byte, error) {
+		rr := httptest.NewRecorder()
+		router.Handler().ServeHTTP(rr, asPlatformAdmin(httptest.NewRequest(http.MethodGet, path, nil)))
+		return rr.Code, rr.Body.Bytes(), nil
+	})
+	if err != nil {
+		t.Fatalf("read the §25.9 list: %v", err)
+	}
+	return chain
+}
