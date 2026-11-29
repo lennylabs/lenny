@@ -725,7 +725,7 @@ func (w *gatewayWiring) buildHTTPSurface(
 		Callers:           pipeline.Callers{},
 		Tools:             mcp.StoredTools,
 		Admission:         sessionSrv,
-		Metrics:           gwMetrics,
+		Attribution:       idempotencymw.NewReplayAttribution(gwMetrics, nil),
 		FinalWriteTimeout: idempotencyFlags.FinalWriteTimeout(),
 		Now:               clockinject.Now,
 	})

@@ -8,11 +8,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
 	"testing"
 
+	"github.com/lennylabs/lenny/pkg/auth"
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
 	"github.com/lennylabs/lenny/pkg/gateway/api/pipeline"
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
@@ -95,19 +97,26 @@ func TestNoStoredBodyHoldsACredentialKeyAndOnlyTheAllowListIsStored(t *testing.T
 		SessionCreator: srv.ToolsSeam(), SessionService: srv.ToolsSeam(), SessionAccess: srv.ToolsSeam(),
 	})
 	mcpSrv.SetIdempotency(mcp.IdempotencyConfig{Store: store, Callers: pipeline.Callers{}, Tools: mcp.StoredTools, Admission: srv})
-	mcpTS := httptest.NewServer(ownerprincipal.Wrap(mcpSrv.Handler(), ownerprincipal.Alice))
+	// The MCP hook reads the caller's tenant from the principal, so the
+	// principal names the tenant the REST calls used.
+	mcpTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := authmw.Principal{Subject: ownerprincipal.Alice, TenantID: "default", Source: auth.SourceLenny}
+		mcpSrv.Handler().ServeHTTP(w, r.WithContext(authmw.WithPrincipal(r.Context(), p)))
+	}))
 	t.Cleanup(mcpTS.Close)
 	call := func(tool string, args map[string]any) {
 		t.Helper()
 		body := mustJSON(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
-		req, _ := http.NewRequest(http.MethodPost, mcpTS.URL, bytes.NewReader(body))
+		req, _ := http.NewRequest(http.MethodPost, mcpTS.URL+"/mcp", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Lenny-Tenant-ID", "default")
 		resp, err := mcpTS.Client().Do(req)
 		if err != nil {
 			t.Fatalf("tools/call %s: %v", tool, err)
 		}
+		raw, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
+		t.Logf("%s: %s", tool, raw)
 	}
 	call("lenny/create_session", map[string]any{"runtimeRef": "claude-code", "idempotencyKey": "mcp-create"})
 	call("lenny/create_and_start_session", map[string]any{"runtimeRef": "claude-code", "idempotencyKey": "mcp-cas"})

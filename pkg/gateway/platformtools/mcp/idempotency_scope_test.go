@@ -262,10 +262,10 @@ func TestMCPIdempotencyRetryAfterARefreshReplaysAndIsAttributed(t *testing.T) {
 	calls := countingTool(s, "lenny/create_session")
 	m := &otherCredentialMetrics{}
 	s.SetIdempotency(mcp.IdempotencyConfig{
-		Store:   idempotencymw.NewMemoryStore(),
-		Callers: headerPrincipal,
-		Tools:   map[string]bool{"lenny/create_session": true},
-		Metrics: m,
+		Store:       idempotencymw.NewMemoryStore(),
+		Callers:     headerPrincipal,
+		Tools:       map[string]bool{"lenny/create_session": true},
+		Attribution: idempotencymw.NewReplayAttribution(m, nil),
 	})
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lenny/create_session","arguments":{"runtimeRef":"echo","idempotencyKey":"k1"}}}`
 	c := callerOf("alice", "")

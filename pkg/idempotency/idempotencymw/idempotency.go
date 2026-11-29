@@ -571,6 +571,38 @@ func (m *middleware) attributeReplay(key idempotency.Key, cred, stored idempoten
 	AttributeReplay(m.opts.Metrics, m.logger(), key, cred, stored)
 }
 
+// ReplayAttribution counts and logs the replays by another credential for a
+// path that stores records outside this middleware, such as the MCP
+// idempotency hook. The zero value and a nil pointer count nothing and log
+// through log.Default().
+type ReplayAttribution struct {
+	metrics Metrics
+	logger  *log.Logger
+}
+
+// NewReplayAttribution returns a ReplayAttribution that counts on metrics
+// and logs on logger; a nil logger uses log.Default().
+func NewReplayAttribution(metrics Metrics, logger *log.Logger) *ReplayAttribution {
+	return &ReplayAttribution{metrics: metrics, logger: logger}
+}
+
+// Attribute is AttributeReplay with a's metrics and logger.
+//
+// spec: §11.5 (Idempotency)
+func (a *ReplayAttribution) Attribute(key idempotency.Key, cred, stored idempotency.Credential) {
+	var (
+		metrics Metrics
+		logger  = log.Default()
+	)
+	if a != nil {
+		metrics = a.metrics
+		if a.logger != nil {
+			logger = a.logger
+		}
+	}
+	AttributeReplay(metrics, logger, key, cred, stored)
+}
+
 // AttributeReplay counts a replay of the record under key to a request whose
 // credential cred differs from stored, the credential that stored the
 // record, on lenny_idempotency_replay_other_credential_total labelled by the

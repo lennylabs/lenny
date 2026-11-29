@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -69,25 +68,16 @@ type IdempotencyConfig struct {
 	// answered and leaves the record in place. A nil Admission replays
 	// without a check.
 	Admission seam.ReplayAdmission
-	// Metrics counts a replay by another credential
-	// (lenny_idempotency_replay_other_credential_total). Nil counts nothing.
-	Metrics idempotencymw.Metrics
-	// Logger receives the info line of a replay by another credential. Nil
-	// uses log.Default().
-	Logger *log.Logger
+	// Attribution counts and logs a replay by another credential
+	// (lenny_idempotency_replay_other_credential_total). Nil counts nothing
+	// and logs through log.Default().
+	Attribution *idempotencymw.ReplayAttribution
 	// FinalWriteTimeout bounds the final store or release of a record after
 	// the tool ran, which runs without the request's cancellation. Zero
 	// means idempotencymw.DefaultFinalWriteTimeout.
 	FinalWriteTimeout time.Duration
 	// Now overrides time.Now in tests.
 	Now func() time.Time
-}
-
-func (c IdempotencyConfig) logger() *log.Logger {
-	if c.Logger != nil {
-		return c.Logger
-	}
-	return log.Default()
 }
 
 func (c IdempotencyConfig) now() time.Time {
@@ -248,7 +238,7 @@ func (s *Server) dispatchIdempotent(ctx context.Context, scope idempotency.Key, 
 			if te := s.idem.admit(ctx, tool, arguments); te != nil {
 				return ToolResult{}, true, te
 			}
-			idempotencymw.AttributeReplay(s.idem.Metrics, s.idem.logger(), key, cred, existing.StoredBy)
+			s.idem.Attribution.Attribute(key, cred, existing.StoredBy)
 			var cached ToolResult
 			if uerr := json.Unmarshal(existing.Response.Body, &cached); uerr != nil {
 				return ToolResult{}, true, NewToolError("INTERNAL_ERROR",

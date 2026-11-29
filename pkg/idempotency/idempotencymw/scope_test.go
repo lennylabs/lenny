@@ -605,3 +605,23 @@ func TestTheRowRecordsTheStoringCredentialAndAReplayByAnotherIsCounted(t *testin
 		t.Errorf("operation ran %d times, want 2", calls.Load())
 	}
 }
+
+// TestReplayAttributionCountsForAnotherPath checks that a ReplayAttribution
+// counts a replay by another credential on its metrics, counts nothing for
+// the storing credential, and that a nil ReplayAttribution counts nothing
+// without failing.
+//
+// spec: §11.5 (Idempotency)
+func TestReplayAttributionCountsForAnotherPath(t *testing.T) {
+	m := &recordingMetrics{}
+	a := NewReplayAttribution(m, nil)
+	key := aliceKey("k1")
+	stored := idempotency.Credential{JTI: "j1"}
+	a.Attribute(key, stored, stored)
+	a.Attribute(key, idempotency.Credential{JTI: "j2"}, stored)
+	if got := m.otherCredentialLabels(); len(got) != 1 || got[0] != [2]string{"acme", "lenny"} {
+		t.Errorf("counted %v, want one acme/lenny", got)
+	}
+	var none *ReplayAttribution
+	none.Attribute(key, idempotency.Credential{JTI: "j2"}, stored)
+}
