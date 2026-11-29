@@ -2,7 +2,13 @@
 
 ## Open decisions
 
-None.
+**O9. The clocks the completion check of decision 10 compares (ERASE-I15).** Raised while recording decision 10 on 2026-11-28. `erasure_jobs.completed_at` is the job's `ReceiptAt`, taken from the clock of the erasure runner, which runs on the leader replica. The pass start comes from the clock of the replica that runs the quota checkpoint pass, and the reconciler runs on every replica. A pass that started before the job's `QuotaStore` step is ahead of `ReceiptAt` in real time only by the time the job spends on the remaining deletions, the pseudonymization, and the verification, which can be under a second. When the pass replica's clock runs ahead of the runner's by more than that, the check does not skip the user, and the window of ERASE-I12 reopens. Options:
+
+- (a) The check compares `completed_at` with the pass start minus the pipeline wait margin, which §12.8 already states covers clock skew between replicas (30 seconds by default). A skip can then also drop one checkpoint of a user whose job completed up to one margin before the pass started, whose quota data the job erased. Recommended, because it reuses the clock assumption the specification already states and adds no column.
+- (b) The pass reads its start from the Postgres primary's clock, and `Complete` records the primary's time of the completion transaction in a new column that the check reads. This removes the replica clocks from the comparison and adds a migration.
+- (c) Keep the comparison as decided and state the clock assumption in §12.8.
+
+Step 0176.S4 waits for this decision.
 
 ## Decisions
 
