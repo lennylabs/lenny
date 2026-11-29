@@ -295,7 +295,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0119](0119-agent-runtimes-only/change.md) | Agent runtimes only | `Draft` | 0 of 4 | 2 |
 | [0120](0120-anthropic-messages-api/change.md) | Anthropic Messages API compatibility | `Draft` | 0 of 3 | 9 |
 | [0121](0121-billing-resource-attribution/change.md) | Billing resource attribution | `Draft` | 0 of 7 | 10 |
-| [0122](0122-client-tools/change.md) | Client-defined tools | `Draft` | 0 of 2 | 11 |
+| [0122](0122-client-tools/change.md) | Client-defined tools | `Draft` | 0 of 2 | 10 |
 | [0123](0123-connector-authorization-and-external-memory/change.md) | Connector authorization and external memory | `Draft` | 0 of 2 | 6 |
 | [0124](0124-connector-removal/change.md) | Connector removal | `Draft` | 0 of 4 | 11 |
 | [0125](0125-decision-records/change.md) | Decision records | `Decided` | 0 of 2 | 0 |
@@ -311,7 +311,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0135](0135-message-delivery/change.md) | Message delivery | `Draft` | 0 of 5 | 57 |
 | [0136](0136-placement/change.md) | Placement | `Draft` | 0 of 8 | 18 |
 | [0137](0137-pod-lifecycle-controller/change.md) | Pod lifecycle controllers | `Draft` | 1 of 5 | 5 |
-| [0138](0138-rest-only-client-api/change.md) | REST-only client API | `Draft` | 0 of 6 | 16 |
+| [0138](0138-rest-only-client-api/change.md) | REST-only client API | `Draft` | 0 of 6 | 19 |
 | [0139](0139-runtime-protocol/change.md) | Runtime protocol | `Draft` | 0 of 3 | 23 |
 | [0140](0140-runtime-revisions/change.md) | Runtime revisions | `Draft` | 0 of 3 | 15 |
 | [0141](0141-runtime-routing/change.md) | Runtime routing | `Draft` | 0 of 4 | 3 |
@@ -319,7 +319,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0143](0143-service-account-credentials/change.md) | Service account credentials | `Draft` | 0 of 4 | 7 |
 | [0144](0144-session-derive/change.md) | Session derive | `Draft` | 0 of 1 | 5 |
 | [0145](0145-session-isolation/change.md) | Session isolation | `Draft` | 0 of 6 | 24 |
-| [0146](0146-session-lifecycle/change.md) | Session lifecycle | `Draft` | 0 of 4 | 28 |
+| [0146](0146-session-lifecycle/change.md) | Session lifecycle | `Draft` | 0 of 4 | 26 |
 | [0147](0147-tenant-derived-runtimes/change.md) | Tenant-derived runtimes | `Draft` | 0 of 13 | 10 |
 | [0148](0148-tenant-outbound-connector/change.md) | Tenant outbound connector | `Draft` | 0 of 4 | 8 |
 | [0149](0149-tenant-scoping-identity/change.md) | Tenant scoping and identity | `Draft` | 0 of 12 | 11 |
@@ -330,7 +330,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0156](0156-store-conformance-and-router-contracts/change.md) | Store conformance suites and router contracts | `Decided` | 0 of 1 | 0 |
 | [0166](0166-delegation-primitives/change.md) | Delegation as session primitives | `Decided` | 0 of 4 | 0 |
 | [0170](0170-budgets/change.md) | Budgets | `Draft` | 0 of 6 | 0 |
-| [0175](0175-session-lifecycle-model/change.md) | A formal model of the session lifecycle | `In progress` | 1 of 2 | 4 |
+| [0175](0175-session-lifecycle-model/change.md) | A formal model of the session lifecycle | `In progress` | 1 of 2 | 0 |
 | [0176](0176-erasure-waits-for-terminal-pipeline/change.md) | Erasure waits for the terminal pipeline | `In progress` | 2 of 3 | 0 |
 | [0177](0177-shared-upload-token-keys/change.md) | Shared signing keys for upload tokens and redaction receipts | `Implemented` | 4 of 5 | 0 |
 | [0178](0178-idempotency-keys-by-principal/change.md) | Idempotency keys scoped by principal | `In progress` | 2 of 6 | 0 |

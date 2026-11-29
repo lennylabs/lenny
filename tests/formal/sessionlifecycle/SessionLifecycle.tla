@@ -9,11 +9,13 @@
 (* clocks as a row field, the return state kept on a suspended row, the    *)
 (* awaiting_client_action child event at the return, and the cascade's     *)
 (* liveness over the sessions at the time of the end; and with revision    *)
-(* 27, the owner's answers of 2026-11-28: a session under an ended         *)
+(* 28, the owner's answers of 2026-11-28: a session under an ended         *)
 (* ancestor is refused every step that keeps it working and is closed at   *)
-(* its setup or restore commit (L61, decision 16 of 0175), a descendant    *)
-(* with its own suspension_requested is blocked like the others (L62), and *)
-(* a recorded suspension_requested freezes the clocks (L63).  Change 0175   *)
+(* its setup or restore commit (L61, L68, decisions 16 and 19 of 0175), a  *)
+(* descendant with its own suspension_requested is blocked like the others *)
+(* (L62), a recorded suspension_requested freezes the clocks (L63), and a  *)
+(* leave is refused only for a blocked session paused from outside the     *)
+(* leaving subtree (L66, decision 18 of 0175).  Change 0175                *)
 (* builds it; README.md maps each action to the text and the code and      *)
 (* states each property in plain words.                                    *)
 (*                                                                         *)
@@ -166,13 +168,12 @@ AdmitRow(r) == r.pod \/ Admit
 \* The close rule (SL-7, SLR-8).
 CloseOutcome(r) == IF r.st # "running" /\ r.lte = "message" THEN "completed" ELSE "cancelled"
 
-\* "Under an ended ancestor" (0146 "Terms", L61, decision 16 of 0175).  The gateway refuses such a
+\* "Under an ended ancestor" (0146 "Terms", L61 and L68, decisions 16 and 19 of 0175): an ancestor on
+\* the path that ended with closes_descendants or under close_all, whose cascade closes the session
+\* at once; the children of a let_finish end keep the let_finish rules.  The gateway refuses such a
 \* session a resume, a turn-opening message, every operation on another session, and a leave,
 \* opens no turn in it, blocks and freezes nothing of it in a walk, and closes it at a setup or
-\* restore commit.  Pending open decision O14 of 0175: decision 16 covers any ended ancestor, and O14
-\* asks whether that holds below an end under let_finish.  The model checks one reading, option (a)
-\* of O14: an ancestor that ended with closes_descendants or under close_all.  Option (b) would drop
-\* the second conjunct's restriction.  This is not a decision; the model follows the answer.
+\* restore commit.
 ClosingAnc(s) == \E x \in S : IsAnc(x, s) /\ Term(ss[x].st) /\ (ss[x].forced \/ ss[x].ope = "close_all")
 \* The same, with an ancestor that carries closes_descendants: the close at a commit passes the flag on.
 ForcedAnc(s) == \E x \in S : IsAnc(x, s) /\ Term(ss[x].st) /\ ss[x].forced
@@ -564,8 +565,9 @@ ParentClose(c) ==
 (* leave of a session that is paused or has a paused ancestor (decision 6  *)
 (* of 0175), of a session whose parent link names a terminal        *)
 (* session (decision 10), and while any session in the leaving subtree is  *)
-(* blocked (decision 11), so a leave changes no paused_ancestor_id, and   *)
-(* of a session under an ended ancestor (decision 16).                     *)
+(* blocked under a paused ancestor outside the leaving subtree (decision  *)
+(* 11 as decision 18 narrows it), so a leave changes no paused_ancestor_id, *)
+(* and of a session under an ended ancestor (decisions 16 and 19).        *)
 (***************************************************************************)
 TransferIn(c) == [ss EXCEPT ![c].par = TreeRoot(c), ![c].cip = FALSE]
 
@@ -575,7 +577,7 @@ LeaveOK(c) ==
   /\ n.leave < MaxLeave /\ NonTerm(ss[c].st) /\ ss[c].par # None
   /\ ~Term(ss[ss[c].par].st)
   /\ ss[c].st \notin Paused /\ NPA(c) = None
-  /\ \A d \in Desc(c) : ss[d].st # "blocked"
+  /\ \A d \in Desc(c) : ss[d].st = "blocked" => ss[d].pa \in Desc(c) \cup {c}
   /\ ~ClosingAnc(c)
 
 ParentTransfer(c) ==

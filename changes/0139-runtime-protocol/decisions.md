@@ -103,11 +103,9 @@ The same review's pass over 0140 restated D23, the "RV-2" paragraph, the Terms r
 
 **Recommendation: (a).** A rename has no lasting effect once the sections are successor stubs, and it would touch annotations that the area change replaces. The matching decision is open decision 5 of [`0119-agent-runtimes-only`](../0119-agent-runtimes-only/decisions.md), which owns the renames. It blocks the §5.2 and §4.7.9 rows of 0139.S1. (raised by the M3 readiness review, 2026-11-19; requested by change 0119; mirrors 0119 open decision 5)
 
-**Open decision O13 of `0175-session-lifecycle-model` on this change's rules. Open.**
-
-[`0175-session-lifecycle-model/decisions.md`](../0175-session-lifecycle-model/decisions.md#open-decisions) holds it with its options and recommendation, and 0146 and 0166 hold the leave rule it edits. Decision 11 of 0175 refuses a leave while any session in the leaving subtree is `blocked`, so a runtime in the subtree can veto its ancestors' leaves: it creates a child and sends the `external_limit` frame of "RP-9" on itself, the child becomes `blocked`, and the root's client's transfer or release of a session above it is refused until an acknowledged resume, which the runtime can repeat. The options are (a) refusing only while the subtree holds a `blocked` session whose `paused_ancestor_id` names a session outside the leaving subtree, with `409 SESSION_PAUSED` marked retryable and its `details` naming those sessions, and (b) keeping decision 11 and documenting the veto in "Trust" of "RP-9" and in "Limits". Recommendation: (a). "Trust" in "RP-9" names it.
-
 ## Decisions
+
+Open decision O13 of `0175-session-lifecycle-model`, which concerned "Trust" in "RP-9", is settled by decision 18 of 0175, the owner's answer "LS-11: ok" in chat of 2026-11-28: a leave is refused only while the leaving subtree holds a `blocked` session paused from outside it, so a runtime that suspends itself with the `external_limit` frame holds off no leave of its ancestors. The option not chosen was keeping decision 11 and documenting the veto in "Trust" and in 0146 "Limits".
 
 > **Revision 10.** [`0124-connector-removal`](../0124-connector-removal/change.md) removes connectors under the owner's decision of 2026-11-15 ("Yes, let's drop connectors."). A statement in this section about connectors, `connector:<id>`, the connector client, connector links, `deferredToolDiscovery`, `tool_progress`, or `toolProgress` that the edits of revision 10 did not rewrite is withdrawn and kept as the record. The platform statements stand.
 
