@@ -221,6 +221,7 @@ Removed in step 0182.S2, under decisions 2 and 3:
 - `docs/operator-guide/configuration.md` and `docs/reference/configuration.md` (operator): the three flags and the `platform:upload-token-signing` alias removed.
 - `docs/runbooks/upload-token-key-rotation.md` (operator): removed, with its links and its entry in `docs/runbooks/index.md`.
 - `docs/reference/metrics.md` and the audit reference (operator): `platform.upload_token_key_rotated` removed, and the `session.finalize_workspace` detail without the digest.
+- `docs/operator-guide/upgrades.md` (operator): an entry under "Release-Specific Notes" for each upgrade note below.
 - Upgrade notes for the release (operator), in the operator guide:
   - Step 0182.S1: a token minted before the upgrade stops working at once, because US-4's format check refuses the `.`-separated HMAC token and the migration marks every existing row `none`; a session in `created` at the upgrade is recreated by its client.
   - Step 0182.S2: the migration drops `platform_signing_keys`. After it, remove the `platform:upload-token-signing` entry from `kms.aliases`, revoke the gateway ServiceAccount's `Encrypt` and `Decrypt` grant on that key, and schedule the key's deletion in the KMS, and remove the three flags from any deployment that sets them, because the gateway exits on an unknown flag.
