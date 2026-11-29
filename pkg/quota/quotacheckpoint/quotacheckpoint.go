@@ -95,8 +95,8 @@ type Store interface {
 	// processing_restricted set, which it skips. The transaction that writes
 	// a tenant's rows reads each such user's row under a shared row lock on
 	// the Postgres primary before it writes that user's row, the fence user
-	// erasure relies on. A user with no registry row carries no marker and is
-	// written; a failed marker read fails the tenant's write. The periodic
+	// erasure relies on. The row of a user absent from the users table is
+	// written, and an error reading the marker fails the tenant's write. The periodic
 	// checkpoint writes through it, so a pass that read a user's counter
 	// before user erasure deleted the user's rows, and that writes while the
 	// restriction is set, does not write them again. A write that commits

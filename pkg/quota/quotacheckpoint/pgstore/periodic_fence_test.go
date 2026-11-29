@@ -68,7 +68,7 @@ func (f fixedSubjects) ListActiveSubjects(context.Context) ([]quotacheckpoint.Su
 // spec: §12.8 (Lifecycle fence and drain), §11.2
 func TestPeriodicCheckpointAfterErasureLeavesNoQuotaRowForTheUser(t *testing.T) {
 	if testing.Short() {
-		t.Skip("downloads the PostgreSQL bundle; skipped under -short")
+		t.Skip("blocked: precondition not met: the test downloads the PostgreSQL bundle, which -short excludes")
 	}
 	pg := embpostgres.New(embpostgres.Config{
 		DataDir:      t.TempDir(),
