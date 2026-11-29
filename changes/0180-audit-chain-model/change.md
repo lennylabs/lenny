@@ -103,6 +103,8 @@ None to the specification. The model and its runner are non-specification files 
 
 The `formal/` entry of `tests/README.md` names the new model, and `tests/formal/auditchain/README.md` describes it.
 
+Step 0180.S2 edits `docs/operator-guide/security.md` ("Redaction Receipt Signing Key": the rotation in two rollouts of decision 5, and the application role's control of the dead-letter state of decision 6), `docs/runbooks/audit-redaction-receipt-missing.md` (the alert during a rotation in one rollout), and `docs/operator-guide/audit-ocsf.md` (the one-snapshot read of decision 4, which an external verifier that reads the tables itself follows). The pages decision 3 touches wait for open decisions O8 and O9.
+
 ## Tests
 
 The model's checks are the tests. Their results are recorded in this file per configuration, as 0169 records its results.
