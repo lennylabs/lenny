@@ -13,19 +13,25 @@ import (
 	"strings"
 )
 
-// credentialSuffixes are the endings, compared without case, of a JSON
-// field name that names a credential.
-var credentialSuffixes = []string{"token", "secret", "password", "apikey", "credential"}
+// credentialSuffixes are the endings, compared without case and without
+// underscores and hyphens, of a JSON field name that names a credential. A
+// bare "tokens" or "key" is left out, because names such as inputTokens and
+// idempotencyKey count or name something else.
+var credentialSuffixes = []string{
+	"token", "secret", "password", "apikey", "credential",
+	"secretkey", "accesskey", "privatekey", "signingkey", "sdkkey",
+	"credentials", "secrets", "passwords",
+}
 
 // capabilityURLNames are the JSON field names, compared without case, of a
 // URL that grants access by its possession.
 var capabilityURLNames = []string{"signedurl", "presignedurl", "uploadurl", "downloadurl", "capabilityurl"}
 
 // IsCredentialName reports whether name, a JSON field name, names a
-// credential: it ends, without case, in token, secret, password, apikey, or
-// credential, or it is the name of a capability URL.
+// credential: compared without case and without underscores and hyphens, it
+// ends in one of credentialSuffixes, or it is the name of a capability URL.
 func IsCredentialName(name string) bool {
-	n := strings.ToLower(name)
+	n := strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(name))
 	for _, s := range credentialSuffixes {
 		if strings.HasSuffix(n, s) {
 			return true

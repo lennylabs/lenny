@@ -372,7 +372,7 @@ packages:
     - package: pkg/gateway/api/deprecation
       count: 5
     - package: pkg/gateway/api/pipeline
-      count: 21
+      count: 25
     - package: pkg/gateway/api/ratelimit
       count: 49
     - package: pkg/gateway/api/recover
@@ -612,7 +612,7 @@ packages:
     - package: pkg/idempotency
       count: 16
     - package: pkg/idempotency/idempotencymw
-      count: 89
+      count: 96
     - package: pkg/idempotency/idempotencymw/pgstore
       count: 2
     - package: pkg/kms
@@ -1186,7 +1186,7 @@ packages:
     - package: tests/contract/rest_circuitbreaker
       count: 6
     - package: tests/contract/rest_idempotency
-      count: 25
+      count: 27
     - package: tests/contract/rest_mcp_consistency
       count: 74
     - package: tests/contract/rest_openai_chat
@@ -1250,7 +1250,7 @@ packages:
     - package: tests/static/chart
       count: 99
     - package: tests/static/lint
-      count: 20
+      count: 21
     - package: tests/static/structure
       count: 100
     - package: tests/testinfra/ackruntime
