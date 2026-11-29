@@ -95,6 +95,20 @@ type Principal struct {
 	// spec: §13.3 "Lenny JWT claim structure" (the `act` row); §15
 	// "Shared Adapter Types" CallerIdentity.Act.
 	Act *jwt.ActorClaim
+
+	// Source is the verifier path that authenticated the principal: the
+	// member of the bearer verifier that accepted the token (auth.SourceLenny
+	// or auth.SourceIdP), auth.SourceService on the service-identity path,
+	// auth.SourceDev on the dev-headers path, and auth.SourceAgent on a
+	// platform tool call from a session's pod. It is never derived from the
+	// principal's claims.
+	Source auth.PrincipalSource
+
+	// Client is the client application an identity-provider token names:
+	// its `azp` claim, or its `client_id` claim when it has no `azp`. It is
+	// empty for every other source. The §11.5 idempotency row records it as
+	// the storing credential's client, outside the record scope.
+	Client string
 }
 
 // HasRole reports whether p holds r. Endpoints that gate behaviour on
@@ -495,7 +509,7 @@ func (m *middleware) serveBearer(w http.ResponseWriter, r *http.Request, token s
 			map[string]any{"reason": "auth_not_configured"})
 		return
 	}
-	claims, err := m.opts.Verifier.Verify(token)
+	claims, source, err := jwt.VerifyWithSource(m.opts.Verifier, token)
 	if err != nil {
 		// §25.4: `lenny-ops` presents a projected ServiceAccount token rather
 		// than a Lenny-minted JWT, so a token the JWT verifier rejects may
@@ -601,6 +615,10 @@ func (m *middleware) serveBearer(w http.ResponseWriter, r *http.Request, token s
 		// spec: §13.3 — carry the delegating actor of an
 		// a2a_delegation bearer onto the principal. F-13.3.23.
 		Act: copyActor(claims.Act),
+		// The source is the verifier member that accepted
+		// the token.
+		Source: source,
+		Client: idpClient(claims, source),
 	}
 	// spec: §10.2 — the platform-managed user→role mapping
 	// takes precedence over OIDC-derived roles. When the resolver
@@ -692,6 +710,7 @@ func (m *middleware) serveServiceIdentity(w http.ResponseWriter, r *http.Request
 		// trail by caller_type "service".
 		CallerType: serviceCallerType,
 		Roles:      append([]auth.Role(nil), id.Roles...),
+		Source:     auth.SourceService,
 	}
 	ctx := WithCredential(WithPrincipal(r.Context(), p), bearerCredential(r))
 	r = r.WithContext(ctx)
@@ -701,6 +720,22 @@ func (m *middleware) serveServiceIdentity(w http.ResponseWriter, r *http.Request
 	}
 	m.inner.ServeHTTP(w, r)
 	return true
+}
+
+// idpClient returns the client application an identity-provider token
+// names, its `azp` claim or, without one, its `client_id` claim (RFC 9068),
+// and the empty string for a token of any other source. The §11.5
+// idempotency row records it to attribute a stored response.
+//
+// spec: §11.5 (Idempotency)
+func idpClient(c jwt.Claims, src auth.PrincipalSource) string {
+	if src != auth.SourceIdP {
+		return ""
+	}
+	if azp := c.ClaimString("azp"); azp != "" {
+		return azp
+	}
+	return c.ClaimString("client_id")
 }
 
 // serviceCallerType is the §25.4 `caller_type` a platform service account's
@@ -723,6 +758,7 @@ func (m *middleware) serveDevHeaders(w http.ResponseWriter, r *http.Request) {
 	p := Principal{
 		Subject:  r.Header.Get("X-Lenny-User-ID"),
 		TenantID: tenant.TenantID,
+		Source:   auth.SourceDev,
 	}
 	if m.opts.AllowDevRoles {
 		p.Roles = parseRolesHeader(r.Header.Get("X-Lenny-Roles"))

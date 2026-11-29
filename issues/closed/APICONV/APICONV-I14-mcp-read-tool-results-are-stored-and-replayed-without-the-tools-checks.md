@@ -1,10 +1,12 @@
 ---
 id: APICONV-I14
-status: planned
+status: closed
 kind: build-gap
 severity: medium
 requirements: []
 change: 0178.S4
+closed: fixed
+closed-by: 0178.S4
 ---
 
 # `/mcp` stores the result of any edge MCP tool under an idempotency key and replays it without the tool's checks

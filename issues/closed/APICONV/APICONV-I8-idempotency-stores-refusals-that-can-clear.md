@@ -1,10 +1,12 @@
 ---
 id: APICONV-I8
-status: planned
+status: closed
 change: 0178.S4
 kind: build-gap
 severity: low
 requirements: []
+closed: fixed
+closed-by: 0178.S4
 ---
 
 # The idempotency middleware stores refusals that can clear and replays them for 24 hours

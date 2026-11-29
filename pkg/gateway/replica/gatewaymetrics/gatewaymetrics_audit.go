@@ -107,6 +107,11 @@ type auditMetrics struct {
 	// `forward_refused` (a §29.3 Forwarding rule 6 or rule 7
 	// TARGET_NOT_READY refusal). spec: §11.5; F-11.5.3.
 	idempotencyCacheSkipped *prometheus.CounterVec
+	// idempotencyReplayOtherCredential counts replays of a stored
+	// idempotent response to a request whose credential differs from the
+	// one that stored the record, labelled by tenant and principal source
+	// (§11.5).
+	idempotencyReplayOtherCredential *prometheus.CounterVec
 }
 
 // newAuditMetrics constructs, registers, and materializes the audit metric subsystem
@@ -133,6 +138,15 @@ func newAuditMetrics(reg *prometheus.Registry) (auditMetrics, error) {
 		Name: "lenny_idempotency_cache_skipped_total",
 		Help: "§11.5 idempotency-key cache writes the middleware declined by policy.",
 	}, []string{"tenant_id", "reason"})
+	if err != nil {
+		return m, err
+	}
+	// §11.5 — `lenny_idempotency_replay_other_credential_total` counts
+	// replays of a stored response by another credential of the subject.
+	idempotencyReplayOtherCredential, err := metrics.NewCounter(prometheus.CounterOpts{
+		Name: "lenny_idempotency_replay_other_credential_total",
+		Help: "§11.5 idempotent replays to a request whose jti or identity-provider client differs from the storing credential.",
+	}, []string{"tenant_id", "source"})
 	if err != nil {
 		return m, err
 	}
@@ -252,6 +266,7 @@ func newAuditMetrics(reg *prometheus.Registry) (auditMetrics, error) {
 	}
 	reg.MustRegister(idempotencyCacheWriteFailures,
 		idempotencyCacheSkipped,
+		idempotencyReplayOtherCredential,
 		auditChainIntegrity,
 		auditGrantDrift,
 		auditOCSFTranslationFailed,
@@ -282,5 +297,6 @@ func newAuditMetrics(reg *prometheus.Registry) (auditMetrics, error) {
 	m.platformAuditRegionUnresolvable = platformAuditRegionUnresolvable
 	m.idempotencyCacheWriteFailures = idempotencyCacheWriteFailures
 	m.idempotencyCacheSkipped = idempotencyCacheSkipped
+	m.idempotencyReplayOtherCredential = idempotencyReplayOtherCredential
 	return m, nil
 }

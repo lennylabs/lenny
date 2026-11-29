@@ -34,5 +34,7 @@ func (Callers) RequestCaller(ctx context.Context) (seam.Caller, bool) {
 		Groups:     slices.Clone(p.Groups),
 		JTI:        p.JTI,
 		Origin:     p.Origin,
+		Source:     string(p.Source),
+		Client:     p.Client,
 	}, true
 }

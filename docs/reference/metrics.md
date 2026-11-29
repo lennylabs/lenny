@@ -253,6 +253,12 @@ These are derived from credential lifecycle counters, not directly named in the 
 | Delegation depth distribution | Histogram | -- | Distribution of delegation depths across trees. | Operational monitoring. |
 | Delegation tree size distribution | Histogram | -- | Distribution of tree sizes. | Operational monitoring. |
 
+### Idempotency metrics
+
+| Metric | Type | Labels | Description |
+|:-------|:-----|:-------|:------------|
+| `lenny_idempotency_replay_other_credential_total` | Counter | `tenant_id`, `source` | A stored idempotent response replayed to a request whose credential differs from the one that stored it: another `jti`, or another identity-provider client (`azp`, else `client_id`). `source` is the principal source of the replaying request: `lenny`, `idp`, `agent`, `service`, or `dev`. A replay between two credentials that carry neither value is not counted. See [Security](../operator-guide/security.md#data-classification). |
+
 ### Delegation tree recovery metrics
 
 | Metric | Type | Labels | Description |

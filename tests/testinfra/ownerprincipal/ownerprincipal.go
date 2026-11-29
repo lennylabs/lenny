@@ -13,9 +13,12 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/lennylabs/lenny/pkg/auth"
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
+	"github.com/lennylabs/lenny/pkg/gateway/api/pipeline"
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/gateway/seam"
+	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 )
 
@@ -24,9 +27,11 @@ const Alice = "alice@acme.com"
 
 // Context returns ctx carrying a principal whose Subject is subject and
 // whose tenant is empty, so the tenant still resolves from the caller's
-// service tenant or the X-Lenny-Tenant-ID dev header.
+// service tenant or the X-Lenny-Tenant-ID dev header. The principal stands
+// for a Lenny bearer of the subject that is bound to no session: its source
+// is lenny.
 func Context(ctx context.Context, subject string) context.Context {
-	return authmw.WithPrincipal(ctx, authmw.Principal{Subject: subject})
+	return authmw.WithPrincipal(ctx, authmw.Principal{Subject: subject, Source: auth.SourceLenny})
 }
 
 // Subject returns the Subject of the principal on ctx, or "" when ctx
@@ -52,20 +57,41 @@ func Wrap(h http.Handler, subject string) http.Handler {
 	})
 }
 
-// Scope is the idempotency record scope resolver for a suite that mounts the
-// idempotency middleware or the MCP idempotency hook without the gateway's
-// auth middleware. It returns the subject and the bound session of the
-// principal on the request context, as the gateway's resolver does, and the
-// principal's tenant, or the X-Lenny-Tenant-ID dev header when the
-// principal carries none, because Context leaves the tenant empty. Mount the
-// idempotency middleware inside Wrap so the principal is on the context.
-func Scope(r *http.Request) (tenantID, subject, sessionID string) {
-	p, _ := authmw.FromContext(r.Context())
-	tenantID = p.TenantID
-	if tenantID == "" {
-		tenantID = r.Header.Get("X-Lenny-Tenant-ID")
+// Scope is the idempotency principal resolver for a suite that mounts the
+// idempotency middleware or the MCP idempotency hook. It reads the caller
+// through the API front's caller resolution (pipeline.Callers), as the
+// gateway's resolver does: the subject, the principal source, and the
+// session dimension of the principal on the request context. The tenant is the
+// principal's tenant, or the X-Lenny-Tenant-ID dev header when the principal
+// carries none, because Context leaves the tenant empty. Mount the
+// idempotency middleware inside Wrap or the auth middleware so the principal
+// is on the context.
+func Scope(r *http.Request) idempotency.Key {
+	c, _ := pipeline.Callers{}.RequestCaller(r.Context())
+	k := idempotency.Key{TenantID: c.TenantID, Subject: c.Subject, Source: c.Source, SessionID: c.SessionID}
+	if k.TenantID == "" {
+		k.TenantID = r.Header.Get("X-Lenny-Tenant-ID")
 	}
-	return tenantID, p.Subject, p.SessionID
+	return k
+}
+
+// Credential is the idempotency credential resolver for a suite that
+// mounts the idempotency lookup: the jti and the client of the caller the
+// API front's caller resolution reads, as the gateway's resolver does.
+func Credential(r *http.Request) idempotency.Credential {
+	c, _ := pipeline.Callers{}.RequestCaller(r.Context())
+	return idempotency.Credential{JTI: c.JTI, Client: c.Client}
+}
+
+// RecordKey is the idempotency record key a keyed POST to path from
+// subject's Context principal in tenant files value under, when the
+// idempotency middleware has no route resolver and so scopes the request by
+// its literal path.
+func RecordKey(tenant, subject, path, value string) idempotency.Key {
+	return idempotency.Key{
+		TenantID: tenant, Subject: subject, Source: string(auth.SourceLenny),
+		Method: http.MethodPost, Route: path, Value: value,
+	}
 }
 
 // UserHeader is the request header WrapFromHeader reads the caller's subject

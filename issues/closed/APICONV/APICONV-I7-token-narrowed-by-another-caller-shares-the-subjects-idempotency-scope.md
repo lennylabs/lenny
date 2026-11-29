@@ -1,10 +1,12 @@
 ---
 id: APICONV-I7
-status: planned
+status: closed
 change: 0178.S3
 kind: spec-defect
 severity: low
 requirements: []
+closed: fixed
+closed-by: 0178.S3
 ---
 
 # A token that another caller narrows for a user shares that user's idempotency scope

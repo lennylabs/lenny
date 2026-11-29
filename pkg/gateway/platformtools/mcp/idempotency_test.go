@@ -24,7 +24,7 @@ func rpcWithTenant(t *testing.T, h http.Handler, tenant, body string) *httptest.
 	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader([]byte(body)))
 	req.Header.Set("Content-Type", "application/json")
 	if tenant != "" {
-		req = withCaller(req, seam.Caller{TenantID: tenant, Subject: "alice"})
+		req = withCaller(req, seam.Caller{TenantID: tenant, Subject: "alice", Source: "lenny"})
 	}
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
@@ -237,11 +237,10 @@ func TestMCPIdempotency_NoKeyFallsThrough_spec_11_5(t *testing.T) {
 	}
 }
 
-// spec: §11.5 — the per-tool key namespacing prevents REST
-// and MCP cross-transport collisions. A REST "abc-123" and an MCP
-// "abc-123" map to distinct rows. The MCP key is "mcp/<tool>/<caller>"
-// per pkg/gateway/mcp/idempotency.go's mcpKey helper. Regression
-// guard. Closes F-11.5.1.
+// spec: §11.5 — the per-tool route prevents REST and MCP
+// cross-transport collisions. A REST "abc-123" and an MCP "abc-123" map
+// to distinct rows, because the MCP record's route is "mcp:<tool>".
+// Regression guard. Closes F-11.5.1.
 func TestMCPIdempotency_KeyNamespacing_spec_11_5(t *testing.T) {
 	store := idempotencymw.NewMemoryStore()
 	s := mcp.NewServer()
@@ -257,12 +256,14 @@ func TestMCPIdempotency_KeyNamespacing_spec_11_5(t *testing.T) {
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lenny/create_session","arguments":{"runtimeRef":"echo","idempotencyKey":"shared"}}}`
 	_ = rpcWithTenant(t, s.Handler(), "acme", body)
 
-	// The row for the REST surface ("shared") must NOT exist; only the
-	// MCP-namespaced row ("mcp/lenny/create_session/shared") should.
-	if _, found, err := store.Get(context.Background(), aliceScope("shared")); err != nil || found {
+	// The row under the REST route of the JSON-RPC POST must NOT exist;
+	// only the row under the tool's route should.
+	rest := aliceScope("lenny/create_session", "shared")
+	rest.Route = "/mcp"
+	if _, found, err := store.Get(context.Background(), rest); err != nil || found {
 		t.Errorf("rest-keyed row should not exist: found=%v err=%v", found, err)
 	}
-	if _, found, err := store.Get(context.Background(), aliceScope("mcp/lenny/create_session/shared")); err != nil || !found {
+	if _, found, err := store.Get(context.Background(), aliceScope("lenny/create_session", "shared")); err != nil || !found {
 		t.Errorf("mcp-namespaced row should exist: found=%v err=%v", found, err)
 	}
 }

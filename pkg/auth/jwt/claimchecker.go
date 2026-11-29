@@ -70,6 +70,12 @@ func (c *ClaimChecker) Verify(token string) (Claims, error) {
 	if err != nil {
 		return Claims{}, err
 	}
+	return c.check(claims)
+}
+
+// check applies the expected iss and aud to claims the inner verifier
+// accepted.
+func (c *ClaimChecker) check(claims Claims) (Claims, error) {
 	if c.expected.Issuer != "" && claims.Issuer != c.expected.Issuer {
 		return Claims{}, &VerifyError{
 			Reason: "issuer_mismatch",

@@ -52,7 +52,7 @@ func TestMCPIdempotencyStoresNoCredentialAndReplaysIt(t *testing.T) {
 
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lenny/create_session","arguments":{"runtimeRef":"echo","idempotencyKey":"abc-123"}}}`
 	r1 := rpcWithTenant(t, s.Handler(), "acme", body)
-	rec, found, err := store.Get(context.Background(), aliceScope("mcp/lenny/create_session/abc-123"))
+	rec, found, err := store.Get(context.Background(), aliceScope("lenny/create_session", "abc-123"))
 	if err != nil || !found {
 		t.Fatalf("Get: found=%v err=%v", found, err)
 	}

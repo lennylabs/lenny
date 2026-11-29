@@ -74,6 +74,7 @@ runGateway:
       w.tenantErasersAfterSessions
     w.newTenantSessionTerminator
   w.buildHTTPSurface
+    w.idempotencyRequestStore
     w.adminRouter.RegisterRoutes
     w.connectors.List
     w.pools.Get
@@ -94,7 +95,7 @@ runGateway:
     defer cancel
     w.WriteHeader
     w.Write
-    w.idempotencyStore
+    w.idempotencyRequestStore
   w.buildHolderForwardServer
     w.responsesHandler.Handler
     w.apiRoutes.Handler
