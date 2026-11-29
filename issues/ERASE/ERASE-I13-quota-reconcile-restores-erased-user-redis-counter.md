@@ -21,8 +21,8 @@ requirements: []
 
 ## Gap
 
-A reconcile that reads the user's checkpoint row before the Postgres delete and restores the Redis key after the Redis delete recreates `t:{tenant}:quota:tokens:{user}:{window}` under the raw user id, and the key stays until its window's TTL expires.
+A reconcile that reads the user's checkpoint row before the Postgres delete and restores the Redis key after the Redis delete recreates `t:{tenant}:quota:tokens:{user}:{window}` under the raw user id, and the key stays until its window's TTL expires. When the user id is active again more than one pipeline wait margin after the job completed, the periodic quota checkpoint reads the restored counter and writes a `token_usage_checkpoint` row that carries the usage from before the erasure, and nothing deletes that row (found by the security review of step 0176.S4 on 2026-11-29).
 
 ## Suggested resolution
 
-Options: (a) the reconcile reads the user's marker on the primary `FOR SHARE` before each per-user restore and skips a restricted user (recommended, the same fence as the periodic checkpoint); (b) the quota eraser deletes the Postgres rows before the Redis counter and deletes the Redis counter again last; (c) name the reconcile under *Periodic writers.* and state the residue.
+Options: (a) the reconcile reads the user's marker on the primary `FOR SHARE` before each per-user restore and skips a restricted user, and, as step 0176.S4 does for the periodic checkpoint, also skips a user whose erasure job completed at or after the reconcile's start minus the pipeline wait margin, because a restore that commits after the job completed finds the marker clear (recommended, the same fence as the periodic checkpoint); (b) the quota eraser deletes the Postgres rows before the Redis counter and deletes the Redis counter again last; (c) name the reconcile under *Periodic writers.* and state the residue.
