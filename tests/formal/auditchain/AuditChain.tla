@@ -42,13 +42,28 @@ CONSTANTS
   MaxRotSteps,      \* operator rotation steps per behavior
   NReplicas,        \* gateway replicas, each with its own receipt key configuration
   RunVerifiers,     \* TRUE: run the multi-statement query and window verifiers
-  WindowN           \* rows the periodic window check reads
+  WindowN,          \* rows the periodic window check reads
+  ChainStart,       \* where the verifiers start their link checks:
+                    \*   "first"    the first row read (as built before 0180.S2)
+                    \*   "cutoff"   the oldest row whose created_at the retention window holds
+                    \*   "ordinary" the first row that is not a gdpr.* row
+  SweepPrefix,      \* TRUE: the sweep deletes an old row only below the first ordinary row it keeps
+  TsJitter,         \* TRUE: an appended row's created_at may lag the clock by one step
+  VerifierLag,      \* steps by which the verifiers' retention cutoff lags the clock
+  QuerySnapshot,    \* TRUE: the audit query reads rows and receipts in one snapshot (decision 4)
+  TriggerSeqCheck,  \* TRUE: the INSERT trigger also refuses a sequence number not above the tail's
+  SweepGuard        \* "none"; "lock": the sweep takes the tenant's advisory lock; "keepTail": it keeps the newest row
 
 ASSUME Variant \in {"S3", "Main"}
 ASSUME TriggerMode \in {"none", "naive", "receiptAware"}
 ASSUME Adversary \in {"none", "app", "erasure", "signer", "dba"}
 ASSUME Rotation \in {"none", "OneRollout", "VerifyFirst"}
 ASSUME BatchSize \in {1, 2}
+ASSUME ChainStart \in {"first", "cutoff", "ordinary"}
+ASSUME SweepPrefix \in BOOLEAN /\ TsJitter \in BOOLEAN /\ QuerySnapshot \in BOOLEAN
+ASSUME VerifierLag \in Nat
+ASSUME TriggerSeqCheck \in BOOLEAN
+ASSUME SweepGuard \in {"none", "lock", "keepTail"}
 
 Genesis == <<"genesis">>
 NoKey == "none"
@@ -105,19 +120,20 @@ VARIABLES
   clock, sweeps,
   wpc, wleft, wbatch, wtail, wlink, wseq, wbuf, aborts, refused,
   jpc, jsel, jnew, jkey, jrep, jobFail,
-  qpc, qrows, qrA, wvpc, wvrows, alarms,
+  qpc, qrows, qrA, qcut, wvpc, wvrows, wvstart, alarms,
   rcfg, dcfg, rotSteps, rotPhase,
-  tamper
+  tamper,
+  advTail             \* ghost: rows the adversary appended linked to the tail (limit L1)
 
 vars == <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps,
           wpc, wleft, wbatch, wtail, wlink, wseq, wbuf, aborts, refused,
           jpc, jsel, jnew, jkey, jrep, jobFail,
-          qpc, qrows, qrA, wvpc, wvrows, alarms,
-          rcfg, dcfg, rotSteps, rotPhase, tamper>>
+          qpc, qrows, qrA, qcut, wvpc, wvrows, wvstart, alarms,
+          rcfg, dcfg, rotSteps, rotPhase, tamper, advTail>>
 
 wvars == <<wpc, wleft, wbatch, wtail, wlink, wseq, wbuf, aborts, refused>>
 jvars == <<jpc, jsel, jnew, jkey, jrep, jobFail>>
-vvars == <<qpc, qrows, qrA, wvpc, wvrows, alarms>>
+vvars == <<qpc, qrows, qrA, qcut, wvpc, wvrows, wvstart, alarms>>
 kvars == <<rcfg, dcfg, rotSteps, rotPhase>>
 
 InitCfg == [sign |-> "K1", verify |-> NoKey, retired |-> {}]
@@ -145,7 +161,9 @@ TrigLink(f, rc) ==
   IF DOMAIN f = {} THEN Genesis
   ELSE IF TriggerMode = "naive" THEN H(Max(DOMAIN f), f[Max(DOMAIN f)])
   ELSE VLink(f, rc, Max(DOMAIN f))
-TriggerAdmits(f, rc, prev) == TriggerMode = "none" \/ prev = TrigLink(f, rc)
+TriggerAdmits(f, rc, s, prev) ==
+  /\ TriggerMode = "none" \/ prev = TrigLink(f, rc)
+  /\ TriggerSeqCheck => \A x \in DOMAIN f : x < s
 
 (***************************************************************************)
 (* The verifiers, as functions of the rows and receipts they read.         *)
@@ -168,24 +186,44 @@ QContentOK(f, rcA, rcB, T, s) ==
 QLinkOK(f, rcA, s) ==
   IF Below(f, s) = {} THEN f[s].prev = Genesis
   ELSE f[s].prev = QHash(f, rcA, Max(Below(f, s)))
-QRowBroken(f, rcA, rcB, T, s) == ~QContentOK(f, rcA, rcB, T, s) \/ ~QLinkOK(f, rcA, s)
-QBroken(f, rcA, rcB, T) == \E s \in DOMAIN f : QRowBroken(f, rcA, rcB, T, s)
-QGap(f, rcA, rcB, T) ==
-  \E s \in DOMAIN f : ~QRowBroken(f, rcA, rcB, T, s) /\ Below(f, s) # {}
-                      /\ Max(Below(f, s)) # s - 1
+
+(* Where the verifiers start their link checks (decision 3 of change 0180, *)
+(* and its open decision O8). VCut is the verifiers' retention cutoff: the *)
+(* clock, or the clock lagging by VerifierLag steps, which stands for a    *)
+(* verifier whose audit.retentionDays was raised or whose clock is behind. *)
+(* A row before the start is checked alone: its content and its receipt.  *)
+(* The start row carries the genesis sentinel only when it is sequence     *)
+(* number 1; under "first" the first row read always carries it.          *)
+VCut == IF clock >= VerifierLag THEN clock - VerifierLag ELSE 0
+StartSet(f, cut) ==
+  CASE ChainStart = "first" -> DOMAIN f
+    [] ChainStart = "cutoff" -> {s \in DOMAIN f : f[s].ts >= cut}
+    [] ChainStart = "ordinary" -> {s \in DOMAIN f : ~f[s].g}
+Start(f, cut) == IF StartSet(f, cut) = {} THEN MaxSeq + 1 ELSE Min(StartSet(f, cut))
+QLinkChecked(f, rcA, st, s) ==
+  IF s < st THEN TRUE
+  ELSE IF s = st THEN (ChainStart = "first" \/ s = 1) => f[s].prev = Genesis
+  ELSE f[s].prev = QHash(f, rcA, Max(Below(f, s)))
+QRowBroken(f, rcA, rcB, T, cut, s) ==
+  ~QContentOK(f, rcA, rcB, T, s) \/ ~QLinkChecked(f, rcA, Start(f, cut), s)
+QBroken(f, rcA, rcB, T, cut) == \E s \in DOMAIN f : QRowBroken(f, rcA, rcB, T, cut, s)
 
 (* WBroken is verifyChainWindow over the newest WindowN rows               *)
 (* (CheckChainContinuityRecent, run by the periodic check): links only,    *)
 (* the genesis sentinel asserted only for sequence number 1. Under S3 the  *)
 (* window applies receipts to redaction-marked rows (applyChainReceipts);  *)
 (* under Main it does not.                                                 *)
+(* The window check reads the start in the statement that reads the rows; *)
+(* under "first" the start is the first row of the table, which keeps the  *)
+(* check as built: the sentinel at sequence number 1, links from Min(W).   *)
 WindowOf(f) == {s \in DOMAIN f : Cardinality(Above(f, s)) < WindowN}
 WLink(f, rc, s) == IF Variant = "S3" THEN VLink(f, rc, s) ELSE H(s, f[s])
-WBroken(f, rc) ==
-  LET W == WindowOf(f) IN
+WBrokenSt(f, rc, st) ==
+  LET W == DOMAIN f IN
   /\ W # {}
-  /\ \/ (Min(W) = 1 /\ f[1].prev # Genesis)
-     \/ \E s \in W \ {Min(W)} : f[s].prev # WLink(f, rc, Max({x \in W : x < s}))
+  /\ \/ (st = 1 /\ 1 \in W /\ f[1].prev # Genesis)
+     \/ \E s \in W \ {Min(W)} : s > st /\ f[s].prev # WLink(f, rc, Max({x \in W : x < s}))
+WBroken(f, rc) == WBrokenSt([s \in WindowOf(f) |-> f[s]], rc, Start(f, VCut))
 
 (* Missing is CheckRedactionReceipts, the periodic receipt scan: rows that  *)
 (* carry the marker or have a receipt, whose receipt is absent, does not   *)
@@ -195,7 +233,7 @@ Missing(f, rc, T) ==
   {s \in DOMAIN f : (f[s].m \/ s \in DOMAIN rc) /\
                     ~(s \in DOMAIN rc /\ rc[s].new = H(s, f[s]) /\ rc[s].signed /\ rc[s].key \in T)}
 
-Detected(T) == QBroken(log, rcpt, rcpt, T) \/ WBroken(log, rcpt) \/ Missing(log, rcpt, T) # {}
+Detected(T) == QBroken(log, rcpt, rcpt, T, VCut) \/ WBroken(log, rcpt) \/ Missing(log, rcpt, T) # {}
 
 (***************************************************************************)
 (* Initial state.                                                          *)
@@ -227,14 +265,17 @@ Init ==
   /\ qpc = IF RunVerifiers THEN "idle" ELSE "done"
   /\ qrows = EmptyF
   /\ qrA = EmptyF
+  /\ qcut = 0
   /\ wvpc = IF RunVerifiers THEN "idle" ELSE "done"
   /\ wvrows = EmptyF
+  /\ wvstart = 0
   /\ alarms = {}
   /\ rcfg = [r \in Replicas |-> InitCfg]
   /\ dcfg = InitCfg
   /\ rotSteps = 0
   /\ rotPhase = "A"
   /\ tamper = 0
+  /\ advTail = {}
 
 (***************************************************************************)
 (* Appends: sealAndInsert under Append, AppendInTx, and AppendBatch        *)
@@ -254,7 +295,7 @@ WLock(p) ==
   /\ wbatch' = [wbatch EXCEPT ![p] = IF p \in JobIds THEN 1 ELSE BatchSize]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, clock, sweeps, wleft, wtail, wlink,
                  wseq, wbuf, aborts, refused>>
-  /\ UNCHANGED <<jvars, vvars, kvars, tamper>>
+  /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail>>
 
 \* scanTail, first statement: the highest-sequence row the transaction sees.
 WReadTail(p) ==
@@ -266,7 +307,7 @@ WReadTail(p) ==
   /\ wpc' = [wpc EXCEPT ![p] = "tail"]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wleft, wbatch,
                  wlink, wseq, wbuf, aborts, refused>>
-  /\ UNCHANGED <<jvars, vvars, kvars, tamper>>
+  /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail>>
 
 \* scanTail, second statement under S3 (tailReceiptHash) for a
 \* redaction-marked tail, then LinkHash.
@@ -280,7 +321,7 @@ WReadTailReceipt(p) ==
   /\ wpc' = [wpc EXCEPT ![p] = "rcpt"]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wleft, wbatch,
                  wtail, wseq, wbuf, aborts, refused>>
-  /\ UNCHANGED <<jvars, vvars, kvars, tamper>>
+  /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail>>
 
 \* SELECT nextval: outside the transaction's rollback.
 WNextVal(p) ==
@@ -291,7 +332,7 @@ WNextVal(p) ==
   /\ wpc' = [wpc EXCEPT ![p] = "seq"]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, lockH, clock, sweeps, wleft, wbatch, wtail,
                  wlink, wbuf, aborts, refused>>
-  /\ UNCHANGED <<jvars, vvars, kvars, tamper>>
+  /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail>>
 
 \* The INSERT. The row is visible to its own transaction only. It fails on
 \* a committed row at the same key, and on the trigger's prev_hash check
@@ -302,10 +343,11 @@ WNextVal(p) ==
 WInsert(p) ==
   /\ wpc[p] = "seq"
   /\ TriggerMode # "none" => lockH \in {0, p}
-  /\ \E dl \in (IF p \in JobIds \/ NJobs = 0 THEN {FALSE} ELSE BOOLEAN) :
+  /\ \E dl \in (IF p \in JobIds \/ NJobs = 0 THEN {FALSE} ELSE BOOLEAN),
+        ts \in (IF TsJitter /\ clock > 0 THEN {clock - 1, clock} ELSE {clock}) :
        LET r == Row(wlink[p], IF p \in JobIds THEN <<"g">> ELSE <<"e">>,
-                    FALSE, p \in JobIds, dl, clock)
-           ok == wseq[p] \notin DOMAIN log /\ TriggerAdmits(View(p), rcpt, r.prev)
+                    FALSE, p \in JobIds, dl, ts)
+           ok == wseq[p] \notin DOMAIN log /\ TriggerAdmits(View(p), rcpt, wseq[p], r.prev)
        IN IF ok
           THEN /\ wbuf' = [wbuf EXCEPT ![p] = Put(wbuf[p], wseq[p], r)]
                /\ IF wbatch[p] > 1
@@ -323,7 +365,7 @@ WInsert(p) ==
                /\ jpc' = IF p \in JobIds THEN [jpc EXCEPT ![p] = "done"] ELSE jpc
                /\ UNCHANGED wbatch
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, clock, sweeps, wtail, wlink, wseq, aborts>>
-  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper>>
+  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper, advTail>>
 
 \* COMMIT: the rows become visible at once and the lock is released.
 WCommit(p) ==
@@ -336,7 +378,7 @@ WCommit(p) ==
   /\ wpc' = [wpc EXCEPT ![p] = "idle"]
   /\ jpc' = IF p \in JobIds THEN [jpc EXCEPT ![p] = "done"] ELSE jpc
   /\ UNCHANGED <<rcpt, gRcpt, nseq, clock, sweeps, wbatch, wtail, wlink, wseq, aborts, refused>>
-  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper>>
+  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper, advTail>>
 
 \* A failed statement or COMMIT, or a lost connection: ROLLBACK. The
 \* sequence value already drawn is not returned.
@@ -350,7 +392,7 @@ WAbort(p) ==
   /\ wpc' = [wpc EXCEPT ![p] = "idle"]
   /\ jpc' = IF p \in JobIds THEN [jpc EXCEPT ![p] = "done"] ELSE jpc
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, clock, sweeps, wbatch, wtail, wlink, wseq, refused>>
-  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper>>
+  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper, advTail>>
 
 \* The sequence is exhausted for the model's bound: the writer stops.
 WExhausted(p) ==
@@ -361,7 +403,7 @@ WExhausted(p) ==
   /\ wpc' = [wpc EXCEPT ![p] = "idle"]
   /\ jpc' = IF p \in JobIds THEN [jpc EXCEPT ![p] = "done"] ELSE jpc
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, clock, sweeps, wbatch, wtail, wlink, wseq, aborts, refused>>
-  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper>>
+  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper, advTail>>
 
 (***************************************************************************)
 (* Erasure jobs: RedactForUser and redactRow in                            *)
@@ -382,7 +424,7 @@ JSelect(j) ==
             /\ jrep' = [jrep EXCEPT ![j] = r]
             /\ jpc' = [jpc EXCEPT ![j] = "sel"]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars>>
-  /\ UNCHANGED <<jnew, jkey, jobFail, vvars, kvars, tamper>>
+  /\ UNCHANGED <<jnew, jkey, jobFail, vvars, kvars, tamper, advTail>>
 
 \* signReceipt: KMS Sign under the key platform:audit-signing names on the
 \* job's replica.
@@ -392,7 +434,7 @@ JSign(j) ==
   /\ jkey' = [jkey EXCEPT ![j] = rcfg[jrep[j]].sign]
   /\ jpc' = [jpc EXCEPT ![j] = "signed"]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars>>
-  /\ UNCHANGED <<jsel, jrep, jobFail, vvars, kvars, tamper>>
+  /\ UNCHANGED <<jsel, jrep, jobFail, vvars, kvars, tamper, advTail>>
 
 \* RedactDeadLettered: the payload UPDATE and the receipt INSERT in one
 \* transaction. The UPDATE finds no row once the row is gone (ErrNotFound);
@@ -424,7 +466,7 @@ JRedact(j) ==
              /\ jpc' = [jpc EXCEPT ![j] = "app"]
              /\ UNCHANGED jobFail
   /\ UNCHANGED <<nseq, lockH, clock, sweeps, wpc, wbatch, wtail, wlink, wseq, wbuf, aborts, refused>>
-  /\ UNCHANGED <<jsel, jnew, jkey, jrep, vvars, kvars, tamper>>
+  /\ UNCHANGED <<jsel, jnew, jkey, jrep, vvars, kvars, tamper, advTail>>
 
 (***************************************************************************)
 (* Retention: PruneRetention, one DELETE statement. It deletes the rows    *)
@@ -435,17 +477,23 @@ JRedact(j) ==
 Tick ==
   /\ clock < MaxTime
   /\ clock' = clock + 1
-  /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, sweeps, wvars, jvars, vvars, kvars, tamper>>
+  /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, sweeps, wvars, jvars, vvars, kvars, tamper, advTail>>
 
-Swept(f, c) == [s \in {x \in DOMAIN f : f[x].g \/ f[x].ts >= c} |-> f[s]]
+Old(f, c, x) == ~f[x].g /\ f[x].ts < c
+Kept(f, c, x) ==
+  \/ ~Old(f, c, x)
+  \/ SweepGuard = "keepTail" /\ x = Max(DOMAIN f)
+  \/ SweepPrefix /\ \E y \in DOMAIN f : y < x /\ ~f[y].g /\ ~Old(f, c, y)
+Swept(f, c) == [s \in {x \in DOMAIN f : Kept(f, c, x)} |-> f[s]]
 
 Sweep ==
   /\ sweeps < MaxSweeps
+  /\ SweepGuard = "lock" => lockH = 0
   /\ \E c \in 1..clock :
        /\ log' = Swept(log, c)
        /\ gLog' = Swept(gLog, c)
   /\ sweeps' = sweeps + 1
-  /\ UNCHANGED <<rcpt, gRcpt, nseq, lockH, clock, wvars, jvars, vvars, kvars, tamper>>
+  /\ UNCHANGED <<rcpt, gRcpt, nseq, lockH, clock, wvars, jvars, vvars, kvars, tamper, advTail>>
 
 (***************************************************************************)
 (* The verifiers that read in more than one statement. The audit query     *)
@@ -455,29 +503,35 @@ Sweep ==
 (* then the receipts (applyChainReceipts). Each runs once per behavior,    *)
 (* on replica 1, at any point.                                             *)
 (***************************************************************************)
+\* With QuerySnapshot (decision 4), the rows and the receipts are read in
+\* one REPEATABLE READ snapshot, so the receipts of applyReceipts and of
+\* contentCheck are the ones read with the rows.
 QReadRows ==
-  /\ qpc = "idle" /\ qrows' = log /\ qpc' = "rows"
+  /\ qpc = "idle" /\ qrows' = log /\ qcut' = VCut
+  /\ IF QuerySnapshot THEN qrA' = rcpt /\ qpc' = "rcptA" ELSE qpc' = "rows" /\ UNCHANGED qrA
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars>>
-  /\ UNCHANGED <<qrA, wvpc, wvrows, alarms, kvars, tamper>>
+  /\ UNCHANGED <<wvpc, wvrows, wvstart, alarms, kvars, tamper, advTail>>
 QReadRcptA ==
   /\ qpc = "rows" /\ qrA' = rcpt /\ qpc' = "rcptA"
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars>>
-  /\ UNCHANGED <<qrows, wvpc, wvrows, alarms, kvars, tamper>>
+  /\ UNCHANGED <<qrows, qcut, wvpc, wvrows, wvstart, alarms, kvars, tamper, advTail>>
 QReadRcptB ==
   /\ qpc = "rcptA" /\ qpc' = "done"
-  /\ alarms' = IF QBroken(qrows, qrA, rcpt, Trusted(1)) THEN alarms \cup {"query"} ELSE alarms
+  /\ alarms' = IF QBroken(qrows, qrA, IF QuerySnapshot THEN qrA ELSE rcpt, Trusted(1), qcut)
+                THEN alarms \cup {"query"} ELSE alarms
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars>>
-  /\ UNCHANGED <<qrows, qrA, wvpc, wvrows, kvars, tamper>>
+  /\ UNCHANGED <<qrows, qrA, qcut, wvpc, wvrows, wvstart, kvars, tamper, advTail>>
 WvReadRows ==
   /\ wvpc = "idle" /\ wvpc' = "rows"
   /\ wvrows' = [s \in WindowOf(log) |-> log[s]]
+  /\ wvstart' = Start(log, VCut)
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars>>
-  /\ UNCHANGED <<qpc, qrows, qrA, alarms, kvars, tamper>>
+  /\ UNCHANGED <<qpc, qrows, qrA, qcut, alarms, kvars, tamper, advTail>>
 WvReadRcpt ==
   /\ wvpc = "rows" /\ wvpc' = "done"
-  /\ alarms' = IF WBroken(wvrows, rcpt) THEN alarms \cup {"window"} ELSE alarms
+  /\ alarms' = IF WBrokenSt(wvrows, rcpt, wvstart) THEN alarms \cup {"window"} ELSE alarms
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars>>
-  /\ UNCHANGED <<qpc, qrows, qrA, wvrows, kvars, tamper>>
+  /\ UNCHANGED <<qpc, qrows, qrA, qcut, wvrows, wvstart, kvars, tamper, advTail>>
 
 (***************************************************************************)
 (* Receipt key rotation. Each replica loads its alias map and              *)
@@ -509,14 +563,14 @@ OperatorStep ==
   /\ dcfg' = NextCfg(dcfg)
   /\ rotSteps' = rotSteps + 1
   /\ rotPhase' = IF Rotation = "VerifyFirst" /\ rotPhase = "A" THEN "B" ELSE "A"
-  /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars, vvars, rcfg, tamper>>
+  /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars, vvars, rcfg, tamper, advTail>>
 
 Restart(r) ==
   /\ rcfg[r] # dcfg
   /\ \A j \in JobIds : ~(jrep[j] = r /\ jpc[j] \in {"sel", "signed"})
   /\ rcfg' = [rcfg EXCEPT ![r] = dcfg]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars, vvars>>
-  /\ UNCHANGED <<dcfg, rotSteps, rotPhase, tamper>>
+  /\ UNCHANGED <<dcfg, rotSteps, rotPhase, tamper, advTail>>
 
 (***************************************************************************)
 (* The adversary. Each action is one statement a role can run, bounded by  *)
@@ -551,9 +605,12 @@ AInsert ==
   /\ CanInsertAny \/ CanInsertGdpr
   /\ TamperStep
   /\ \E s \in Seqs \ (DOMAIN log \cup Pending), prev \in CandPrev, m \in BOOLEAN,
-        g \in (IF CanInsertAny THEN BOOLEAN ELSE {TRUE}) :
-       /\ IsDBA \/ TriggerAdmits(log, rcpt, prev)
-       /\ log' = Put(log, s, Row(prev, IF g THEN <<"g">> ELSE <<"f">>, m, g, FALSE, clock))
+        g \in (IF CanInsertAny THEN BOOLEAN ELSE {TRUE}), ts \in 0..clock :
+       /\ IsDBA \/ TriggerAdmits(log, rcpt, s, prev)
+       /\ log' = Put(log, s, Row(prev, IF g THEN <<"g">> ELSE <<"f">>, m, g, FALSE, ts))
+       /\ advTail' = IF /\ \A x \in DOMAIN log : x < s
+                        /\ prev = IF DOMAIN log = {} THEN Genesis ELSE VLink(log, rcpt, Max(DOMAIN log))
+                     THEN advTail \cup {s} ELSE advTail \ {s}
   /\ UNCHANGED rcpt /\ AdvUnchanged
 
 AUpdate ==
@@ -563,7 +620,7 @@ AUpdate ==
        /\ <<c, m>> # <<log[s].c, log[s].m>>
        /\ (RedactionGuard /\ ~IsDBA) => (log[s].dl /\ ~log[s].m /\ m)
        /\ log' = Put(log, s, [log[s] EXCEPT !.c = c, !.m = m])
-  /\ UNCHANGED rcpt /\ AdvUnchanged
+  /\ UNCHANGED <<rcpt, advTail>> /\ AdvUnchanged
 
 ARelink ==
   /\ IsDBA
@@ -571,12 +628,13 @@ ARelink ==
   /\ \E s \in DOMAIN log, prev \in CandPrev :
        /\ prev # log[s].prev
        /\ log' = Put(log, s, [log[s] EXCEPT !.prev = prev])
+       /\ advTail' = advTail \ {s}
   /\ UNCHANGED rcpt /\ AdvUnchanged
 
 ADelete ==
   /\ CanDelete
   /\ TamperStep
-  /\ \E s \in DOMAIN log : log' = Del(log, s)
+  /\ \E s \in DOMAIN log : log' = Del(log, s) /\ advTail' = advTail \ {s}
   /\ UNCHANGED rcpt /\ AdvUnchanged
 
 \* A receipt for a present row. The adversary signs with its own key
@@ -590,13 +648,13 @@ AInsertRcpt ==
        \E orig \in {H(s, log[s])} \cup {log[x].prev : x \in Above(log, s)},
           kc \in {<<AdvKey, TRUE>>, <<rcfg[1].sign, Adversary = "signer">>} :
          rcpt' = Put(rcpt, s, [orig |-> orig, new |-> H(s, log[s]), key |-> kc[1], signed |-> kc[2]])
-  /\ UNCHANGED log /\ AdvUnchanged
+  /\ UNCHANGED <<log, advTail>> /\ AdvUnchanged
 
 ADeleteRcpt ==
   /\ IsDBA
   /\ TamperStep
   /\ \E s \in DOMAIN rcpt : rcpt' = Del(rcpt, s)
-  /\ UNCHANGED log /\ AdvUnchanged
+  /\ UNCHANGED <<log, advTail>> /\ AdvUnchanged
 
 AMarkDL ==
   /\ CanMarkDL
@@ -604,7 +662,7 @@ AMarkDL ==
   /\ \E s \in DOMAIN log :
        /\ ~log[s].dl /\ ~log[s].g
        /\ log' = Put(log, s, [log[s] EXCEPT !.dl = TRUE])
-  /\ UNCHANGED rcpt /\ AdvUnchanged
+  /\ UNCHANGED <<rcpt, advTail>> /\ AdvUnchanged
 
 Adv == AInsert \/ AUpdate \/ ARelink \/ ADelete \/ AInsertRcpt \/ ADeleteRcpt \/ AMarkDL
 
@@ -647,7 +705,7 @@ NoFalseAlarm ==
 \* periodic window check, and the periodic receipt scan.
 NoQueryFalseAlarm ==
   /\ "query" \notin alarms
-  /\ \A r \in Replicas : ~QBroken(log, rcpt, rcpt, Trusted(r))
+  /\ \A r \in Replicas : ~QBroken(log, rcpt, rcpt, Trusted(r), VCut)
 NoWindowFalseAlarm == "window" \notin alarms /\ ~WBroken(log, rcpt)
 NoScanFalseAlarm == \A r \in Replicas : Missing(log, rcpt, Trusted(r)) = {}
 
@@ -663,11 +721,11 @@ NoJobFailsOnRedactedRow == "unique" \notin jobFail
 ForgedReceiptRefused ==
   \A s \in DOMAIN log \cap DOMAIN rcpt :
     (~rcpt[s].signed \/ rcpt[s].key \notin Trusted(1)) =>
-      (s \in Missing(log, rcpt, Trusted(1)) /\ QRowBroken(log, rcpt, rcpt, Trusted(1), s))
+      (s \in Missing(log, rcpt, Trusted(1)) /\ QRowBroken(log, rcpt, rcpt, Trusted(1), VCut, s))
 RedactionBoundToNewHash ==
   \A s \in DOMAIN log \cap DOMAIN rcpt :
     rcpt[s].new # H(s, log[s]) =>
-      (s \in Missing(log, rcpt, Trusted(1)) /\ QRowBroken(log, rcpt, rcpt, Trusted(1), s))
+      (s \in Missing(log, rcpt, Trusted(1)) /\ QRowBroken(log, rcpt, rcpt, Trusted(1), VCut, s))
 
 \* P5. Every receipt in the table verifies under the trusted keys of every
 \* replica, across rotations.
@@ -682,17 +740,27 @@ ReceiptKeysTrusted ==
 (*   insertLinked          an added row, or a row replaced at its sequence *)
 (*                         number with other prev_hash, event type, or     *)
 (*                         created_at, that links to its predecessor and   *)
-(*                         that its successor, if any, links to            *)
+(*                         that its successor, if any, links to, or a row  *)
+(*                         the adversary appended linked to the tail, even *)
+(*                         after a sweep removed the rows around it or a   *)
+(*                         payload rewrite changed it, since the adversary *)
+(*                         could have appended that content               *)
+(*   insertBeforeStart     an added or replaced row before the start, so   *)
+(*                         checked alone, that does not link in and out    *)
+(*                         as insertLinked does                            *)
 (*   insertOther           any other added or replaced row                 *)
 (*   deleteTail            a removed row with no row after it              *)
-(*   deleteHead            a removed row with no row before it             *)
+(*   deleteHead            a removed row with no link-checked row before   *)
+(*                         it: no row before it, or only rows before the   *)
+(*                         start the verifiers check links from            *)
 (*   deleteLinkedOver      a removed row whose next row links to the row   *)
 (*                         before the gap (a tail truncation followed by   *)
 (*                         an append reads as a nextval gap)               *)
 (*   deleteOther           any other removed row                           *)
 (*   rewritePlainUnpinned  a row whose payload alone changed, with no      *)
 (*                         marker and no receipt, whose successor, if any, *)
-(*                         links to its current content                    *)
+(*                         links to its current content or is not          *)
+(*                         link-checked                                    *)
 (*   rewriteReceipted      a row whose payload alone changed, or any row,  *)
 (*                         carrying a receipt the ghost lacks that         *)
 (*                         verifies under a trusted key                    *)
@@ -714,20 +782,26 @@ RcptDiff == {s \in DOMAIN log :
 \* only the payload changed. Any other change at a sequence number is a row
 \* removed and another inserted in its place, and is classified as an insert.
 PayloadOnly == {s \in Cs : log[s].prev = gLog[s].prev /\ log[s].g = gLog[s].g /\ log[s].ts = gLog[s].ts}
-LinkedIn(s) == QLinkOK(log, rcpt, s)
+St == Start(log, VCut)
+LinkedIn(s) == QLinkChecked(log, rcpt, St, s)
 LinkedOut(s) == Above(log, s) = {} \/ log[Min(Above(log, s))].prev = VLink(log, rcpt, s)
+SuccChecked(s) == Above(log, s) # {} /\ Min(Above(log, s)) > St
+InsertClass(s) ==
+  IF s \in advTail THEN "insertLinked"
+  ELSE IF s < St THEN (IF QLinkOK(log, rcpt, s) /\ LinkedOut(s) THEN "insertLinked" ELSE "insertBeforeStart")
+  ELSE IF LinkedIn(s) /\ LinkedOut(s) THEN "insertLinked" ELSE "insertOther"
 
 Effects ==
-  {IF LinkedIn(s) /\ LinkedOut(s) THEN "insertLinked" ELSE "insertOther" : s \in Xs}
+  {InsertClass(s) : s \in Xs}
   \cup
   {IF {x \in DOMAIN log : x > s} = {} THEN "deleteTail"
-   ELSE IF {x \in DOMAIN log : x < s} = {} THEN "deleteHead"
+   ELSE IF {x \in DOMAIN log : x < s /\ x >= St} = {} THEN "deleteHead"
    ELSE IF LinkedIn(Min({x \in DOMAIN log : x > s})) THEN "deleteLinkedOver"
    ELSE "deleteOther" : s \in Ms}
   \cup
-  {IF LinkedIn(s) /\ LinkedOut(s) THEN "insertLinked" ELSE "insertOther" : s \in Cs \ PayloadOnly}
+  {InsertClass(s) : s \in Cs \ PayloadOnly}
   \cup
-  {IF ~log[s].m /\ s \notin DOMAIN rcpt /\ LinkedOut(s) THEN "rewritePlainUnpinned"
+  {IF ~log[s].m /\ s \notin DOMAIN rcpt /\ (LinkedOut(s) \/ ~SuccChecked(s)) THEN "rewritePlainUnpinned"
    ELSE IF s \in RcptDiff /\ s \in DOMAIN rcpt /\ rcpt[s].signed /\ rcpt[s].key \in Trusted(1)
         THEN "rewriteReceipted"
    ELSE "rewriteOther" : s \in Cs \cap PayloadOnly}
@@ -751,10 +825,13 @@ TamperDetectedExceptPlainRewrite ==
 \* undetectable without the SIEM copy: a row at or before a redacted row
 \* whose legitimate receipt is still in place cannot be changed, added, or
 \* removed (other than from the head of the chain) without detection.
-Anchors == {s \in DOMAIN log \cap DOMAIN rcpt \cap DOMAIN gRcpt : rcpt[s] = gRcpt[s] /\ log[s].m}
+\* Under decision 3 the receipts pin only the rows from the start of the
+\* link checks; under ChainStart = "first" the start is the first row.
+Anchors == {s \in DOMAIN log \cap DOMAIN rcpt \cap DOMAIN gRcpt : rcpt[s] = gRcpt[s] /\ log[s].m /\ s >= St}
 AnchoredByReceipt ==
   \A a \in Anchors :
-    LET bad == {s \in Cs \cup Xs : s <= a} \cup {s \in Ms : s < a /\ Below(log, s) # {}}
+    LET bad == {s \in Cs \cup Xs : St <= s /\ s <= a}
+               \cup {s \in Ms : s < a /\ {x \in DOMAIN log : St <= x /\ x < s} # {}}
     IN bad # {} => Detected(Trusted(1))
 
 \* Every redaction with a legitimate receipt rewrote a row that the
