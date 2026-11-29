@@ -159,11 +159,14 @@ func TestPoolIsolationWarning_spec_11_2_1(t *testing.T) {
 }
 
 // spec: §11.2.1 — token_usage.checkpoint carries token counts on the
-// common envelope and no event-specific conditional.
+// common envelope, no user id, and no event-specific conditional.
 func TestTokenUsageCheckpoint_spec_11_2_1(t *testing.T) {
-	ev := billingfanout.TokenUsageCheckpoint("acme", "sess-1", "alice", 100, 250)
-	if ev.TokensInput != 100 || ev.TokensOutput != 250 || ev.SessionID != "sess-1" || ev.UserID != "alice" {
+	ev := billingfanout.TokenUsageCheckpoint("acme", "sess-1", 100, 250)
+	if ev.TokensInput != 100 || ev.TokensOutput != 250 || ev.TenantID != "acme" || ev.SessionID != "sess-1" {
 		t.Fatalf("envelope = %+v", ev)
+	}
+	if ev.UserID != "" {
+		t.Fatalf("token_usage.checkpoint user_id = %q, want empty", ev.UserID)
 	}
 	if ev.Conditional != nil {
 		t.Fatalf("token checkpoint carries no conditional, got %+v", ev.Conditional)
@@ -175,7 +178,7 @@ func TestTokenUsageCheckpoint_spec_11_2_1(t *testing.T) {
 func TestEmitterAppendsToLedger_spec_11_2_1(t *testing.T) {
 	store := billingstore.NewMemory()
 	em := billingfanout.NewEmitter(store)
-	ev := billingfanout.TokenUsageCheckpoint("acme", "sess-1", "alice", 10, 20)
+	ev := billingfanout.TokenUsageCheckpoint("acme", "sess-1", 10, 20)
 	em.Emit(context.Background(), ev)
 
 	got, err := store.Since(context.Background(), "acme", 0, 10)

@@ -106,7 +106,16 @@ type CounterResult struct {
 // state. A per-subject read error skips that subject rather than aborting
 // the sweep.
 //
-// spec: §11.2.
+// The pass writes through Store.WriteUnlessRestricted, which skips the
+// per-user row of a user whose processing is restricted, read in the write
+// transaction. The pass lists its subjects and reads their counters before
+// it writes, so without the fence a pass that read a user's counter before
+// user erasure deleted the user's quota rows would write a row keyed to
+// the erased user's id after the deletion. The fence holds while the
+// restriction is set; ERASE-I12 records the write that commits after the
+// job completed.
+//
+// spec: §11.2; §12.8 (Lifecycle fence and drain).
 func (s *Service) Checkpoint(ctx context.Context) {
 	if s == nil || s.Store == nil || s.Subjects == nil || s.Periods == nil || s.Reader == nil {
 		return
@@ -127,7 +136,7 @@ func (s *Service) Checkpoint(ctx context.Context) {
 	if len(rows) == 0 {
 		return
 	}
-	if err := s.Store.Write(ctx, rows); err != nil {
+	if err := s.Store.WriteUnlessRestricted(ctx, rows); err != nil {
 		s.logf("quotacheckpoint: checkpoint: write %d row(s): %v", len(rows), err)
 		return
 	}
@@ -139,9 +148,12 @@ func (s *Service) Checkpoint(ctx context.Context) {
 // cumulative window total is written to Postgres as the authoritative
 // value so a subsequent recovery has an accurate baseline. Best-effort —
 // a missing seam or a read/write error returns nil so it never fails the
-// terminal-state transition that triggered it.
+// terminal-state transition that triggered it. It writes through
+// Store.Write, without the processing-restriction fence: the terminal
+// pipeline runs it, and user erasure waits for that pipeline before it
+// deletes the user's quota rows.
 //
-// spec: §11.2.
+// spec: §11.2; §12.8 (Lifecycle fence and drain).
 func (s *Service) CheckpointSubject(ctx context.Context, tenantID, userID string) error {
 	if s == nil || s.Store == nil || s.Periods == nil || s.Reader == nil {
 		return nil

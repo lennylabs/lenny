@@ -42,7 +42,9 @@ type recStore struct {
 	rows   []Row
 }
 
-func (s *recStore) Write(context.Context, []Row) error                        { s.writes++; return nil }
+func (s *recStore) Write(context.Context, []Row) error { s.writes++; return nil }
+
+func (s *recStore) WriteUnlessRestricted(context.Context, []Row) error        { s.writes++; return nil }
 func (s *recStore) ListActive(context.Context) ([]Row, error)                 { return s.rows, nil }
 func (s *recStore) ListByTenant(context.Context, string) ([]Row, error)       { return s.rows, nil }
 func (s *recStore) DeleteByUser(context.Context, string, string) (int, error) { return 0, nil }

@@ -1,0 +1,28 @@
+---
+id: ERASE-I13
+status: open
+kind: build-gap
+severity: low
+requirements: []
+---
+
+# The quota reconcile can restore an erased user's Redis counter between the erasure's Redis and Postgres deletes
+
+## Specification
+
+§12.8 `DeleteByUser` dependency-ordered deletion sequence, the `QuotaStore` step: delete the user's rate-limit counters and budget tracking in Redis and Postgres. §11.2: on Redis recovery the gateway restores each counter by the MAX rule from the Postgres checkpoint.
+
+## Evidence
+
+- Found by the security review of step 0176.S3 on 2026-11-28.
+- `cmd/lenny-gateway/quota_erasure_wiring.go`, `buildQuotaEraser`, orders the backends `redis_counter`, `postgres_checkpoint`, then `failopen_accumulator`.
+- `pkg/quota/quotacheckpoint/service.go`, `Reconcile`, reads the checkpoint rows and calls `RestoreUserWindow` for each per-user row; `pkg/quota/quotacheckpoint/reconciler.go`, `tick`, runs it on a Redis recovery edge, and `POST /v1/admin/quota/reconcile` runs it on demand. Neither reads `processing_restricted`.
+- §12.8 *Periodic writers.* names the periodic checkpoints and not the reconcile.
+
+## Gap
+
+A reconcile that reads the user's checkpoint row before the Postgres delete and restores the Redis key after the Redis delete recreates `t:{tenant}:quota:tokens:{user}:{window}` under the raw user id, and the key stays until its window's TTL expires.
+
+## Suggested resolution
+
+Options: (a) the reconcile reads the user's marker on the primary `FOR SHARE` before each per-user restore and skips a restricted user (recommended, the same fence as the periodic checkpoint); (b) the quota eraser deletes the Postgres rows before the Redis counter and deletes the Redis counter again last; (c) name the reconcile under *Periodic writers.* and state the residue.
