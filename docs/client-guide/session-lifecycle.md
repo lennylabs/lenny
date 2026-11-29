@@ -150,7 +150,7 @@ The upload token authorizes the session's uploads and its finalize while the ses
 - **Digest.** Compute the lowercase hexadecimal SHA-256 of the token's ASCII bytes, 64 characters, and send it as `uploadTokenDigest` on `POST /v1/sessions`, `POST /v1/environments/{name}/sessions`, `POST /v1/sessions/{id}/derive`, and `POST /v1/sessions/{id}/replay`.
 - **Keep it secret.** Treat the token as a credential: do not log it, put it in a URL, or include it in an error report.
 - **Never reuse it.** Use a new token for each session. The gateway refuses a digest that another of the same user's sessions records while that session is in `created` or `finalizing`, with `400 VALIDATION_ERROR` and `details.reason` `digest_in_use`. A finalize consumes the token only for its own session: a later session whose creation records the digest of a consumed token accepts that token, so the gateway does not detect a token reused after the earlier session has left `created` and `finalizing`.
-- **Persist it for retries.** A retry of the create under the same `Idempotency-Key` sends the same body, the digest included. A client that can restart between the create and its retry persists the token with the idempotency key and the body, or persists a seed from which it derives the same token.
+- **Persist it for retries.** A retry of the create under the same `Idempotency-Key` sends the same body, the digest included. A client that can restart between the create and its retry persists the token with the idempotency key and the body, or persists a seed from which it derives the same token. The gateway keeps an idempotency record for 24 hours. A retry after that window creates another session that records the same digest, which reuses the token, so do not retry a create with the same token, or with the same seed and key, after 24 hours.
 
 The token expires at the session's creation time plus `maxCreatedStateTimeoutSeconds` (default 300 seconds), the deadline of the `created` state, and the first successful finalize consumes it.
 
@@ -233,7 +233,7 @@ Each `<uploadRef>` is the value from the corresponding upload response. Omit the
 }
 ```
 
-Finalization binds the plan, materializes the workspace, and runs the plan's setup commands. A finalize request rejected for its plan, for example with `400 VALIDATION_ERROR` and `details.reason` `upload_ref_foreign_session` or `plan_already_set`, or with `400 WORKSPACE_PLAN_INVALID`, binds nothing and leaves the session in `created`, so the client can correct the plan and finalize again. The upload token is consumed once finalization succeeds, and the session refuses it with `410 UPLOAD_TOKEN_CONSUMED` after that.
+Finalization binds the plan, materializes the workspace, and runs the plan's setup commands. A finalize request rejected for its plan, for example with `400 VALIDATION_ERROR` and `details.reason` `upload_ref_foreign_session` or `plan_already_set`, or with `400 WORKSPACE_PLAN_INVALID`, binds nothing and leaves the session in `created`, so the client can correct the plan and finalize again. The upload token is consumed once finalization succeeds. The session then refuses it with `410 UPLOAD_TOKEN_CONSUMED` until its expiry, and with `401 UPLOAD_TOKEN_EXPIRED` after it.
 
 ### d. Start Session
 

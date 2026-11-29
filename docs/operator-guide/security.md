@@ -189,7 +189,7 @@ While replicas of the earlier release and of this release run side by side durin
 The release after client-chosen upload tokens removes the ring of upload-token signing keys, which signed no upload token after that change. Migration 0210 drops the table `platform_signing_keys` with its keys, and keeps `sessions.upload_token_consumed_at`. The gateway no longer reads the KMS alias `platform:upload-token-signing`, and the flags `--signing-key-refresh-interval`, `--signing-key-publish-lead`, and `--upload-token-key-rotation-interval`, the route `POST /v1/admin/upload-token-keys/rotate`, the `lenny-ops` tool `admin.rotate_upload_token_keys`, and the audit event `platform.upload_token_key_rotated` are removed. A replica of the earlier release that is still running when the migration applies can no longer reload or rotate its keys, which affects no upload token, and a replica of the earlier release that starts after the migration exits, because it cannot read the table. After the upgrade:
 
 - Remove the `platform:upload-token-signing` entry from `kms.aliases`.
-- Revoke the `Encrypt` and `Decrypt` grant of the `lenny-gateway` ServiceAccount on the KMS key that entry named, and schedule the key's deletion in the KMS.
+- When no other `kms.aliases` entry names the same KMS key, revoke the `Encrypt` and `Decrypt` grant of the `lenny-gateway` ServiceAccount on that key and schedule the key's deletion in the KMS. A key that another entry also names, such as `platform:credential-leases`, keeps its grant.
 - Remove the three flags, and the environment variables `LENNY_SIGNING_KEY_REFRESH_INTERVAL`, `LENNY_SIGNING_KEY_PUBLISH_LEAD`, and `LENNY_UPLOAD_TOKEN_KEY_ROTATION_INTERVAL`, from any deployment that sets them. The gateway exits on an unknown flag.
 
 ---
@@ -421,7 +421,7 @@ The `DedicatedDNSUnavailable` critical alert fires when all dedicated CoreDNS re
 
 | ServiceAccount | Namespace | Purpose | Key Permissions |
 |---|---|---|---|
-| `lenny-gateway` | `lenny-system` | Gateway replicas | Read/write AgentPod CRDs, read Secrets; KMS `Sign` and `GetPublicKey` on every key that `platform:jwt-signing`, `platform:jwt-verify`, or `platform:audit-signing` names, and `GetPublicKey` on the key that `platform:audit-verify` names and on each key that `audit.retiredReceiptKeyIds` lists |
+| `lenny-gateway` | `lenny-system` | Gateway replicas | Read/write AgentPod CRDs, read Secrets; KMS `Sign` and `GetPublicKey` on every key that `platform:jwt-signing`, `platform:jwt-verify`, or `platform:audit-signing` names, `GetPublicKey` on the key that `platform:audit-verify` names and on each key that `audit.retiredReceiptKeyIds` lists, and `Encrypt` and `Decrypt` on the key that `platform:credential-leases` names and on each `tenant:<id>` key |
 | `lenny-gateway` | `credentials.namespace` | Credential Secret writer | `create`, `update`, `delete`, and `deletecollection` on `secrets`, with no `get`, `list`, `watch`, or `patch` |
 | `lenny-controller` | `lenny-system` | Warm Pool Controller | Full AgentPod CRD management |
 | `lenny-token-service` | `lenny-system` | Token Service | KMS decrypt; namespace-wide `get` on `secrets` in `credentials.namespace`, with no `list` or `watch`; KMS `Sign` and `GetPublicKey` on every key that `platform:jwt-signing` or `platform:jwt-verify` names |
