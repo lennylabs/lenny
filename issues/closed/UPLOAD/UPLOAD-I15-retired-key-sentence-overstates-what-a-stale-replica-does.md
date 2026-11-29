@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I15
-status: planned
+status: closed
 kind: spec-defect
 severity: low
 requirements: []
 change: 0177.S4
+closed: fixed
+closed-by: 0177.S4
 ---
 
 # The §7.1 sentence that a replica never signs with a key after its retirement instant does not hold for a replica that has not loaded the retirement

@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I6
-status: planned
+status: closed
 kind: spec-defect
 severity: low
 requirements: []
 change: 0177.S4
+closed: fixed
+closed-by: 0177.S4
 ---
 
 # The upload-token verifier accepts any expiry a token carries, so a leaked key mints tokens that verify until the key is deleted

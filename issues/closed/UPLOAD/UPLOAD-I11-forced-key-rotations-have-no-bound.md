@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I11
-status: planned
+status: closed
 kind: question
 severity: low
 requirements: []
 change: 0177.S4
+closed: fixed
+closed-by: 0177.S4
 ---
 
 # Forced upload-token key rotations have no bound, so a looping caller can stop minting on every replica
