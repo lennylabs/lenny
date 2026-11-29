@@ -2,7 +2,7 @@
 
 ## Open decisions
 
-Each decision below comes from a counterexample of the model ("Model results" in `change.md`). Steps 0180.S2 and 0180.S3 of this change build the fixes that decisions 3 to 7 settle. Step 0180.S2 raised O8, O9, and O10 on 2026-11-28 when it updated the model to decisions 3 and 7, and it stopped before the specification edits and the code of decision 3, which O8 and O9 touch. O10 touches step 0180.S3.
+Each decision below comes from a counterexample of the model ("Model results" in `change.md`). Steps 0180.S2 and 0180.S3 of this change build the fixes that decisions 3 to 7 settle. Step 0180.S2 raised O8, O9, and O10 on 2026-11-28 when it updated the model to decisions 3 and 7, and it stopped before the specification edits and the code of decision 3, which O8 and O9 touch. O10 touches step 0180.S3. Its security review raised O11, which amends the wording of decision 6.
 
 ### O8. How the verifiers locate the row they start their link checks from (AUDIT-I17)
 
@@ -34,6 +34,18 @@ Options:
 - (b) The `lenny_audit_immutability` trigger also refuses an `INSERT` whose `sequence_number` is not above every row the tenant's table holds, beside the `prev_hash` check that decision 7 gives it, so no role but a superuser writes a row anywhere but after the tail. Every configuration that fails above holds with this trigger, under the start of O8 (c) and under the start located by `created_at` (`TriggerSeqCheck` in `change.md`, "Model results"), and the appends of `appends`, `redaction`, and `bypass_trigger` are not refused (`NoRefusedAppend`). A sweep that deletes the newest row while an append holds the lock makes the trigger refuse that append, which O10 settles. Step 0180.S3, which adds the trigger's `INSERT` check, builds it.
 
 Recommendation: (b). It closes the insertion for the application and erasure roles with one comparison in the trigger that step 0180.S3 already writes, and it adds no state. A legitimate append always draws a sequence number above the tail under the advisory lock, so the check refuses no append.
+
+### O11. The SIEM copy of a row marked dead-lettered before its translation (AUDIT-I21)
+
+Decision 6 states that the SIEM copy keeps the original of a row the application role exposes to the redaction. The security review of step 0180.S2 found that this holds only for a row the translator forwarded before its state changed: the translator reads only `pending` and `retry_pending` rows, so a row the application role marks `dead_lettered` while it is still `pending` is never translated and never reaches the SIEM, and no alert reads the `dead_lettered` rows of the table. Step 0180.S2 wrote the narrowed statement into §11.7, §12.8, and the security guide, which option (a) keeps.
+
+Options:
+
+- (a) State it as part of limit L7: the SIEM copy keeps the original of a row the translator forwarded, and a row marked before its translation has no copy.
+- (b) Detect it: alert on a `dead_lettered` row for which the translator recorded no final failure, such as a row whose `retry_count` is below `audit.ocsf.maxAttempts`. The application role also holds `UPDATE` on `retry_count`, so the check needs a record the role cannot write.
+- (c) Option (c) of decision 6: redact only a row for which a dead-letter record exists outside `audit_log`.
+
+Recommendation: (a). The application role writes every audit event, so a compromised role can already withhold or falsify an event before it reaches the SIEM (limit L1); marking a row in the seconds before its translation gives it no capability it lacks as the writer.
 
 ## Decisions
 
