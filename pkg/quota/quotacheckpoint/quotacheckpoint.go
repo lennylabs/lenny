@@ -90,6 +90,18 @@ type Store interface {
 	// conflict. Rows are grouped by tenant so each tenant's writes run
 	// under its own RLS transaction.
 	Write(ctx context.Context, rows []Row) error
+	// WriteUnlessRestricted upserts each row as Write does, except a
+	// per-user row (ScopeUser) whose user's registry row has
+	// processing_restricted set, which it skips. The transaction that writes
+	// a tenant's rows reads each such user's row under a shared row lock on
+	// the Postgres primary before it writes that user's row, the fence user
+	// erasure relies on. A user with no registry row carries no marker and is
+	// written; a failed marker read fails the tenant's write. The periodic
+	// checkpoint writes through it, so a pass that read a user's counter
+	// before user erasure deleted the user's rows does not write them again.
+	//
+	// spec: §12.8 (Lifecycle fence and drain)
+	WriteUnlessRestricted(ctx context.Context, rows []Row) error
 	// ListActive returns every checkpoint row across all tenants for the
 	// platform-wide recovery reconstruction.
 	ListActive(ctx context.Context) ([]Row, error)
