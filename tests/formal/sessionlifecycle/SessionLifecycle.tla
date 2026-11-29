@@ -166,12 +166,13 @@ AdmitRow(r) == r.pod \/ Admit
 \* The close rule (SL-7, SLR-8).
 CloseOutcome(r) == IF r.st # "running" /\ r.lte = "message" THEN "completed" ELSE "cancelled"
 
-\* "Under an ended ancestor" (0146 "Terms", L61, decision 16 of 0175): a session with an ancestor on
-\* its path that ended with the cascade that closes it at once, closes_descendants or close_all.  The
-\* gateway refuses it a resume, a turn-opening message, every operation on another session, and a
-\* leave, opens no turn in it, blocks and freezes nothing of it in a walk, and closes it at a setup
-\* or restore commit.  An end under let_finish is no such ancestor until open decision O14 of 0175
-\* says otherwise.
+\* "Under an ended ancestor" (0146 "Terms", L61, decision 16 of 0175).  The gateway refuses such a
+\* session a resume, a turn-opening message, every operation on another session, and a leave,
+\* opens no turn in it, blocks and freezes nothing of it in a walk, and closes it at a setup or
+\* restore commit.  Pending open decision O14 of 0175: decision 16 covers any ended ancestor, and O14
+\* asks whether that holds below an end under let_finish.  The model checks one reading, option (a)
+\* of O14: an ancestor that ended with closes_descendants or under close_all.  Option (b) would drop
+\* the second conjunct's restriction.  This is not a decision; the model follows the answer.
 ClosingAnc(s) == \E x \in S : IsAnc(x, s) /\ Term(ss[x].st) /\ (ss[x].forced \/ ss[x].ope = "close_all")
 \* The same, with an ancestor that carries closes_descendants: the close at a commit passes the flag on.
 ForcedAnc(s) == \E x \in S : IsAnc(x, s) /\ Term(ss[x].st) /\ ss[x].forced
