@@ -150,6 +150,10 @@ func runScopedTier(label string, flags []string, p tierPlan) (string, string, *t
 	if len(tails) == 0 {
 		return "pass", "no packages in the selected scope", &tierResult{}
 	}
-	result, runErr := runGoTestTails(tails, func(int, []string) []string { return append([]string{}, flags...) })
+	// A gate run with --cover gives each invocation of a component or
+	// contract plan a coverage profile of its own (tierCoverFlags).
+	result, runErr := runGoTestTails(tails, func(i int, _ []string) []string {
+		return append(append([]string{}, flags...), tierCoverFlags(p, i)...)
+	})
 	return tierOutcome(label, result, runErr)
 }
