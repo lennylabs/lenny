@@ -11,22 +11,17 @@ import (
 
 	"github.com/lennylabs/lenny/pkg/auth/jwt"
 	"github.com/lennylabs/lenny/pkg/gateway/replica/gatewaymetrics"
-	"github.com/lennylabs/lenny/pkg/kms"
 	"github.com/lennylabs/lenny/pkg/kms/providerflags"
-	"github.com/lennylabs/lenny/pkg/signingkeys"
-	signingkeyspg "github.com/lennylabs/lenny/pkg/signingkeys/pgstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
 	tenantpg "github.com/lennylabs/lenny/pkg/tenancy/tenantstore/pgstore"
 	"github.com/lennylabs/lenny/pkg/uploadtoken"
 )
 
-// buildTokenSigningStores constructs the §4 / §17.5 KMS provider; the §7.1
-// shared uploadToken signing-key ring, issuer, and verifier; its breaker
-// observer; the §10.2 JWT key set and the shared remote signer; and the
-// §10.2 bearer verifier, recording each on the accumulator. It is an
-// extracted per-concern step of buildStores. uploadTokenLifetime is the
-// configured maxCreatedStateTimeoutSeconds, from which the ring derives how
-// long a replaced upload-token key keeps verifying.
+// buildTokenSigningStores constructs the §4 / §17.5 KMS provider; its
+// breaker observer; the §10.2 JWT key set and the shared remote signer; and
+// the §10.2 bearer verifier, recording each on the accumulator with the §7.1
+// upload token lifetime. It is an extracted per-concern step of buildStores.
+// uploadTokenLifetime is the configured maxCreatedStateTimeoutSeconds.
 //
 // spec: §4.1 gateway subsystem seams; §7.1 uploadToken; §10.2
 // (Authentication) verifiers and signing topology; §4 KMS provider.
@@ -85,18 +80,6 @@ func (w *gatewayWiring) buildTokenSigningStores(tenants tenantstore.Store, uploa
 	log.Printf("lenny-gateway: §10.2 JWT key set loaded (%d key(s), signing kid %s)",
 		keySet.Len(), keySet.Signing().KeyID)
 
-	// ----- §7.1 uploadToken shared signing keys -----
-	// The issuer, the verifier, and the idempotency redactor read the
-	// upload-token purpose's keys in platform_signing_keys, which every
-	// replica loads, so the replicas agree on every token. The ring is opened after the KMS
-	// provider that unwraps the keys and after the JWT key set, so a KMS
-	// that cannot be reached is reported as the key-set load failure, and a
-	// replica that cannot load the upload-token keys does not start. No
-	// upload token is signed with the ring: the client generates the token
-	// and the session core verifies it against the session row (§7.1).
-	uploadKeyRing := w.openUploadTokenKeyRing(kmsProvider, kmsOpts.EphemeralKEK(), uploadTokenLifetime)
-	uploadKeys := uploadtoken.NewSharedKeys(uploadKeyRing)
-
 	// ----- §10.2 Bearer verifier -----
 	// The key set verifies every Lenny-issued token, whichever replica
 	// or Token Service replica signed it. A production install runs with
@@ -152,12 +135,10 @@ func (w *gatewayWiring) buildTokenSigningStores(tenants tenantstore.Store, uploa
 		Issuer:    *bearerExpectedIssuer,
 		Audiences: expectedAuds,
 	}, idpVerifier, *tenantIDClaim)
-	// spec: §4.1 — record the §7.1 uploadToken, §4 KMS, and §10.2 / §10.3
-	// signing and verification surfaces on the accumulator for the
-	// credential-assignment step and the run loop.
-	w.uploadKeys = uploadKeys
+	// spec: §4.1 — record the §7.1 upload token lifetime and the §4 KMS and
+	// §10.2 / §10.3 signing and verification surfaces on the accumulator for
+	// the credential-assignment step and the run loop.
 	w.uploadTokenTTL = uploadTokenLifetime
-	w.uploadKeyRing = uploadKeyRing
 	w.kmsProvider = kmsProvider
 	w.kmsBreakerObs = kmsBreakerObs
 	w.jwtKeySet = keySet
@@ -167,62 +148,11 @@ func (w *gatewayWiring) buildTokenSigningStores(tenants tenantstore.Store, uploa
 	w.expectedAuds = expectedAuds
 }
 
-// openUploadTokenKeyRing opens the §7.1 shared signing-key ring of the
-// upload-token purpose over platform_signing_keys when Postgres is
-// configured and the KMS key-encryption key outlives the process, and over
-// an in-process store otherwise. Without Postgres there is no table to
-// share. With the local KMS provider and no master key file, each process
-// draws its own key-encryption key, so no other process, and no later run
-// of this one, could unwrap a key it stored, and a stored key would stop
-// every later start. Either way tokens verify only on this process. A
-// ring that cannot be opened, including one whose publish lead is not
-// longer than its refresh interval, stops the process. The ring's stale
-// bound is the overlap window, and its policy derives a replaced key's
-// verification time from the overlap window and uploadTokenLifetime
-// (signingkeys.UploadTokenVerificationTime).
-//
-// spec: §7.1 (Normal Flow), §12.3 (Postgres HA Requirements)
-func (w *gatewayWiring) openUploadTokenKeyRing(provider kms.Provider, ephemeralKEK bool, uploadTokenLifetime time.Duration) *signingkeys.Ring {
-	f := w.f
-	var store signingkeys.Store
-	switch {
-	case w.pgPool != nil && !ephemeralKEK:
-		pg, err := signingkeyspg.New(w.pgPool)
-		if err != nil {
-			log.Fatalf("lenny-gateway: §7.1 upload-token signing-key store: %v", err)
-		}
-		store = pg
-	case w.pgPool != nil:
-		store = signingkeys.NewMemoryStore()
-		log.Printf("lenny-gateway: §7.1 upload-token signing keys held in memory (local KMS provider without --kms-master-key-file); tokens verify only on this process")
-	default:
-		store = signingkeys.NewMemoryStore()
-		log.Printf("lenny-gateway: §7.1 upload-token signing keys held in memory (no --postgres-dsn); tokens verify only on this process")
-	}
-	sealer, err := signingkeys.NewEnvelopeSealer(provider, signingkeys.AliasUploadTokenSigning)
-	if err != nil {
-		log.Fatalf("lenny-gateway: §7.1 upload-token signing-key sealer: %v", err)
-	}
-	policy := signingkeys.UploadTokenPolicy(*f.uploadTokenKeyRotationInterval, uploadtoken.DefaultOverlapWindow, uploadTokenLifetime)
-	ring, err := signingkeys.Open(context.Background(), policy, store, sealer, signingkeys.Options{
-		RefreshInterval: *f.signingKeyRefreshInterval,
-		PublishLead:     *f.signingKeyPublishLead,
-		StaleAfter:      uploadtoken.DefaultOverlapWindow,
-	})
-	if err != nil {
-		log.Fatalf("lenny-gateway: §7.1 upload-token signing keys: %v", err)
-	}
-	log.Printf("lenny-gateway: §7.1 upload-token signing keys loaded (refresh %s, publish lead %s, rotation %s, replaced key verifies for %s)",
-		ring.RefreshInterval(), *f.signingKeyPublishLead, *f.uploadTokenKeyRotationInterval, policy.VerifyFor)
-	return ring
-}
-
-// uploadTokenLifetime returns the lifetime an issued upload token carries
-// for --max-created-state-timeout-seconds: the configured seconds, or
+// uploadTokenLifetime returns the lifetime of an upload phase for
+// --max-created-state-timeout-seconds: the configured seconds, or
 // uploadtoken.DefaultTTL when the value is not positive, as the session
-// server's issuer applies it. The ring derives a replaced key's
-// verification time from this value, so it must be the lifetime tokens
-// actually carry.
+// server applies it to the expiry a session row records. The edge MCP
+// tools read the same value.
 //
 // spec: §7.1 (Normal Flow)
 func uploadTokenLifetime(maxCreatedStateSeconds int) time.Duration {

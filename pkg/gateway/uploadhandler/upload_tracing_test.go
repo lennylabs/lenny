@@ -58,7 +58,7 @@ func TestUploadStartsSessionUploadSpan(t *testing.T) {
 	rec, restore := installSpanRecorder(t)
 	defer restore()
 
-	srv, issuer, _, _, store, _ := newUploadServer(t)
+	srv, issuer, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
 	recordIssuedToken(t, store, "acme", "sess_upload", tok)

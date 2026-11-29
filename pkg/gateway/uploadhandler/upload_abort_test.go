@@ -91,7 +91,7 @@ func TestOverStreamRemovesStagedBlob_spec_7_4_14(t *testing.T) {
 // finalize commits between the read and the response, and the
 // post-Put recheck catches the now-`ready` state and aborts.
 func TestUploadAfterFinalizeReturnsChannelClosed_spec_7_4_16(t *testing.T) {
-	srv, issuer, _, blobs, store, _ := newUploadServer(t)
+	srv, issuer, blobs, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 
 	// Pre-finalize the session by directly mutating the row to `ready`
@@ -129,7 +129,7 @@ func TestUploadAfterFinalizeReturnsChannelClosed_spec_7_4_16(t *testing.T) {
 // mid-Read must abort the in-flight stream, soft-delete its staged
 // blob, and surface UPLOAD_CHANNEL_CLOSED to the client. F-7.4.16.
 func TestInFlightUploadAbortedByFinalize_spec_7_4_16(t *testing.T) {
-	srv, issuer, _, blobs, store, _ := newUploadServer(t)
+	srv, issuer, blobs, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
 	recordIssuedToken(t, store, "acme", "sess_upload", tok)
@@ -205,7 +205,7 @@ func TestInFlightUploadAbortedByFinalize_spec_7_4_16(t *testing.T) {
 // session-id with closed=true on finalize; a subsequent register
 // returns an already-closed channel.
 func TestUploadRegisteredAfterFinalizeImmediatelyAborts_spec_7_4_16(t *testing.T) {
-	srv, issuer, _, _, store, _ := newUploadServer(t)
+	srv, issuer, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
 	recordIssuedToken(t, store, "acme", "sess_upload", tok)
@@ -268,7 +268,7 @@ func countSessionBlobs(t *testing.T, blobs blobstore.Store, tenant, session stri
 // for /upload. F-7.4.10. A matching header passes; a mismatch aborts
 // with VALIDATION_ERROR + hash_mismatch and removes the staged blob.
 func TestUploadOptionalContentHashMatch_spec_7_4_10(t *testing.T) {
-	srv, issuer, _, _, store, _ := newUploadServer(t)
+	srv, issuer, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
 	recordIssuedToken(t, store, "acme", "sess_upload", tok)
@@ -292,7 +292,7 @@ func TestUploadOptionalContentHashMatch_spec_7_4_10(t *testing.T) {
 // must reject with VALIDATION_ERROR + reason=hash_mismatch and
 // remove the staged blob so the client can retry. F-7.4.10.
 func TestUploadOptionalContentHashMismatch_spec_7_4_10(t *testing.T) {
-	srv, issuer, _, blobs, store, _ := newUploadServer(t)
+	srv, issuer, blobs, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
 	recordIssuedToken(t, store, "acme", "sess_upload", tok)
@@ -324,7 +324,7 @@ func TestUploadOptionalContentHashMismatch_spec_7_4_10(t *testing.T) {
 
 // spec: §7.4 — case-insensitive hex comparison. F-7.4.10.
 func TestUploadOptionalContentHashCaseInsensitive_spec_7_4_10(t *testing.T) {
-	srv, issuer, _, _, store, _ := newUploadServer(t)
+	srv, issuer, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
 	recordIssuedToken(t, store, "acme", "sess_upload", tok)

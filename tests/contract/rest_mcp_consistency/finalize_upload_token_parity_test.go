@@ -20,7 +20,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/platformtools/mcptools"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
@@ -100,13 +99,11 @@ func postFinalizeToken(t *testing.T, restURL, id, token string) (int, []byte) {
 // pkg/gateway/core/session/sessionserver/upload_seam.go and
 // uploadTokenHeader in pkg/gateway/platformtools/mcptools/upload_secrets.go.
 func TestFinalizeUploadTokenRESTMCPParity_spec_7_4(t *testing.T) {
-	hmacForm := func(t *testing.T, id string) string {
-		other := uploadtoken.NewIssuer(uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "kx", Secret: []byte("other")}), nil)
-		tok, err := other.Issue(id, uploadtoken.DefaultTTL)
-		if err != nil {
-			t.Fatalf("issue: %v", err)
-		}
-		return tok
+	// hmacForm is the '.'-separated HMAC form earlier gateway versions
+	// issued: the session id, an expiry in Unix seconds, and 64
+	// hexadecimal characters.
+	hmacForm := func(_ *testing.T, id string) string {
+		return id + ".1767225600." + strings.Repeat("0f", 32)
 	}
 	cases := []struct {
 		name  string
