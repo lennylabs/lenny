@@ -35,6 +35,6 @@ func (Callers) RequestCaller(ctx context.Context) (seam.Caller, bool) {
 		JTI:        p.JTI,
 		Origin:     p.Origin,
 		Source:     string(p.Source),
-		Chain:      p.Chain,
+		Client:     p.Client,
 	}, true
 }

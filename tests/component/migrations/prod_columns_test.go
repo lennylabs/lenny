@@ -698,10 +698,11 @@ var prodMigrationSchema = []struct {
 	// user. Its behavior is asserted in TestSessionUploadPhaseMigration.
 	{migration: "0208", table: "sessions", columns: []string{"upload_phase"}},
 	// 0209 keys the §11.5 idempotency records by the tenant, the subject,
-	// and the scope digest, and drops session_id. The drop and the key are
+	// and the scope digest, adds the attribution columns, and drops
+	// session_id. The drop, the key, and the attribution columns are
 	// asserted directly in
 	// TestTheScopeDigestMigrationEmptiesTheTableAndKeysItByTheDigest.
-	{migration: "0209", table: "idempotency_keys", columns: []string{"scope_digest"}},
+	{migration: "0209", table: "idempotency_keys", columns: []string{"scope_digest", "stored_by_jti", "stored_by_client"}},
 }
 
 // renamedTables maps a table an earlier migration created or altered to

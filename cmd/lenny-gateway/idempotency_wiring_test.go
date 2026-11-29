@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
 	"github.com/lennylabs/lenny/pkg/auth/jwt"
 	"github.com/lennylabs/lenny/pkg/credential/credentialpoolstore"
+	"github.com/lennylabs/lenny/pkg/gateway/api/pipeline"
 	"github.com/lennylabs/lenny/pkg/gateway/platformtools/mcp"
 	"github.com/lennylabs/lenny/pkg/gateway/seam"
 	"github.com/lennylabs/lenny/pkg/idempotency"
@@ -22,51 +24,62 @@ import (
 
 // TestIdempotencyPrincipalReadsTheAuthenticatedPrincipal checks that the
 // gateway's record-scope resolver returns the tenant, subject, source, and
-// rotation chain of the principal on the request context, whatever bound
-// session or act claim the principal carries, and ignores the dev identity
+// session dimension of the principal on the request context, whatever jti,
+// client, or act claim the principal carries, and ignores the dev identity
 // headers, so a request without a principal resolves to an empty scope that
-// the middleware and the MCP hook refuse.
+// the middleware and the MCP hook refuse. The credential resolver returns
+// the jti and the client.
 //
 // spec: §11.5 (Idempotency)
 func TestIdempotencyPrincipalReadsTheAuthenticatedPrincipal(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", nil)
 	req.Header.Set("X-Lenny-Tenant-ID", "globex")
 	req.Header.Set("X-Lenny-User-ID", "mallory")
-	if got := idempotencyPrincipal(req); got.TenantID != "" || got.Subject != "" || got.Chain != "" {
+	if got := idempotencyPrincipal(req); got.TenantID != "" || got.Subject != "" || got.Source != "" {
 		t.Fatalf("no principal: scope = %+v, want empty", got)
 	}
 
 	for _, tc := range []struct {
-		p    authmw.Principal
-		want idempotency.Key
+		p        authmw.Principal
+		want     idempotency.Key
+		wantCred idempotency.Credential
 	}{
-		{authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceLenny, Chain: "c1"}, idempotency.Key{TenantID: "acme", Subject: "alice", Source: "lenny", Chain: "c1"}},
 		{
-			authmw.Principal{TenantID: "acme", Subject: "alice", SessionID: "s1", Source: auth.SourceAgent, Chain: "s1"},
-			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "agent", Chain: "s1"},
+			authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceLenny, JTI: "j1"},
+			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "lenny"}, idempotency.Credential{JTI: "j1"},
 		},
 		{
-			authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceLenny, Chain: "child-1", Act: &jwt.ActorClaim{Subject: "agent-7", TenantID: "acme"}},
-			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "lenny", Chain: "child-1"},
+			authmw.Principal{TenantID: "acme", Subject: "alice", SessionID: "s1", Source: auth.SourceAgent},
+			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "agent", SessionID: "s1"}, idempotency.Credential{},
 		},
-		{authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceDev, Chain: "dev"}, idempotency.Key{TenantID: "acme", Subject: "alice", Source: "dev", Chain: "dev"}},
 		{
-			authmw.Principal{TenantID: "platform", Subject: "system:serviceaccount:lenny-system:lenny-ops-sa", Source: auth.SourceService, Chain: "svc:system:serviceaccount:lenny-system:lenny-ops-sa"},
-			idempotency.Key{TenantID: "platform", Subject: "system:serviceaccount:lenny-system:lenny-ops-sa", Source: "service", Chain: "svc:system:serviceaccount:lenny-system:lenny-ops-sa"},
+			authmw.Principal{TenantID: "acme", Subject: "alice", SessionID: "s0", Source: auth.SourceLenny, JTI: "child-1", Act: &jwt.ActorClaim{Subject: "agent-7", TenantID: "acme"}},
+			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "lenny", SessionID: "s0"}, idempotency.Credential{JTI: "child-1"},
+		},
+		{
+			authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceIdP, Client: "cli"},
+			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "idp"}, idempotency.Credential{Client: "cli"},
+		},
+		{
+			authmw.Principal{TenantID: "acme", Subject: "alice", Source: auth.SourceDev},
+			idempotency.Key{TenantID: "acme", Subject: "alice", Source: "dev"}, idempotency.Credential{},
 		},
 	} {
 		r := req.WithContext(authmw.WithPrincipal(req.Context(), tc.p))
 		got := idempotencyPrincipal(r)
-		if got.TenantID != tc.want.TenantID || got.Subject != tc.want.Subject || got.Source != tc.want.Source || got.Chain != tc.want.Chain {
+		if got.TenantID != tc.want.TenantID || got.Subject != tc.want.Subject || got.Source != tc.want.Source || got.SessionID != tc.want.SessionID {
 			t.Errorf("principal %+v: scope = %+v, want %+v", tc.p, got, tc.want)
+		}
+		if cred := idempotencyCredential(r); cred != tc.wantCred {
+			t.Errorf("principal %+v: credential = %+v, want %+v", tc.p, cred, tc.wantCred)
 		}
 	}
 }
 
-// recordKey is a record key of subject in tenant under chain, for the
+// recordKey is a record key of subject in tenant bound to session, for the
 // erasure tests.
-func recordKey(tenant, subject, chain, value string) idempotency.Key {
-	return idempotency.Key{TenantID: tenant, Subject: subject, Source: "lenny", Chain: chain, Method: http.MethodPost, Route: "POST /v1/sessions", Value: value}
+func recordKey(tenant, subject, session, value string) idempotency.Key {
+	return idempotency.Key{TenantID: tenant, Subject: subject, Source: "lenny", SessionID: session, Method: http.MethodPost, Route: "POST /v1/sessions", Value: value}
 }
 
 // seedIdempotencyRecords files one record under each key in store.
@@ -90,10 +103,10 @@ func seedIdempotencyRecords(t *testing.T, store idempotencymw.Store, keys ...ide
 func TestUserErasureDeletesTheUsersIdempotencyRecordsFromTheServedStore(t *testing.T) {
 	w := inMemoryEraserWiring()
 	store := w.idempotencyStore()
-	alice := recordKey("acme", "alice", "c1", "k1")
-	aliceS1 := recordKey("acme", "alice", "child-1", "child-1")
-	bob := recordKey("acme", "bob", "c2", "k1")
-	globexAlice := recordKey("globex", "alice", "c3", "k1")
+	alice := recordKey("acme", "alice", "", "k1")
+	aliceS1 := recordKey("acme", "alice", "s1", "child-1")
+	bob := recordKey("acme", "bob", "", "k1")
+	globexAlice := recordKey("globex", "alice", "", "k1")
 	seedIdempotencyRecords(t, store, alice, aliceS1, bob, globexAlice)
 
 	cfg := erasure.Config{
@@ -133,10 +146,10 @@ func TestTenantDeletionDeletesTheTenantsIdempotencyRecords(t *testing.T) {
 	w := inMemoryEraserWiring()
 	store := w.idempotencyStore()
 	acme := []idempotency.Key{
-		recordKey("acme", "alice", "c1", "k1"),
-		recordKey("acme", "bob", "child-1", "k1"),
+		recordKey("acme", "alice", "", "k1"),
+		recordKey("acme", "bob", "s1", "k1"),
 	}
-	globex := recordKey("globex", "carol", "c4", "k1")
+	globex := recordKey("globex", "carol", "", "k1")
 	seedIdempotencyRecords(t, store, append(acme, globex)...)
 
 	var entry namedTenantEraser
@@ -178,37 +191,42 @@ func TestTheHTTPSurfaceAndTheErasersShareOneIdempotencyStore(t *testing.T) {
 	}
 }
 
-// TestEveryReplayAdmissionRouteIsARouteTheGatewayResolves checks that each
-// session-creating route, each interaction resolution route, and the
-// JSON-RPC POST to /mcp of the assembled client surface resolves, through
-// the idempotency middleware's route resolver, to a route that has a replay
-// admission hook, so no admission check is keyed by a pattern the gateway
-// never produces.
+// TestEveryStoredRESTRouteIsAPipelineRouteOfTheClientListener checks that
+// each stored REST route is a route the request pipeline mounts on the
+// client listener, so its lookup runs after the route's access check, that
+// the outer middleware's route resolver resolves a request on it to the
+// same pattern the pipeline's lookup uses, and that no stored route is a
+// route of the forward listener's lookup.
 //
 // spec: §11.5 (Idempotency)
-func TestEveryReplayAdmissionRouteIsARouteTheGatewayResolves(t *testing.T) {
-	w, sessionSrv := routeTableWiring(t)
-	hooks := idempotencyReplayAdmission(sessionSrv, mcp.NewServer())
-	resolve := idempotencymw.RouteOf(w.apiRoutes.Handler(seam.ListenerClient))
-	for _, path := range []string{
-		"/v1/sessions",
-		// The environment-scoped create is keyed in the hooks but no
-		// session path reaches it (GWSEAM-I1), so it is not listed here.
-		"/v1/sessions/start",
-		"/v1/sessions/s1/derive",
-		"/v1/sessions/s1/tool-use/c1/approve",
-		"/v1/sessions/s1/tool-use/c1/deny",
-		"/mcp",
-	} {
-		route, _ := resolve(httptest.NewRequest(http.MethodPost, path, nil))
-		if hooks[route] == nil {
-			t.Errorf("POST %s resolves to route %q, which has no replay admission hook", path, route)
+func TestEveryStoredRESTRouteIsAPipelineRouteOfTheClientListener(t *testing.T) {
+	w, _ := routeTableWiring(t)
+	client := map[string]bool{}
+	for _, p := range w.apiPipeline.RoutePatterns(seam.ListenerClient) {
+		client[strings.SplitN(p, " [", 2)[0]] = true
+	}
+	for _, route := range pipeline.StoredRoutes {
+		if !client[route] {
+			t.Errorf("stored route %q is not a route the request pipeline mounts on the client listener", route)
 		}
 	}
-	for _, path := range []string{"/v1/sessions/s1/finalize", "/v1/sessions/s1/start", "/v1/sessions/s1/resume"} {
-		route, _ := resolve(httptest.NewRequest(http.MethodPost, path, nil))
-		if hooks[route] != nil {
-			t.Errorf("POST %s resolves to route %q, which has a replay admission hook; its operation runs no check the list names", path, route)
+	resolve := idempotencymw.RouteOf(w.apiPipeline.Handler(seam.ListenerClient).(idempotencymw.MuxUnwrapper).Mux())
+	for path, want := range map[string]string{
+		"/v1/sessions":                        "POST /v1/sessions",
+		"/v1/environments/dev/sessions":       "POST /v1/environments/{name}/sessions",
+		"/v1/sessions/start":                  "POST /v1/sessions/start",
+		"/v1/sessions/s1/finalize":            "POST /v1/sessions/{id}/finalize",
+		"/v1/sessions/s1/derive":              "POST /v1/sessions/{id}/derive",
+		"/v1/sessions/s1/tool-use/c1/approve": "POST /v1/sessions/{id}/tool-use/{toolCallId}/approve",
+	} {
+		if route, _ := resolve(httptest.NewRequest(http.MethodPost, path, nil)); route != want {
+			t.Errorf("POST %s resolves to %q, want %q", path, route, want)
 		}
+	}
+	if !mcp.StoredTools["lenny/create_and_start_session"] || !mcp.StoredTools["lenny/delegate_task"] || len(mcp.StoredTools) != 3 {
+		t.Errorf("storage allow-list = %v, want the three session-creating tools", mcp.StoredTools)
+	}
+	if hooks := mcpReplayAdmission(mcp.NewServer()); hooks["/mcp"] == nil || hooks["POST /mcp"] == nil || len(hooks) != 2 {
+		t.Errorf("the outer middleware's admission hooks = %v, want /mcp alone", hooks)
 	}
 }

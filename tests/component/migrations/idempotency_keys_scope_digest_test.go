@@ -19,8 +19,10 @@ const idempotencyScopeDigestVersion = 209
 // spec: §11.5 (Idempotency)
 // diagnosis: migration 0209 did not discard the rows of idempotency_keys,
 // did not drop session_id, did not key the table by (tenant_id, subject,
-// scope_digest), or left scope_digest nullable; or the down migration did
-// not discard the rows and restore the key of migration 0206. The Postgres
+// scope_digest), left scope_digest nullable, or did not add the attribution
+// columns stored_by_jti and stored_by_client as NOT NULL with an empty
+// default; or the down migration did not discard the rows, drop the
+// attribution columns, and restore the key of migration 0206. The Postgres
 // idempotency store names these columns in string literals, so a schema
 // drift surfaces only as a failed claim at runtime.
 func TestTheScopeDigestMigrationEmptiesTheTableAndKeysItByTheDigest(t *testing.T) {
@@ -55,6 +57,14 @@ func TestTheScopeDigestMigrationEmptiesTheTableAndKeysItByTheDigest(t *testing.T
 		t.Errorf("primary key = %v, want %v", got, want)
 	}
 	mustNotHaveColumn(t, ctx, pg, "idempotency_keys", "session_id")
+	for _, col := range []string{"stored_by_jti", "stored_by_client"} {
+		if got := columnNullable(t, ctx, pg, "idempotency_keys", col); got != "NO" {
+			t.Errorf("%s is_nullable = %q, want NO", col, got)
+		}
+		if got := columnDefault(t, ctx, pg, "idempotency_keys", col); got != "''::text" {
+			t.Errorf("%s default = %q, want ''::text", col, got)
+		}
+	}
 
 	// One key string under two digests is two rows; the same digest twice
 	// is refused; a NULL digest is refused.
@@ -86,4 +96,6 @@ func TestTheScopeDigestMigrationEmptiesTheTableAndKeysItByTheDigest(t *testing.T
 		t.Errorf("primary key after rollback = %v, want %v", got, want)
 	}
 	mustNotHaveColumn(t, ctx, pg, "idempotency_keys", "scope_digest")
+	mustNotHaveColumn(t, ctx, pg, "idempotency_keys", "stored_by_jti")
+	mustNotHaveColumn(t, ctx, pg, "idempotency_keys", "stored_by_client")
 }

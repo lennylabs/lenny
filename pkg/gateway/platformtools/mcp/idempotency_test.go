@@ -24,7 +24,7 @@ func rpcWithTenant(t *testing.T, h http.Handler, tenant, body string) *httptest.
 	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader([]byte(body)))
 	req.Header.Set("Content-Type", "application/json")
 	if tenant != "" {
-		req = withCaller(req, seam.Caller{TenantID: tenant, Subject: "alice", Source: "lenny", Chain: "chain:alice"})
+		req = withCaller(req, seam.Caller{TenantID: tenant, Subject: "alice", Source: "lenny"})
 	}
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)

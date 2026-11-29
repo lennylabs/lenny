@@ -138,6 +138,18 @@ type Permissions interface {
 	AuthorizePermission(ctx context.Context, perm auth.Permission) error
 }
 
+// RouteReplayAdmission is served by the session core to the API front's
+// request pipeline, which runs it before it returns a stored idempotent
+// response of a REST route.
+type RouteReplayAdmission interface {
+	// AdmitRouteReplay is GWSEAM-AdmitRouteReplay. It runs the replay
+	// admission checks the session core holds for the route whose mux
+	// pattern is pattern, for the caller and the stored request that r
+	// carries. On a refusal it writes the envelope the route writes for the
+	// same check and returns false.
+	AdmitRouteReplay(w http.ResponseWriter, r *http.Request, pattern string) bool
+}
+
 // Revocations is served by the session core to the API front: the session
 // side of a credential or user revocation.
 type Revocations interface {

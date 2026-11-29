@@ -37,6 +37,7 @@ func (w *gatewayWiring) buildTokenSigningStores(tenants tenantstore.Store, uploa
 	bearerExpectedIssuer := f.bearerExpectedIssuer
 	bearerExpectedAudiences := f.bearerExpectedAudiences
 	bearerTrustHMACKeyFile := f.bearerTrustHMACKeyFile
+	tenantIDClaim := f.tenantIDClaim
 	// ----- §4 KMS provider -----
 	// The §4 / §12.9 envelope-encryption KEK seam and the §10.2 remote
 	// signing seam. The gateway wraps the §4.9 connector-credential DEKs
@@ -130,7 +131,7 @@ func (w *gatewayWiring) buildTokenSigningStores(tenants tenantstore.Store, uploa
 		// embedded OIDC audience (dev.local) so a foreign-audience token,
 		// even one validly signed by the trusted key, is refused at the
 		// gateway. The key-set member is unaffected. F-17.4.16.
-		bearerVerifier = embeddedBearerVerifier(keySet, trusted, idpClaims(f))
+		bearerVerifier = embeddedBearerVerifier(keySet, trusted, *tenantIDClaim)
 		log.Printf("lenny-gateway: trusting an additional HMAC bearer key from %s (kid %s); embedded tokens must carry aud=dev.local",
 			*bearerTrustHMACKeyFile, trusted.KeyID())
 	}
@@ -150,7 +151,7 @@ func (w *gatewayWiring) buildTokenSigningStores(tenants tenantstore.Store, uploa
 	bearerVerifier = composeBearerVerifier(bearerVerifier, jwt.ExpectedClaims{
 		Issuer:    *bearerExpectedIssuer,
 		Audiences: expectedAuds,
-	}, idpVerifier, idpClaims(f))
+	}, idpVerifier, *tenantIDClaim)
 	// spec: §4.1 — record the §7.1 uploadToken, §4 KMS, and §10.2 / §10.3
 	// signing and verification surfaces on the accumulator for the
 	// credential-assignment step and the run loop.
@@ -300,33 +301,8 @@ const embeddedOIDCAudience = "dev.local"
 // member, which reads the configured tenant claim. The key-set member's
 // rejection reason is surfaced when neither accepts a token.
 // spec: §10.2 (Authentication: `tenant_id` extraction), §17.4.
-func embeddedBearerVerifier(primary, trusted jwt.Verifier, claims idpClaimNames) jwt.Verifier {
-	return jwt.NewMultiVerifier(primary, embeddedHMACVerifier(trusted, claims))
-}
-
-// idpClaimNames are the operator-configured claim names the gateway reads
-// from a token an identity-provider key verified: the tenant claim
-// (auth.tenantIdClaim) and the client claim (auth.oidc.clientIdClaim, empty
-// when unset).
-type idpClaimNames struct {
-	tenant string
-	client string
-}
-
-// idpClaims reads the identity-provider claim names from the gateway flags.
-func idpClaims(f *gatewayFlags) idpClaimNames {
-	return idpClaimNames{tenant: *f.tenantIDClaim, client: *f.oidcClientIDClaim}
-}
-
-// wrapIdPMember wraps a verifier of identity-provider tokens with the
-// operator-configured claim names: the client claim the rotation chain reads
-// (jwt.ClientClaimVerifier) and the tenant claim (jwt.TenantClaimVerifier).
-// The Lenny key-set member is never wrapped, because both settings name
-// claims of an identity-provider token.
-//
-// spec: §10.2 (Authentication) "Client claim of an identity-provider token."
-func wrapIdPMember(idp jwt.Verifier, claims idpClaimNames) jwt.Verifier {
-	return jwt.NewTenantClaimVerifier(jwt.NewClientClaimVerifier(idp, claims.client), claims.tenant)
+func embeddedBearerVerifier(primary, trusted jwt.Verifier, tenantClaim string) jwt.Verifier {
+	return jwt.NewMultiVerifier(primary, embeddedHMACVerifier(trusted, tenantClaim))
 }
 
 // embeddedHMACVerifier wraps the trusted embedded OIDC HMAC verifier so
@@ -345,13 +321,13 @@ func wrapIdPMember(idp jwt.Verifier, claims idpClaimNames) jwt.Verifier {
 //
 // The member is normalized and reports the idp principal source as the
 // upstream IdP member does (jwt.IdPMember), so a token from the embedded
-// key carries no act or rch claim to the principal and files its §11.5
-// idempotency records under the issuer and client it names.
+// key carries no act claim to the principal and files its §11.5
+// idempotency records under the idp source.
 // spec: §11.5 (Idempotency)
-func embeddedHMACVerifier(trusted jwt.Verifier, claims idpClaimNames) jwt.Verifier {
-	return wrapIdPMember(jwt.IdPMember(jwt.NewClaimChecker(trusted, jwt.ExpectedClaims{
+func embeddedHMACVerifier(trusted jwt.Verifier, tenantClaim string) jwt.Verifier {
+	return jwt.NewTenantClaimVerifier(jwt.IdPMember(jwt.NewClaimChecker(trusted, jwt.ExpectedClaims{
 		Audiences: []string{embeddedOIDCAudience},
-	})), claims)
+	})), tenantClaim)
 }
 
 // buildIdPVerifier returns the §10.2 verifier of bearers the deployer's
@@ -401,12 +377,12 @@ func buildIdPVerifier(f *gatewayFlags) jwt.Verifier {
 //
 // spec: §10.2 (Authentication) the Client → Gateway boundary, "`tenant_id`
 // extraction", and "Verifier key set and rotation".
-func composeBearerVerifier(lenny jwt.Verifier, expected jwt.ExpectedClaims, idp jwt.Verifier, claims idpClaimNames) jwt.Verifier {
+func composeBearerVerifier(lenny jwt.Verifier, expected jwt.ExpectedClaims, idp jwt.Verifier, tenantClaim string) jwt.Verifier {
 	if expected.Issuer != "" || len(expected.Audiences) > 0 {
 		lenny = jwt.NewClaimChecker(lenny, expected)
 	}
 	if idp == nil {
 		return lenny
 	}
-	return jwt.NewMultiVerifier(lenny, wrapIdPMember(idp, claims))
+	return jwt.NewMultiVerifier(lenny, jwt.NewTenantClaimVerifier(idp, tenantClaim))
 }

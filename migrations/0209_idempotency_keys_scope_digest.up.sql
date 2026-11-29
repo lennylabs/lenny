@@ -1,19 +1,23 @@
 -- §11.5 idempotency records are scoped by the record scope of the request:
--- the tenant, the subject, the principal source and rotation chain, the
+-- the tenant, the subject, the principal source, the session dimension, the
 -- method, the route and its path parameters, the effective audience, and
--- the key (change 0178, decision 8). The table keys a row by
+-- the key (change 0178, decisions 12 and 18). The table keys a row by
 -- (tenant_id, subject, scope_digest), where scope_digest is the SHA-256
 -- digest of every part of the scope but the tenant and the subject, which
--- keeps the key bounded. The bound session of migration 0206 gives way to
--- the rotation chain, so session_id is dropped. idempotency_key stays as
--- data.
+-- keeps the key bounded. The bound session of migration 0206 moves into the
+-- digest as the session dimension, so session_id is dropped.
+-- idempotency_key stays as data. stored_by_jti and stored_by_client record
+-- the credential whose request stored the row, its jti and the azp or
+-- client_id of an identity-provider token, outside the key; the empty
+-- string stands for a principal that carries none.
 --
 -- The rows are a 24-hour response cache and no deployment exists, so the
 -- migration discards them (TRUNCATE, which the row-level security policy
 -- and the per-row tenant guard do not filter) rather than keeping rows
--- whose scope was never recorded. scope_digest carries an empty default so
--- the column addition satisfies the expand-contract rule (no NOT NULL
--- column without a DEFAULT); the stores always write the digest.
+-- whose scope was never recorded. scope_digest, stored_by_jti, and
+-- stored_by_client carry empty defaults so the column additions satisfy the
+-- expand-contract rule (no NOT NULL column without a DEFAULT); the stores
+-- always write the digest and the attribution.
 --
 -- The lenny_tenant_guard trigger, the row-level security policy, and the
 -- (tenant_id, stored_at) index of migration 0082 are unchanged.
@@ -42,6 +46,10 @@ ALTER TABLE idempotency_keys DROP CONSTRAINT idempotency_keys_pkey;
 ALTER TABLE idempotency_keys DROP COLUMN IF EXISTS session_id;
 ALTER TABLE idempotency_keys
     ADD COLUMN scope_digest BYTEA NOT NULL DEFAULT '\x'::bytea;
+ALTER TABLE idempotency_keys
+    ADD COLUMN stored_by_jti TEXT NOT NULL DEFAULT '';
+ALTER TABLE idempotency_keys
+    ADD COLUMN stored_by_client TEXT NOT NULL DEFAULT '';
 ALTER TABLE idempotency_keys
     ADD CONSTRAINT idempotency_keys_pkey
     PRIMARY KEY (tenant_id, subject, scope_digest);

@@ -22,9 +22,9 @@ type SourceVerifier interface {
 }
 
 // VerifyWithSource verifies token with v and returns the source v reports.
-// A verifier that reports no source yields the empty source, which carries
-// no rotation chain, so a keyed request on it is refused rather than filed
-// under a guessed value.
+// A verifier that reports no source yields the empty source, which no
+// idempotency record scope is filed under: the record scope refuses an empty
+// source.
 //
 // spec: §11.5 (Idempotency)
 func VerifyWithSource(v Verifier, token string) (Claims, auth.PrincipalSource, error) {
@@ -139,7 +139,7 @@ var (
 // embedded OIDC provider: it verifies with inner, applies the boundary
 // normalization the OIDC verifier applies, and reports auth.SourceIdP, so a
 // token from that key reaches the principal exactly as an upstream IdP token
-// does, without an `act` or `rch` claim.
+// does, without an `act` claim.
 //
 // spec: §10.2 (Authentication) "JWT claims" `user_bearer`; §11.5 (Idempotency)
 func IdPMember(inner Verifier) SourceVerifier {

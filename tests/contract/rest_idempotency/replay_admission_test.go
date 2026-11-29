@@ -5,7 +5,9 @@
 package rest_idempotency_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,24 +21,19 @@ import (
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/userstore"
-	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
 )
 
 // admissionServer serves the session surface behind the bearer path with
-// the idempotency middleware's replay admission hook on POST /v1/sessions,
-// as the gateway wires it, over store and users.
+// the idempotency lookup of the stored routes inside the request pipeline,
+// after their access checks, and the session core's replay admission, as
+// the gateway wires them, over store and users.
 func admissionServer(t *testing.T, store *memstore.Store, users userstore.Store, opts sessionserver.Options) (*httptest.Server, *jwt.HMACSigner) {
 	t.Helper()
 	signer := jwt.NewHMACSigner("contract", []byte("replay-admission-contract-secret"))
 	opts.Users = users
-	srv := sessionserver.New(store, opts)
-	idem := idempotencymw.Wrap(apifront.Handler(srv), idempotencymw.NewMemoryStore(), idempotencymw.Options{
-		PrincipalFromRequest: ownerprincipal.Scope,
-		Admit:                map[string]idempotencymw.AdmitFunc{"/v1/sessions": srv.AdmitCreateReplay},
-	})
-	ts := httptest.NewServer(authmw.Wrap(idem, authmw.Options{Verifier: jwt.Tagged(signer, auth.SourceLenny)}))
-	t.Cleanup(ts.Close)
+	ts, _ := pipelineSurface(t, sessionserver.New(store, opts), idempotencymw.NewMemoryStore(),
+		authmw.Options{Verifier: jwt.Tagged(signer, auth.SourceLenny)})
 	return ts, signer
 }
 
@@ -54,8 +51,8 @@ func TestADisabledUsersReplayIsRefusedAndTheRecordStays(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts, signer := admissionServer(t, memstore.New(), users, sessionserver.Options{})
-	bearer := signBearer(t, signer, func(c *jwt.Claims) { c.JWTID, c.RotationChain = "j1", "chain-alice" })
-	body := map[string]any{"runtimeRef": "claude-code"}
+	bearer := signBearer(t, signer, func(c *jwt.Claims) { c.JWTID = "j1" })
+	body := createBodyWithDigest()
 
 	code, first := postWithBearer(t, ts, bearer, "k1", body)
 	if code != http.StatusCreated {
@@ -89,8 +86,8 @@ func TestARetryAfterTheQuotaRecoversCreatesTheSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts, signer := admissionServer(t, store, userstore.NewMemory(), sessionserver.Options{MaxConcurrentSessionsPerUser: 1})
-	bearer := signBearer(t, signer, func(c *jwt.Claims) { c.JWTID, c.RotationChain = "j1", "chain-alice" })
-	body := map[string]any{"runtimeRef": "claude-code"}
+	bearer := signBearer(t, signer, func(c *jwt.Claims) { c.JWTID = "j1" })
+	body := createBodyWithDigest()
 
 	code, out := postWithBearer(t, ts, bearer, "k1", body)
 	if errObj, _ := out["error"].(map[string]any); code != http.StatusTooManyRequests || errObj["code"] != "QUOTA_EXCEEDED" {
@@ -102,4 +99,24 @@ func TestARetryAfterTheQuotaRecoversCreatesTheSession(t *testing.T) {
 	if code, out := postWithBearer(t, ts, bearer, "k1", body); code != http.StatusCreated || out["id"] == nil {
 		t.Errorf("retry after the quota recovered: %d %v, want 201 with a session", code, out)
 	}
+}
+
+// postWithBearer sends POST /v1/sessions with bearer, key, and body and
+// returns the status and the decoded response.
+func postWithBearer(t *testing.T, ts *httptest.Server, bearer, key string, body any) (int, map[string]any) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/sessions", bytes.NewReader(mustJSON(body)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	req.Header.Set(idempotencymw.HeaderName, key)
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	return resp.StatusCode, out
 }

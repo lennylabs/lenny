@@ -263,25 +263,22 @@ func normalizeAudience(payload []byte) ([]byte, error) {
 // verified the token is the discriminator, because an IdP-signed token
 // can carry any payload.
 //
-// The `act` and `rch` claims are cleared too: only a Lenny mint writes an
-// acting party or a rotation chain, and an IdP-signed payload that names
-// either would otherwise reach the principal, which no Lenny verifier
-// would admit. Both are also removed from Extras, so ClaimString cannot
-// read them from the raw payload.
+// The `act` claim is cleared too: only a Lenny mint writes an acting party,
+// and an IdP-signed payload that names one would otherwise reach the
+// principal, which no Lenny verifier would admit. It is also removed from
+// Extras, so ClaimString cannot read it from the raw payload.
 //
-// spec: §10.2 (Authentication) "JWT claims" `user_bearer`; §13.3 (Credential
-// Flow) "Rotation chain."
+// spec: §10.2 (Authentication) "JWT claims" `user_bearer`
 func normalizeUserBearer(c Claims) Claims {
 	c.Typ = auth.TokenUserBearer
 	c.SessionID = ""
 	c.DelegationDepth = 0
 	c.Origin = ""
 	c.Act = nil
-	c.RotationChain = ""
 	if c.Extras != nil {
 		extras := make(map[string]json.RawMessage, len(c.Extras))
 		for k, v := range c.Extras {
-			if k == "act" || k == "rch" {
+			if k == "act" {
 				continue
 			}
 			extras[k] = v

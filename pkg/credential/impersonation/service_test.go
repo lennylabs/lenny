@@ -625,20 +625,3 @@ func TestIssueBearerCarriesTheCallerScope(t *testing.T) {
 		})
 	}
 }
-
-// TestIssue_BearerStartsANewRotationChain checks that the impersonation
-// bearer carries a rotation chain of its own, its jti, so an idempotency key
-// the admin sends through it never replays a response the user's own
-// bearer stored.
-//
-// spec: §13.3 (Credential Flow)
-func TestIssue_BearerStartsANewRotationChain(t *testing.T) {
-	h := newHarness(t, func() time.Time { return t0 }, time.Hour)
-	ticket, _, err := h.svc.Issue(context.Background(), issueReq())
-	if err != nil {
-		t.Fatalf("Issue: %v", err)
-	}
-	if h.signer.claims.RotationChain == "" || h.signer.claims.RotationChain != ticket.ID {
-		t.Fatalf("rch = %q, want the bearer's jti %q", h.signer.claims.RotationChain, ticket.ID)
-	}
-}

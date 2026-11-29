@@ -76,13 +76,6 @@ type Claims struct {
 	// non-empty `act` claim, `user_bearer` carries none).
 	Act *ActorClaim `json:"act,omitempty"`
 
-	// RotationChain is the `rch` claim, which a self-rotation carries
-	// forward from its subject and every other Lenny mint sets afresh (see
-	// rotationChainSource in pkg/tokenservice). The idempotency record scope
-	// of a Lenny-verified bearer reads it through ChainOf. Normalization
-	// clears it on a token an identity provider signed.
-	RotationChain string `json:"rch,omitempty"`
-
 	// Roles carries the §10.2 RBAC role claim. Values are the closed
 	// auth.Role enum (`platform-admin`, `tenant-admin`, `tenant-viewer`,
 	// `billing-viewer`, `user`). The role claim is admission-time only;
@@ -120,15 +113,6 @@ type Claims struct {
 	// fields above and Extras.
 	// spec: §10.2. F-10.2.9.
 	Extras map[string]json.RawMessage `json:"-"`
-
-	// ClientIDClaim is the name of the claim that identifies the client
-	// application of an identity-provider token, as the operator configured
-	// it in auth.oidc.clientIdClaim. ClientClaimVerifier sets it on the
-	// tokens an identity-provider member verified; it is empty on every
-	// other token and when the setting is unset. It is never read from or
-	// written to a token's payload. ChainOf reads the named claim ahead of
-	// `azp` and `client_id`.
-	ClientIDClaim string `json:"-"`
 }
 
 // ActorClaim is the payload of the RFC 8693 `act` claim:
@@ -187,10 +171,6 @@ func (c Claims) ClaimString(name string) string {
 		if c.Origin != "" {
 			return c.Origin
 		}
-	case "rch":
-		// The typed field is authoritative: normalization clears it on an
-		// identity-provider token, so the raw payload is never read for it.
-		return c.RotationChain
 	}
 	if c.Extras == nil {
 		return ""

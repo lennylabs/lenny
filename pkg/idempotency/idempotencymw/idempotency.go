@@ -37,9 +37,9 @@ import (
 // satisfies the same shape for tests and the minimal gateway.
 //
 // Every method addresses a record by its full idempotency.Key, the record
-// scope of the request: the principal's tenant, subject, source, and
-// rotation chain, the method, the route and its path parameters, the
-// effective audience, and the caller's key string. A store keys a record by
+// scope of the request: the principal's tenant, subject, source, and session
+// dimension, the method, the route and its path parameters, the effective
+// audience, and the caller's key string. A store keys a record by
 // the tenant, the subject, and Key.Digest, and never matches a record across
 // scopes.
 type Store interface {
@@ -47,8 +47,9 @@ type Store interface {
 	// record exists.
 	Get(ctx context.Context, key idempotency.Key) (idempotency.Record, bool, error)
 
-	// Put inserts or replaces a record under record.Key. Implementations
-	// MUST honour the §11.5 24-hour TTL via Record.StoredAt.
+	// Put inserts or replaces a record under record.Key, with the storing
+	// credential of record.StoredBy. Implementations MUST honour the §11.5
+	// 24-hour TTL via Record.StoredAt.
 	Put(ctx context.Context, record idempotency.Record) error
 
 	// Claim atomically reserves key. When no live record exists, a
@@ -216,18 +217,38 @@ type Metrics interface {
 	// carrying a credential a replay cannot mint again), or "refusal" (a
 	// refusal whose condition can clear).
 	IncIdempotencyCacheSkipped(tenantID, reason string)
+
+	// IncIdempotencyReplayOtherCredential increments
+	// lenny_idempotency_replay_other_credential_total when the middleware
+	// replays a stored response to a request whose credential differs from
+	// the one that stored it. source is the principal source of the
+	// replaying request.
+	IncIdempotencyReplayOtherCredential(tenantID, source string)
 }
 
 // Options configures a Middleware.
 type Options struct {
 	// PrincipalFromRequest returns the request's authenticated principal
 	// as an idempotency.Key: its tenant, its subject, its source, and its
-	// rotation chain. The middleware fills the method, the route, the path
-	// parameters, and the key itself. The gateway wires it to the principal
+	// session dimension. The middleware fills the method, the route, the
+	// path parameters, and the key itself. The gateway wires it to the principal
 	// the auth middleware attaches to the request context. There is no
 	// default: a nil resolver resolves no tenant, and the middleware refuses
 	// every keyed request.
 	PrincipalFromRequest func(*http.Request) idempotency.Key
+
+	// CredentialFromRequest returns the credential of the request's
+	// principal, its jti and the client of an identity-provider token. The
+	// middleware records it on a stored record and compares it with the
+	// stored one on a replay. Nil records the empty credential.
+	CredentialFromRequest func(*http.Request) idempotency.Credential
+
+	// Stored reports whether a keyed request that passed AllowedMethods and
+	// AllowedPaths is stored, from its buffered body. A request it refuses
+	// runs without a claim and is never stored. The gateway wires it for
+	// /mcp, which stores only the tools/call requests of the allow-listed
+	// tools. Nil stores every admitted request.
+	Stored func(r *http.Request, body []byte) bool
 
 	// Route returns the pattern of the route the request router matches
 	// for the request, with every wildcard it registered, and the values
@@ -273,6 +294,11 @@ type Options struct {
 	// Nil leaves observability disabled — the middleware still enforces
 	// and still skips identically. spec: §11.5; F-11.5.4.
 	Metrics Metrics
+
+	// FinalWriteTimeout bounds the final store or release of a record after
+	// the operation ran, which runs without the request's cancellation.
+	// Zero means DefaultFinalWriteTimeout.
+	FinalWriteTimeout time.Duration
 
 	// Logger receives a structured WARN line whenever the durable
 	// store rejects a Put or the middleware declines to cache an inner
@@ -392,6 +418,19 @@ func (m *middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	body, err := readBodyLimited(r, m.opts.MaxBodyBytes)
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "BODY_TOO_LARGE", err.Error(), nil)
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	if m.opts.Stored != nil && !m.opts.Stored(r, body) {
+		// A keyed request the storage allow-list leaves out runs and is
+		// not stored.
+		m.inner.ServeHTTP(w, r)
+		return
+	}
+
 	idemKey, ok := m.resolveKey(w, r, key)
 	if !ok {
 		return
@@ -400,13 +439,7 @@ func (m *middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_IDEMPOTENCY_KEY", err.Error(), nil)
 		return
 	}
-
-	body, err := readBodyLimited(r, m.opts.MaxBodyBytes)
-	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "BODY_TOO_LARGE", err.Error(), nil)
-		return
-	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
+	cred := m.credential(r)
 	hash := idempotency.HashBody(body)
 
 	now := time.Now().UTC()
@@ -455,6 +488,7 @@ func (m *middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !m.admitReplay(w, r, idemKey) {
 				return
 			}
+			m.attributeReplay(idemKey, cred, existing.StoredBy)
 			replayResponse(w, existing.Response)
 			return
 		case idempotency.ActionStoreNew:
@@ -485,13 +519,79 @@ func (m *middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	finalized := false
 	defer func() {
 		if !finalized {
-			_ = m.store.Release(r.Context(), idemKey)
+			ctx, cancel := m.finalContext(r.Context())
+			defer cancel()
+			_ = m.store.Release(ctx, idemKey)
 		}
 	}()
 	m.inner.ServeHTTP(captured, r)
 	captured.flush(w)
 	finalized = true
-	m.maybePersist(r.Context(), idemKey, hash, captured)
+	ctx, cancel := m.finalContext(r.Context())
+	defer cancel()
+	m.maybePersist(ctx, idemKey, hash, cred, captured)
+}
+
+// DefaultFinalWriteTimeout bounds the final store or release of a record
+// after the operation ran, when Options.FinalWriteTimeout is zero.
+const DefaultFinalWriteTimeout = 5 * time.Second
+
+// finalContext returns the context of the final store or release of a
+// record, bounded by the middleware's final write timeout.
+func (m *middleware) finalContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return FinalContext(ctx, m.opts.FinalWriteTimeout)
+}
+
+// FinalContext is the context of the final store or release of a record
+// after the operation ran: ctx's values without its cancellation, so a
+// client that disconnects after the operation ran still leaves a stored
+// response or a released claim, bounded by timeout, or by
+// DefaultFinalWriteTimeout when timeout is zero. The REST middleware and the
+// MCP idempotency hook both run their final write under it.
+//
+// spec: §11.5 (Idempotency)
+func FinalContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout <= 0 {
+		timeout = DefaultFinalWriteTimeout
+	}
+	return context.WithTimeout(context.WithoutCancel(ctx), timeout)
+}
+
+// credential returns the request's credential for the record's attribution.
+func (m *middleware) credential(r *http.Request) idempotency.Credential {
+	if m.opts.CredentialFromRequest == nil {
+		return idempotency.Credential{}
+	}
+	return m.opts.CredentialFromRequest(r)
+}
+
+// attributeReplay records a replay of the record under key whose
+// credential differs from the one that stored it.
+func (m *middleware) attributeReplay(key idempotency.Key, cred, stored idempotency.Credential) {
+	AttributeReplay(m.opts.Metrics, m.logger(), key, cred, stored)
+}
+
+// AttributeReplay counts a replay of the record under key to a request whose
+// credential cred differs from stored, the credential that stored the
+// record, on lenny_idempotency_replay_other_credential_total labelled by the
+// tenant and the principal source, and logs it at info level with the
+// record's route and both credentials. A replay between two credentials that
+// both carry neither a jti nor a client is not counted. The REST middleware
+// and the MCP idempotency hook both call it; a nil metrics or logger skips
+// that half.
+//
+// spec: §11.5 (Idempotency)
+func AttributeReplay(metrics Metrics, logger *log.Logger, key idempotency.Key, cred, stored idempotency.Credential) {
+	if !cred.Differs(stored) {
+		return
+	}
+	if metrics != nil {
+		metrics.IncIdempotencyReplayOtherCredential(key.TenantID, key.Source)
+	}
+	if logger != nil {
+		logger.Printf("idempotency: INFO replay by another credential tenant=%q source=%q route=%q stored_by_jti=%q stored_by_client=%q jti=%q client=%q",
+			key.TenantID, key.Source, key.Route, stored.JTI, stored.Client, cred.JTI, cred.Client)
+	}
 }
 
 // admitReplay runs the replay admission hook of the request's route and
@@ -514,7 +614,7 @@ func (m *middleware) admitReplay(w http.ResponseWriter, r *http.Request, key ide
 // inserted by Claim is released so a retry can re-execute against a
 // healthy backend instead of seeing IDEMPOTENCY_KEY_IN_FLIGHT.
 // spec: §11.5; F-11.5.2, F-11.5.3, F-11.5.4, F-11.5.10, F-11.5.12.
-func (m *middleware) maybePersist(ctx context.Context, idemKey idempotency.Key, hash string, captured *captureWriter) {
+func (m *middleware) maybePersist(ctx context.Context, idemKey idempotency.Key, hash string, cred idempotency.Credential, captured *captureWriter) {
 	if credentialNotStored(ctx) {
 		m.skipAndRelease(ctx, idemKey, SkipReasonCredential)
 		return
@@ -587,6 +687,7 @@ func (m *middleware) maybePersist(ctx context.Context, idemKey idempotency.Key, 
 	fresh := idempotency.Record{
 		Key:      idemKey,
 		BodyHash: hash,
+		StoredBy: cred,
 		Response: idempotency.Response{
 			StatusCode: status,
 			Headers:    cloneHeader(captured.header),
@@ -824,17 +925,17 @@ func writeError(w http.ResponseWriter, status int, code, message string, details
 }
 
 // resolveKey files the request's key under its record scope: the
-// principal's tenant, subject, source, and rotation chain, the request's
+// principal's tenant, subject, source, and session dimension, the request's
 // method, its route and path parameters, and the key. It writes the refusal
 // and returns false when the principal is incomplete: a request with no
 // tenant reached the middleware outside the auth chain, which is a wiring
 // defect (500, reason tenant_required); a request with no subject has no
 // owner to file the record under (401 UNAUTHORIZED, reason
 // principal_subject_required, the envelope the session surfaces write for a
-// create with no subject); and a request whose principal has no rotation
-// chain is refused with 401 UNAUTHORIZED, reason principal_chain_required.
-// No refusal claims the key, so no record is ever filed under an empty
-// tenant, subject, or chain.
+// create with no subject); and a request whose principal has no source came
+// through a verifier path that reports none, which is a wiring defect (500,
+// reason principal_source_required). No refusal claims the key, so no record
+// is ever filed under an empty tenant, subject, or source.
 //
 // spec: §11.5 (Idempotency)
 func (m *middleware) resolveKey(w http.ResponseWriter, r *http.Request, key string) (idempotency.Key, bool) {
@@ -854,10 +955,10 @@ func (m *middleware) resolveKey(w http.ResponseWriter, r *http.Request, key stri
 			map[string]any{"reason": "principal_subject_required"})
 		return idempotency.Key{}, false
 	}
-	if scope.Chain == "" {
-		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED",
-			"an idempotency key requires a credential with a rotation chain",
-			map[string]any{"reason": "principal_chain_required"})
+	if scope.Source == "" {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR",
+			"idempotency middleware: the principal carries no source; the verifier that admitted it must report one",
+			map[string]any{"reason": "principal_source_required"})
 		return idempotency.Key{}, false
 	}
 	scope.Method = r.Method

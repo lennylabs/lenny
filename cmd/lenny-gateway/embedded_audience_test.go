@@ -38,7 +38,7 @@ func signFor(t *testing.T, s *jwt.HMACSigner, aud string) string {
 
 func TestEmbeddedHMACVerifierRejectsForeignAudience_spec_17_4_182(t *testing.T) {
 	embedded := jwt.NewHMACSigner("embedded-kid", []byte("embedded-signing-secret-0123456789"))
-	v := embeddedHMACVerifier(embedded, idpClaimNames{tenant: "tenant_id"})
+	v := embeddedHMACVerifier(embedded, "tenant_id")
 
 	if _, err := v.Verify(signFor(t, embedded, embeddedOIDCAudience)); err != nil {
 		t.Fatalf("dev.local token rejected: %v", err)
@@ -56,7 +56,7 @@ func TestEmbeddedHMACVerifierRejectsForeignAudience_spec_17_4_182(t *testing.T) 
 func TestEmbeddedAudienceCompositionMatchesGateway_spec_17_4_182(t *testing.T) {
 	keySet, signer := gatewaySigning(t, localSigningProvider(t, 0x66, "local-key-1"))
 	embedded := jwt.NewHMACSigner("embedded-kid", []byte("embedded-signing-secret-0123456789"))
-	bearer := embeddedBearerVerifier(keySet, embedded, idpClaimNames{tenant: "tenant_id"})
+	bearer := embeddedBearerVerifier(keySet, embedded, "tenant_id")
 	now := time.Now()
 	lennyIssued, err := signer.Sign(context.Background(), jwt.Claims{
 		Subject:  "alice@dev.local",
@@ -94,34 +94,34 @@ func TestEmbeddedAudienceCompositionMatchesGateway_spec_17_4_182(t *testing.T) {
 // TestBearerVerifierMembersReportTheirPrincipalSource checks the gateway's
 // composed bearer verifier: a Lenny-issued token reports the lenny source
 // through the key-set member, and a token from the embedded OIDC key reports
-// the idp source and reaches the caller without the rch claim it names.
+// the idp source and reaches the caller without the act claim it names.
 //
 // spec: §11.5 (Idempotency)
 func TestBearerVerifierMembersReportTheirPrincipalSource(t *testing.T) {
 	keySet, signer := gatewaySigning(t, localSigningProvider(t, 0x67, "local-key-2"))
 	embedded := jwt.NewHMACSigner("embedded-kid", []byte("embedded-signing-secret-0123456789"))
-	bearer := embeddedBearerVerifier(keySet, embedded, idpClaimNames{tenant: "tenant_id"})
+	bearer := embeddedBearerVerifier(keySet, embedded, "tenant_id")
 	now := time.Now()
 	lennyIssued, err := signer.Sign(context.Background(), jwt.Claims{
 		Subject: "alice@dev.local", Audience: []string{"lenny-gateway"},
-		IssuedAt: now.Unix(), Expiry: now.Add(time.Hour).Unix(), TenantID: "default", RotationChain: "c1",
+		IssuedAt: now.Unix(), Expiry: now.Add(time.Hour).Unix(), TenantID: "default", JWTID: "j1",
 	})
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
 	embeddedTok, err := embedded.Sign(jwt.Claims{
 		Subject: "alice@dev.local", Audience: []string{embeddedOIDCAudience},
-		IssuedAt: now.Unix(), Expiry: now.Add(time.Hour).Unix(), TenantID: "default", RotationChain: "forged",
+		IssuedAt: now.Unix(), Expiry: now.Add(time.Hour).Unix(), TenantID: "default", Act: &jwt.ActorClaim{Subject: "mallory"},
 	})
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
 	claims, src, err := jwt.VerifyWithSource(bearer, lennyIssued)
-	if err != nil || src != auth.SourceLenny || claims.RotationChain != "c1" {
-		t.Errorf("Lenny token: source %q rch %q err %v, want lenny and c1", src, claims.RotationChain, err)
+	if err != nil || src != auth.SourceLenny || claims.JWTID != "j1" {
+		t.Errorf("Lenny token: source %q jti %q err %v, want lenny and j1", src, claims.JWTID, err)
 	}
 	claims, src, err = jwt.VerifyWithSource(bearer, embeddedTok)
-	if err != nil || src != auth.SourceIdP || claims.RotationChain != "" {
-		t.Errorf("embedded token: source %q rch %q err %v, want idp and no rch", src, claims.RotationChain, err)
+	if err != nil || src != auth.SourceIdP || claims.Act != nil {
+		t.Errorf("embedded token: source %q act %v err %v, want idp and no act", src, claims.Act, err)
 	}
 }

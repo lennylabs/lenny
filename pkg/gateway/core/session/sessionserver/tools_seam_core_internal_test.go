@@ -123,8 +123,7 @@ func (failingResolver) GetByID(context.Context, string) (sessionstore.Session, e
 // TestAttachCallingSessionInstallsTheAgentPrincipal checks that the core
 // attaches the principal of a session's agent caller, reports an unknown
 // session as ErrSessionNotFound, and returns a transient read failure. The
-// principal's source is agent and its rotation chain the calling session's
-// id.
+// principal's source is agent, with the calling session as its session.
 //
 // spec: GWSEAM-AttachCallingSession, §11.5 (Idempotency)
 func TestAttachCallingSessionInstallsTheAgentPrincipal(t *testing.T) {
@@ -141,8 +140,8 @@ func TestAttachCallingSessionInstallsTheAgentPrincipal(t *testing.T) {
 	if !ok || p.Subject != testOwner || p.TenantID != "acme" || p.SessionID != "s1" || p.CallerType != AgentCallerType {
 		t.Errorf("principal = %+v", p)
 	}
-	if p.Source != auth.SourceAgent || p.Chain != "s1" {
-		t.Errorf("source %q chain %q, want agent and the session id", p.Source, p.Chain)
+	if p.Source != auth.SourceAgent || p.SessionID != "s1" {
+		t.Errorf("source %q session %q, want agent and the session id", p.Source, p.SessionID)
 	}
 	if _, err := cs.AttachCallingSession(context.Background(), "absent"); !errors.Is(err, seam.ErrSessionNotFound) {
 		t.Errorf("unknown session = %v, want ErrSessionNotFound", err)

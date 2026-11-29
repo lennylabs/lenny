@@ -159,7 +159,7 @@ func TestGatewaySigningFailsWhenKeySetCannotLoad_spec_10_2(t *testing.T) {
 func TestGatewayBearerVerifierRefusesNonKeySetTokens_spec_10_2(t *testing.T) {
 	ks, signer := gatewaySigning(t, localSigningProvider(t, 0x33, "local-key-1"))
 	embedded := jwt.NewHMACSigner("embedded-kid", []byte("embedded-signing-secret-0123456789"))
-	bearer := embeddedBearerVerifier(ks, embedded, idpClaimNames{tenant: "tenant_id"})
+	bearer := embeddedBearerVerifier(ks, embedded, "tenant_id")
 
 	claims, err := bearer.Verify(mintUserBearer(t, signer, "acme"))
 	if err != nil || claims.TenantID != "acme" {

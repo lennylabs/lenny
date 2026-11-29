@@ -4,6 +4,7 @@ package idempotencymw
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -59,9 +60,11 @@ func TestAReplayRunsTheAdmitHookOfItsRouteAndARefusalKeepsTheRecord(t *testing.T
 
 // TestRefusalsThatCanClearAreNotStored checks that a 403 refusal of the
 // creating-caller check, the user-invalidation gate, or the Article 18
-// restriction, a refusal of the operation check, and a 429 QUOTA_EXCEEDED
-// are not stored, so a retry with the same key runs the operation and,
-// after the condition clears, succeeds; and that another 4xx is stored.
+// restriction, a refusal of the operation check, a 429 QUOTA_EXCEEDED, any
+// 401, and an upload-token refusal at any status are not stored, so a retry
+// with the same key runs the operation and, after the condition clears,
+// succeeds, and a refusal provoked with a predicted key does not occupy the
+// key; and that another 4xx is stored.
 //
 // spec: §11.5 (Idempotency)
 func TestRefusalsThatCanClearAreNotStored(t *testing.T) {
@@ -75,11 +78,17 @@ func TestRefusalsThatCanClearAreNotStored(t *testing.T) {
 		{http.StatusForbidden, "ERASURE_IN_PROGRESS", false},
 		{http.StatusForbidden, "OPERATION_NOT_PERMITTED_FOR_RESOURCE", false},
 		{http.StatusTooManyRequests, "QUOTA_EXCEEDED", false},
+		{http.StatusUnauthorized, "UNAUTHORIZED", false},
+		{http.StatusUnauthorized, "ANY_401", false},
+		{http.StatusUnauthorized, "UPLOAD_TOKEN_INVALID", false},
+		{http.StatusForbidden, "UPLOAD_TOKEN_EXPIRED", false},
+		{http.StatusGone, "UPLOAD_TOKEN_CONSUMED", false},
+		{http.StatusConflict, "UPLOAD_TOKEN_CONSUMED", false},
 		{http.StatusForbidden, "TENANT_SUSPENDED", true},
 		{http.StatusTooManyRequests, "RATE_LIMITED", true},
 		{http.StatusNotFound, "NOT_FOUND", true},
 	} {
-		t.Run(tc.code, func(t *testing.T) {
+		t.Run(fmt.Sprintf("%d %s", tc.status, tc.code), func(t *testing.T) {
 			var calls atomic.Int64
 			inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if calls.Add(1) == 1 {
@@ -121,6 +130,9 @@ func TestRefusalCanClearReadsTheEnvelopeCode(t *testing.T) {
 	}
 	if !refusalCanClear(http.StatusTooManyRequests, env) {
 		t.Error("429 QUOTA_EXCEEDED was not classed as a refusal that can clear")
+	}
+	if !refusalCanClear(http.StatusUnauthorized, []byte("not json")) {
+		t.Error("a 401 whose body is not an envelope was stored")
 	}
 }
 

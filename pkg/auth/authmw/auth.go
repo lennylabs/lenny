@@ -104,13 +104,11 @@ type Principal struct {
 	// principal's claims.
 	Source auth.PrincipalSource
 
-	// Chain is the principal's rotation chain under its Source: the
-	// bearer's rch claim or jti for a Lenny token, the issuer and client of
-	// an identity-provider token, the calling session's id for an agent
-	// call, "svc:" and the service-account username on the service-identity
-	// path, and "dev" on the dev-headers path. It is empty when the source
-	// yields none, and a keyed §11.5 request is then refused.
-	Chain string
+	// Client is the client application an identity-provider token names:
+	// its `azp` claim, or its `client_id` claim when it has no `azp`. It is
+	// empty for every other source. The §11.5 idempotency row records it as
+	// the storing credential's client, outside the record scope.
+	Client string
 }
 
 // HasRole reports whether p holds r. Endpoints that gate behaviour on
@@ -618,9 +616,9 @@ func (m *middleware) serveBearer(w http.ResponseWriter, r *http.Request, token s
 		// a2a_delegation bearer onto the principal. F-13.3.23.
 		Act: copyActor(claims.Act),
 		// The source is the verifier member that accepted
-		// the token, and the chain follows from it.
+		// the token.
 		Source: source,
-		Chain:  jwt.ChainOf(claims, source),
+		Client: idpClient(claims, source),
 	}
 	// spec: §10.2 — the platform-managed user→role mapping
 	// takes precedence over OIDC-derived roles. When the resolver
@@ -713,7 +711,6 @@ func (m *middleware) serveServiceIdentity(w http.ResponseWriter, r *http.Request
 		CallerType: serviceCallerType,
 		Roles:      append([]auth.Role(nil), id.Roles...),
 		Source:     auth.SourceService,
-		Chain:      serviceChain(id.Subject),
 	}
 	ctx := WithCredential(WithPrincipal(r.Context(), p), bearerCredential(r))
 	r = r.WithContext(ctx)
@@ -725,32 +722,21 @@ func (m *middleware) serveServiceIdentity(w http.ResponseWriter, r *http.Request
 	return true
 }
 
-// serviceChainPrefix prefixes the service-account username in the rotation
-// chain of a principal the service-identity resolver admitted.
-const serviceChainPrefix = "svc:"
-
-// serviceChain returns the rotation chain of a platform service account's
-// principal: "svc:" followed by the service-account username the cluster
-// authenticated. Every token of one account shares it, so a request retried
-// across the kubelet's refresh of the projected token replays its stored
-// response. An empty username yields no chain, so a keyed request is refused
-// rather than filed under the bare prefix.
+// idpClient returns the client application an identity-provider token
+// names, its `azp` claim or, without one, its `client_id` claim (RFC 9068),
+// and the empty string for a token of any other source. The §11.5
+// idempotency row records it to attribute a stored response.
 //
-// spec: §11.5 (Idempotency) "Record scope."; §25.4 (The lenny-ops Service) "Calling the Gateway"
-func serviceChain(username string) string {
-	if username == "" {
+// spec: §11.5 (Idempotency)
+func idpClient(c jwt.Claims, src auth.PrincipalSource) string {
+	if src != auth.SourceIdP {
 		return ""
 	}
-	return serviceChainPrefix + username
+	if azp := c.ClaimString("azp"); azp != "" {
+		return azp
+	}
+	return c.ClaimString("client_id")
 }
-
-// devChain is the rotation chain of every principal on the dev-headers path.
-// The path authenticates nothing, so a chain per request or per credential
-// would separate nothing a caller could not bypass by naming another
-// subject; one fixed value keeps idempotent replay on the development path.
-//
-// spec: §11.5 (Idempotency) "Record scope."; §17.4 (Local Development Mode) "Development header path."
-const devChain = "dev"
 
 // serviceCallerType is the §25.4 `caller_type` a platform service account's
 // principal carries, so an audit reader can tell a service call from a human
@@ -773,7 +759,6 @@ func (m *middleware) serveDevHeaders(w http.ResponseWriter, r *http.Request) {
 		Subject:  r.Header.Get("X-Lenny-User-ID"),
 		TenantID: tenant.TenantID,
 		Source:   auth.SourceDev,
-		Chain:    devChain,
 	}
 	if m.opts.AllowDevRoles {
 		p.Roles = parseRolesHeader(r.Header.Get("X-Lenny-Roles"))

@@ -24,7 +24,7 @@ import (
 func tokenSigningFlags(masterKeyFile, hmacKeyFile, issuer, audiences string) *gatewayFlags {
 	devMode := true
 	tenantClaim := "tenant_id"
-	noIssuer, noClient, noClientClaim := "", "", ""
+	noIssuer, noClient := "", ""
 	refresh, refetch, timeout := jwt.DefaultOIDCKeyRefreshInterval, jwt.DefaultOIDCMinRefetchInterval, jwt.DefaultOIDCFetchTimeout
 	keyRefresh, keyLead, keyRotation := signingkeys.DefaultRefreshInterval, signingkeys.DefaultPublishLead, uploadtoken.DefaultRotationInterval
 	return &gatewayFlags{
@@ -34,7 +34,6 @@ func tokenSigningFlags(masterKeyFile, hmacKeyFile, issuer, audiences string) *ga
 		devMode:                        &devMode,
 		oidcIssuerURL:                  &noIssuer,
 		oidcClientID:                   &noClient,
-		oidcClientIDClaim:              &noClientClaim,
 		oidcJWKSRefreshInterval:        &refresh,
 		oidcJWKSMinRefetchInterval:     &refetch,
 		oidcFetchTimeout:               &timeout,

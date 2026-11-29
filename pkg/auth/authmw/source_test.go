@@ -3,6 +3,7 @@
 package authmw
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,19 +13,17 @@ import (
 	"github.com/lennylabs/lenny/pkg/auth/jwt"
 )
 
-// TestPrincipalSourceAndChainFollowTheVerifierPath checks the principal's
-// source and rotation chain on each path: a Lenny bearer takes its rch
-// claim, or its jti when it has none; a bearer an IdP member accepted takes
-// the issuer and client of the token, whatever rch it names; a bearer whose
-// verifier reports no source carries none and no chain; a service account
-// carries "svc:" and its username, so two accounts have two chains; and every
-// request on the dev-header path carries the fixed chain "dev", whatever
-// subject it names.
+// TestPrincipalSourceAndClientFollowTheVerifierPath checks the principal's
+// source and client on each path: a Lenny bearer reports lenny and no client,
+// whatever azp it names; a bearer an IdP member accepted reports idp and its
+// azp, else its client_id; a bearer whose verifier reports no source carries
+// none; a service account reports service; and the dev-header path reports
+// dev. No path carries a value derived from the credential's identity into
+// the source.
 //
 // spec: §11.5 (Idempotency)
-func TestPrincipalSourceAndChainFollowTheVerifierPath(t *testing.T) {
+func TestPrincipalSourceAndClientFollowTheVerifierPath(t *testing.T) {
 	lenny := jwt.NewHMACSigner("lenny", []byte("lenny-secret"))
-	idp := jwt.NewHMACSigner("idp", []byte("idp-secret"))
 	exp := time.Now().Add(time.Hour).Unix()
 	sign := func(s *jwt.HMACSigner, c jwt.Claims) string {
 		t.Helper()
@@ -35,9 +34,23 @@ func TestPrincipalSourceAndChainFollowTheVerifierPath(t *testing.T) {
 		}
 		return tok
 	}
-	chained := sign(lenny, jwt.Claims{Subject: "alice", JWTID: "j1", RotationChain: "c1", Typ: pkgauth.TokenUserBearer})
-	unchained := sign(lenny, jwt.Claims{Subject: "alice", JWTID: "j2", Typ: pkgauth.TokenUserBearer})
-	idpTok := sign(idp, jwt.Claims{Subject: "alice", Issuer: "https://idp.example", Audience: []string{"app"}, RotationChain: "forged"})
+	extras := func(kv map[string]string) map[string]json.RawMessage {
+		out := map[string]json.RawMessage{}
+		for k, v := range kv {
+			b, _ := json.Marshal(v)
+			out[k] = b
+		}
+		return out
+	}
+	lennyTok := sign(lenny, jwt.Claims{Subject: "alice", JWTID: "j1", Typ: pkgauth.TokenUserBearer, Extras: extras(map[string]string{"azp": "cli"})})
+	idpClaims := func(kv map[string]string) jwt.Claims {
+		return jwt.Claims{Subject: "alice", TenantID: "acme", Expiry: exp, Issuer: "https://idp.example", Audience: []string{"app"}, Extras: extras(kv)}
+	}
+	idp := fixedVerifier{
+		"idp-azp":       idpClaims(map[string]string{"azp": "cli", "client_id": "other"}),
+		"idp-client-id": idpClaims(map[string]string{"client_id": "svc"}),
+		"idp-bare":      idpClaims(nil),
+	}
 	multi := jwt.NewMultiVerifier(jwt.Tagged(lenny, pkgauth.SourceLenny), jwt.Tagged(idp, pkgauth.SourceIdP))
 
 	for _, tc := range []struct {
@@ -45,12 +58,13 @@ func TestPrincipalSourceAndChainFollowTheVerifierPath(t *testing.T) {
 		verifier   jwt.Verifier
 		token      string
 		wantSource pkgauth.PrincipalSource
-		wantChain  string
+		wantClient string
 	}{
-		{"lenny bearer with rch", multi, chained, pkgauth.SourceLenny, "c1"},
-		{"lenny bearer without rch", multi, unchained, pkgauth.SourceLenny, "j2"},
-		{"idp bearer", multi, idpTok, pkgauth.SourceIdP, `["https://idp.example","aud","app"]`},
-		{"verifier with no source", lenny, chained, "", ""},
+		{"lenny bearer", multi, lennyTok, pkgauth.SourceLenny, ""},
+		{"idp bearer with azp", multi, "idp-azp", pkgauth.SourceIdP, "cli"},
+		{"idp bearer with client_id", multi, "idp-client-id", pkgauth.SourceIdP, "svc"},
+		{"idp bearer with neither", multi, "idp-bare", pkgauth.SourceIdP, ""},
+		{"verifier with no source", lenny, lennyTok, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inner, got := captureHandler()
@@ -62,57 +76,52 @@ func TestPrincipalSourceAndChainFollowTheVerifierPath(t *testing.T) {
 			if rr.Code != http.StatusNoContent {
 				t.Fatalf("status = %d; body=%s", rr.Code, rr.Body.String())
 			}
-			if got.Source != tc.wantSource || got.Chain != tc.wantChain {
-				t.Errorf("source %q chain %q, want %q %q", got.Source, got.Chain, tc.wantSource, tc.wantChain)
+			if got.Source != tc.wantSource || got.Client != tc.wantClient {
+				t.Errorf("source %q client %q, want %q %q", got.Source, got.Client, tc.wantSource, tc.wantClient)
 			}
 		})
 	}
 
-	for _, sa := range []string{"system:serviceaccount:lenny-system:lenny-ops-sa", "system:serviceaccount:lenny-system:other-sa"} {
-		t.Run("service identity "+sa, func(t *testing.T) {
-			inner, got := captureHandler()
-			h := Wrap(inner, Options{
-				Verifier: rejectingVerifier{}, MultiTenant: true,
-				ServiceIdentity: &stubServiceIdentity{token: "sa", id: ServiceIdentity{Subject: sa, TenantID: "platform"}},
-			})
-			if rec := serviceRequest(h, "sa"); rec.Code != http.StatusNoContent {
-				t.Fatalf("status = %d", rec.Code)
-			}
-			if got.Source != pkgauth.SourceService || got.Chain != "svc:"+sa {
-				t.Errorf("source %q chain %q, want service and svc:%s", got.Source, got.Chain, sa)
-			}
+	t.Run("service identity", func(t *testing.T) {
+		inner, got := captureHandler()
+		h := Wrap(inner, Options{
+			Verifier: rejectingVerifier{}, MultiTenant: true,
+			ServiceIdentity: &stubServiceIdentity{token: "sa", id: ServiceIdentity{Subject: "system:serviceaccount:lenny-system:lenny-ops-sa", TenantID: "platform"}},
 		})
-	}
+		if rec := serviceRequest(h, "sa"); rec.Code != http.StatusNoContent {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		if got.Source != pkgauth.SourceService || got.Client != "" {
+			t.Errorf("source %q client %q, want service and no client", got.Source, got.Client)
+		}
+	})
 
-	for _, user := range []string{"alice", "bob"} {
-		t.Run("dev headers "+user, func(t *testing.T) {
-			inner, got := captureHandler()
-			h := Wrap(inner, Options{AllowDevHeaders: true})
-			req := httptest.NewRequest(http.MethodGet, "/v1/sessions", nil)
-			req.Header.Set("X-Lenny-Tenant-ID", "default")
-			req.Header.Set("X-Lenny-User-ID", user)
-			rr := httptest.NewRecorder()
-			h.ServeHTTP(rr, req)
-			if rr.Code != http.StatusNoContent {
-				t.Fatalf("status = %d; body=%s", rr.Code, rr.Body.String())
-			}
-			if got.Source != pkgauth.SourceDev || got.Chain != "dev" || got.Subject != user {
-				t.Errorf("source %q chain %q subject %q, want dev, dev, %s", got.Source, got.Chain, got.Subject, user)
-			}
-		})
-	}
+	t.Run("dev headers", func(t *testing.T) {
+		inner, got := captureHandler()
+		h := Wrap(inner, Options{AllowDevHeaders: true})
+		req := httptest.NewRequest(http.MethodGet, "/v1/sessions", nil)
+		req.Header.Set("X-Lenny-Tenant-ID", "default")
+		req.Header.Set("X-Lenny-User-ID", "bob")
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if rr.Code != http.StatusNoContent {
+			t.Fatalf("status = %d; body=%s", rr.Code, rr.Body.String())
+		}
+		if got.Source != pkgauth.SourceDev || got.Subject != "bob" {
+			t.Errorf("source %q subject %q, want dev and bob", got.Source, got.Subject)
+		}
+	})
 }
 
-// TestServiceChainOfAnEmptyUsernameIsEmpty checks that a service principal
-// with no username gets no chain, so a keyed request is refused rather than
-// filed under the bare prefix.
-//
-// spec: §11.5 (Idempotency)
-func TestServiceChainOfAnEmptyUsernameIsEmpty(t *testing.T) {
-	if got := serviceChain(""); got != "" {
-		t.Errorf("serviceChain(\"\") = %q, want empty", got)
+// fixedVerifier accepts each token it maps and returns its claims, so a test
+// can present the raw claims an identity provider's token carries.
+type fixedVerifier map[string]jwt.Claims
+
+// Verify implements jwt.Verifier.
+func (f fixedVerifier) Verify(token string) (jwt.Claims, error) {
+	c, ok := f[token]
+	if !ok {
+		return jwt.Claims{}, &jwt.VerifyError{Reason: "unknown_token"}
 	}
-	if got := serviceChain("system:serviceaccount:ns:a"); got != "svc:system:serviceaccount:ns:a" {
-		t.Errorf("serviceChain = %q", got)
-	}
+	return c, nil
 }

@@ -44,18 +44,20 @@ func (c *callerTokens) Get(_ context.Context, _, jti string) (issuedtokenstore.I
 	return row, nil
 }
 
-// callerAudit records the event types it was asked to append, or fails
-// every append with err.
+// callerAudit records the event types and payloads it was asked to append,
+// or fails every append with err.
 type callerAudit struct {
-	err    error
-	events []string
+	err      error
+	events   []string
+	payloads []string
 }
 
-func (c *callerAudit) Append(_ context.Context, _, eventType string, _ json.RawMessage, _ time.Time) (audit.Row, error) {
+func (c *callerAudit) Append(_ context.Context, _, eventType string, payload json.RawMessage, _ time.Time) (audit.Row, error) {
 	if c.err != nil {
 		return audit.Row{}, c.err
 	}
 	c.events = append(c.events, eventType)
+	c.payloads = append(c.payloads, string(payload))
 	return audit.Row{}, nil
 }
 

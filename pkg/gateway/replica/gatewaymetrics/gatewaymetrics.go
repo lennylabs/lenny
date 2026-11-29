@@ -903,6 +903,19 @@ func (m *Metrics) IncIdempotencyCacheSkipped(tenantID, reason string) {
 	m.idempotencyCacheSkipped.WithLabelValues(tenantID, reason).Inc()
 }
 
+// IncIdempotencyReplayOtherCredential increments
+// `lenny_idempotency_replay_other_credential_total{tenant_id,source}` once
+// each time the idempotency lookup replays a record for a credential other
+// than the one that stored it.
+//
+// spec: §11.5 (Idempotency)
+func (m *Metrics) IncIdempotencyReplayOtherCredential(tenantID, source string) {
+	if m == nil {
+		return
+	}
+	m.idempotencyReplayOtherCredential.WithLabelValues(tenantID, source).Inc()
+}
+
 // ObserveDelegationParallelChildrenHighWatermark records the §8.3 maximum simultaneous in-flight children for one delegation tree
 // onto the `lenny_delegation_parallel_children_high_watermark`
 // histogram, sampled once when the tree root settles. `pool` is the

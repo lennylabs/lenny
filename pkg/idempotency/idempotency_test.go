@@ -24,16 +24,16 @@ func TestTTLMatchesSpec(t *testing.T) {
 }
 
 // TestKeyValidateAcceptsCanonical checks that a key with a tenant, a
-// subject, a chain, and a value within the cap is admissible, with and
-// without the route dimensions.
+// subject, a source, and a value within the cap is admissible, with and
+// without the session and route dimensions.
 //
 // spec: §11.5 (Idempotency)
 func TestKeyValidateAcceptsCanonical(t *testing.T) {
 	cases := []Key{
-		{TenantID: "acme", Subject: "alice", Chain: "c1", Value: "abc-123"},
-		{TenantID: "acme", Subject: "alice", Source: "lenny", Chain: "c1", Method: "POST", Route: "POST /v1/sessions/{id}/finalize", PathParams: map[string]string{"id": "s1"}, Value: "abc-123"},
-		{TenantID: "acme", Subject: "alice", Chain: "c1", Value: strings.Repeat("a", MaxKeyLength)},
-		{TenantID: "globex", Subject: "bob", Chain: "c2", Value: "550e8400-e29b-41d4-a716-446655440000"},
+		{TenantID: "acme", Subject: "alice", Source: "lenny", Value: "abc-123"},
+		{TenantID: "acme", Subject: "alice", Source: "lenny", SessionID: "s1", Method: "POST", Route: "POST /v1/sessions/{id}/finalize", PathParams: map[string]string{"id": "s1"}, Value: "abc-123"},
+		{TenantID: "acme", Subject: "alice", Source: "lenny", Value: strings.Repeat("a", MaxKeyLength)},
+		{TenantID: "globex", Subject: "bob", Source: "lenny", Value: "550e8400-e29b-41d4-a716-446655440000"},
 	}
 	for _, k := range cases {
 		if err := k.Validate(); err != nil {
@@ -43,7 +43,7 @@ func TestKeyValidateAcceptsCanonical(t *testing.T) {
 }
 
 func TestKeyValidateRejectsOverLengthValue(t *testing.T) {
-	k := Key{TenantID: "acme", Subject: "alice", Chain: "c1", Value: strings.Repeat("a", MaxKeyLength+1)}
+	k := Key{TenantID: "acme", Subject: "alice", Source: "lenny", Value: strings.Repeat("a", MaxKeyLength+1)}
 	err := k.Validate()
 	var tle *KeyTooLongError
 	if !errors.As(err, &tle) {
@@ -55,7 +55,7 @@ func TestKeyValidateRejectsOverLengthValue(t *testing.T) {
 }
 
 func TestKeyValidateRejectsMissingFields(t *testing.T) {
-	for _, k := range []Key{{}, {TenantID: "acme", Subject: "alice", Chain: "c1"}, {Subject: "alice", Chain: "c1", Value: "x"}} {
+	for _, k := range []Key{{}, {TenantID: "acme", Subject: "alice", Source: "lenny"}, {Subject: "alice", Source: "lenny", Value: "x"}} {
 		if err := k.Validate(); err == nil {
 			t.Errorf("Key(%+v) should reject", k)
 		}
@@ -63,14 +63,14 @@ func TestKeyValidateRejectsMissingFields(t *testing.T) {
 }
 
 // TestKeyValidateRefusesAnEmptySubject checks that a key with no subject is
-// refused with ErrSubjectRequired, with or without a chain, so no record is
-// filed under an empty subject.
+// refused with ErrSubjectRequired, with or without a session dimension, so
+// no record is filed under an empty subject.
 //
 // spec: §11.5 (Idempotency)
 func TestKeyValidateRefusesAnEmptySubject(t *testing.T) {
 	for _, k := range []Key{
 		{TenantID: "acme", Value: "k1"},
-		{TenantID: "acme", Chain: "c1", Value: "k1"},
+		{TenantID: "acme", Source: "lenny", SessionID: "s1", Value: "k1"},
 	} {
 		if err := k.Validate(); !errors.Is(err, ErrSubjectRequired) {
 			t.Errorf("Key(%+v).Validate() = %v, want ErrSubjectRequired", k, err)
@@ -78,16 +78,18 @@ func TestKeyValidateRefusesAnEmptySubject(t *testing.T) {
 	}
 }
 
-// TestKeyValidateRefusesAnEmptyChain checks that a key whose principal has
-// no rotation chain is refused with ErrChainRequired, whatever its source,
-// so no record is filed under an empty chain.
+// TestKeyValidateRefusesAnEmptySource checks that a key whose principal has
+// no source is refused with ErrSourceRequired, with or without a session
+// dimension, so no record is filed under an empty source.
 //
 // spec: §11.5 (Idempotency)
-func TestKeyValidateRefusesAnEmptyChain(t *testing.T) {
-	for _, src := range []string{"", "lenny", "service", "dev"} {
-		k := Key{TenantID: "acme", Subject: "alice", Source: src, Value: "k1"}
-		if err := k.Validate(); !errors.Is(err, ErrChainRequired) {
-			t.Errorf("Key(%+v).Validate() = %v, want ErrChainRequired", k, err)
+func TestKeyValidateRefusesAnEmptySource(t *testing.T) {
+	for _, k := range []Key{
+		{TenantID: "acme", Subject: "alice", Value: "k1"},
+		{TenantID: "acme", Subject: "alice", SessionID: "s1", Value: "k1"},
+	} {
+		if err := k.Validate(); !errors.Is(err, ErrSourceRequired) {
+			t.Errorf("Key(%+v).Validate() = %v, want ErrSourceRequired", k, err)
 		}
 	}
 }
@@ -100,13 +102,13 @@ func TestKeyValidateRefusesAnEmptyChain(t *testing.T) {
 // spec: §11.5 (Idempotency)
 func TestKeyDigestSeparatesEveryScopeDimension(t *testing.T) {
 	base := Key{
-		TenantID: "acme", Subject: "alice", Source: "lenny", Chain: "c1",
+		TenantID: "acme", Subject: "alice", Source: "lenny", SessionID: "c1",
 		Method: "POST", Route: "POST /v1/sessions/{id}/finalize",
 		PathParams: map[string]string{"id": "s1", "x": "y"}, Audience: "", Value: "k1",
 	}
 	mutations := map[string]func(*Key){
 		"source":    func(k *Key) { k.Source = "idp" },
-		"chain":     func(k *Key) { k.Chain = "c2" },
+		"session":   func(k *Key) { k.SessionID = "c2" },
 		"method":    func(k *Key) { k.Method = "PUT" },
 		"route":     func(k *Key) { k.Route = "POST /v1/sessions/{id}/start" },
 		"param":     func(k *Key) { k.PathParams = map[string]string{"id": "s2", "x": "y"} },
@@ -114,7 +116,7 @@ func TestKeyDigestSeparatesEveryScopeDimension(t *testing.T) {
 		"no-params": func(k *Key) { k.PathParams = nil },
 		"audience":  func(k *Key) { k.Audience = "lenny-ops" },
 		"value":     func(k *Key) { k.Value = "k2" },
-		"shift":     func(k *Key) { k.Source, k.Chain = "lennyc", "1" },
+		"shift":     func(k *Key) { k.Source, k.SessionID = "lennyc", "1" },
 	}
 	want := string(base.Digest())
 	for name, mutate := range mutations {
@@ -150,7 +152,7 @@ func TestKeyValidateRuneLengthAcceptsMultibyteUpToCap(t *testing.T) {
 	if got := utf8RuneCount(value); got != MaxKeyLength {
 		t.Fatalf("test fixture: want %d runes, got %d", MaxKeyLength, got)
 	}
-	k := Key{TenantID: "acme", Subject: "alice", Chain: "c1", Value: value}
+	k := Key{TenantID: "acme", Subject: "alice", Source: "lenny", Value: value}
 	if err := k.Validate(); err != nil {
 		t.Errorf("128-rune multibyte key: Validate = %v, want nil", err)
 	}
@@ -160,7 +162,7 @@ func TestKeyValidateRuneLengthAcceptsMultibyteUpToCap(t *testing.T) {
 // regardless of how many UTF-8 bytes they encode to. Closes F-11.5.11.
 func TestKeyValidateRuneLengthRejectsOverCapMultibyte(t *testing.T) {
 	value := strings.Repeat("я", MaxKeyLength+1)
-	k := Key{TenantID: "acme", Subject: "alice", Chain: "c1", Value: value}
+	k := Key{TenantID: "acme", Subject: "alice", Source: "lenny", Value: value}
 	err := k.Validate()
 	var tle *KeyTooLongError
 	if !errors.As(err, &tle) {

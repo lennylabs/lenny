@@ -683,17 +683,12 @@ func (s *Server) handleExchange(w http.ResponseWriter, r *http.Request, req Requ
 		return
 	}
 
-	// The self-rotation decision is made
-	// once, before signing, and sets the issued token's rch claim, the
-	// audit exchange_type, and the revocation of the replaced token.
-	isRotation := s.isSelfRotation(issued, callerClaims, subjectClaims, actorClaims)
-
-	jti, signed, ok := s.mintToken(r.Context(), w, issued, rotationChainSource(isRotation, subjectClaims), now, finish)
+	jti, signed, ok := s.mintToken(r.Context(), w, issued, now, finish)
 	if !ok {
 		return
 	}
 
-	if !s.persistIssuedToken(w, r, req, jti, issued, signed, isRotation, exchangeReq.PerDialectCap, callerClaims, subjectClaims, actorClaims, now, finish) {
+	if !s.persistIssuedToken(w, r, req, jti, issued, signed, exchangeReq.PerDialectCap, callerClaims, subjectClaims, actorClaims, now, finish) {
 		return
 	}
 
@@ -874,18 +869,12 @@ func (s *Server) validateExchange(w http.ResponseWriter, r *http.Request, req Re
 // JWTSigner circuit breaker and provider throttling, fails with 503
 // KMS_SIGNING_UNAVAILABLE, `retryable: true`, and the breaker's
 // `Retry-After` (§10.2, F-10.2.6).
-//
-// chain is the rotation chain the issued token continues, empty when the
-// exchange starts a new chain, whose value is then the issued jti.
-func (s *Server) mintToken(ctx context.Context, w http.ResponseWriter, issued tokenexchange.Issued, chain string, now time.Time, finish func(string)) (string, string, bool) {
+func (s *Server) mintToken(ctx context.Context, w http.ResponseWriter, issued tokenexchange.Issued, now time.Time, finish func(string)) (string, string, bool) {
 	jti, err := newJTI()
 	if err != nil {
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", err.Error())
 		finish("server_error")
 		return "", "", false
-	}
-	if chain == "" {
-		chain = jti
 	}
 
 	out := jwt.Claims{
@@ -908,8 +897,7 @@ func (s *Server) mintToken(ctx context.Context, w http.ResponseWriter, issued to
 		// §13.3: an exchange with an actor_token stamps the RFC 8693
 		// `act` claim naming the delegating caller; every other
 		// exchange omits it. F-13.3.23.
-		Act:           actorClaim(issued.Act),
-		RotationChain: chain,
+		Act: actorClaim(issued.Act),
 	}
 	signed, err := s.signer.Sign(ctx, out)
 	if err != nil {
@@ -924,22 +912,6 @@ func (s *Server) mintToken(ctx context.Context, w http.ResponseWriter, issued to
 		return "", "", false
 	}
 	return jti, signed, true
-}
-
-// rotationChainSource returns the rotation chain a mint continues. On a
-// self-rotation it is the subject_token's rch claim, or the subject's jti for
-// a subject minted without one; every other exchange gets the empty string
-// and starts a new chain.
-//
-// spec: §13.3 (Credential Flow) "Rotation chain."
-func rotationChainSource(isRotation bool, subjectClaims jwt.Claims) string {
-	if !isRotation {
-		return ""
-	}
-	if subjectClaims.RotationChain != "" {
-		return subjectClaims.RotationChain
-	}
-	return subjectClaims.JWTID
 }
 
 // actorClaim maps the validated §13.3 actor identity onto the JWT `act`
@@ -968,7 +940,8 @@ func actorClaim(a *tokenexchange.Actor) *jwt.ActorClaim {
 // revoked, or an impersonation bearer, the signed token is discarded and
 // the exchange is rejected with 400 invalid_grant. It returns true once the record is durable.
 // spec: §13.3 (Credential Flow: Write-before-issue ordering).
-func (s *Server) persistIssuedToken(w http.ResponseWriter, r *http.Request, req Request, jti string, issued tokenexchange.Issued, signed string, isRotation bool, dialectCap time.Duration, callerClaims, subjectClaims jwt.Claims, actorClaims *jwt.Claims, now time.Time, finish func(string)) bool {
+func (s *Server) persistIssuedToken(w http.ResponseWriter, r *http.Request, req Request, jti string, issued tokenexchange.Issued, signed string, dialectCap time.Duration, callerClaims, subjectClaims jwt.Claims, actorClaims *jwt.Claims, now time.Time, finish func(string)) bool {
+	isRotation := s.isSelfRotation(issued, callerClaims, subjectClaims, actorClaims)
 	rec := issuedRecord(jti, issued, signed, dialectCap, subjectClaims, actorClaims, now)
 	auditPayload := exchangeAuditPayload{
 		ExchangeType:    classifyExchangeType(issued, isRotation, actorClaims),

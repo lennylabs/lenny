@@ -53,7 +53,7 @@ func TestPostgresIdempotencyRecordHoldsNoUploadToken(t *testing.T) {
 	})
 	h := idempotencymw.Wrap(create, idempotencymw.WithCredentials(store, uploadtoken.NewRedactor(ring)), idempotencymw.Options{
 		PrincipalFromRequest: func(r *http.Request) idempotency.Key {
-			return idempotency.Key{TenantID: r.Header.Get("X-Lenny-Tenant-ID"), Subject: "alice", Source: "lenny", Chain: "c1"}
+			return idempotency.Key{TenantID: r.Header.Get("X-Lenny-Tenant-ID"), Subject: "alice", Source: "lenny"}
 		},
 	})
 

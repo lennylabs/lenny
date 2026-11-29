@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -18,6 +19,17 @@ import (
 	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 )
+
+// StoredTools is the §11.5 storage allow-list of /mcp: the tools whose
+// tools/call requests the MCP idempotency hook and the REST middleware's
+// JSON-RPC path store, the session-creating tools.
+//
+// spec: §11.5 (Idempotency)
+var StoredTools = map[string]bool{
+	"lenny/create_session":           true,
+	"lenny/create_and_start_session": true,
+	"lenny/delegate_task":            true,
+}
 
 // IdempotencyConfig wires the §11.5 idempotency primitives onto MCP
 // tool calls so a client supplying `idempotencyKey` inside a tool's
@@ -37,24 +49,45 @@ type IdempotencyConfig struct {
 	Store idempotencymw.Store
 	// Callers resolves the request's authenticated caller through
 	// GWSEAM-RequestCaller. The record scope is the caller's tenant, its
-	// subject, its source, and its rotation chain, with the tool's route. The gateway wires the same caller resolution the
-	// REST idempotency middleware's resolver reads, so the REST and MCP
-	// paths file records under one scope. A nil Callers resolves no
-	// caller, and every keyed call is refused.
+	// subject, its source, and its session dimension, with the tool's
+	// route, and the row records the caller's jti and client. The gateway
+	// wires the same caller resolution the REST idempotency middleware's
+	// resolver reads, so the REST and MCP paths file records under one
+	// scope. A nil Callers resolves no caller, and every keyed call is
+	// refused.
 	Callers seam.CallerIdentity
 	// Tools is the set of tool names whose arguments admit an
-	// idempotencyKey field. Calls to tools outside this set ignore the
-	// field — the contract is opt-in per tool so a stray field on a
-	// non-idempotent tool does not silently change behaviour.
+	// idempotencyKey field, the §11.5 storage allow-list of tools/call.
+	// Calls to tools outside this set ignore the field and store nothing.
+	// The REST middleware's JSON-RPC path reads the same set through
+	// StoresJSONRPC.
 	Tools map[string]bool
 	// Admission runs the replay admission of the tool calls
 	// (GWSEAM-AdmitToolReplay): before the hook returns a stored result, it
-	// asks Admission with the tool's name, and a refusal ends the call with
-	// the tool error the tool itself would have answered and leaves the
-	// record in place. A nil Admission replays without a check.
+	// asks Admission with the tool's name and stored arguments, and a
+	// refusal ends the call with the tool error the tool itself would have
+	// answered and leaves the record in place. A nil Admission replays
+	// without a check.
 	Admission seam.ReplayAdmission
+	// Metrics counts a replay by another credential
+	// (lenny_idempotency_replay_other_credential_total). Nil counts nothing.
+	Metrics idempotencymw.Metrics
+	// Logger receives the info line of a replay by another credential. Nil
+	// uses log.Default().
+	Logger *log.Logger
+	// FinalWriteTimeout bounds the final store or release of a record after
+	// the tool ran, which runs without the request's cancellation. Zero
+	// means idempotencymw.DefaultFinalWriteTimeout.
+	FinalWriteTimeout time.Duration
 	// Now overrides time.Now in tests.
 	Now func() time.Time
+}
+
+func (c IdempotencyConfig) logger() *log.Logger {
+	if c.Logger != nil {
+		return c.Logger
+	}
+	return log.Default()
 }
 
 func (c IdempotencyConfig) now() time.Time {
@@ -65,37 +98,39 @@ func (c IdempotencyConfig) now() time.Time {
 }
 
 // scope resolves the record scope of a keyed tool call from the request's
-// principal: its tenant, its subject, its source, and its rotation chain,
-// with the method POST and the route mcp:<tool>, so a key sent to two tools
-// files two records, and the environment of the explicit-environment
-// endpoint as a path parameter. A call with no tenant reached the MCP server outside
-// the auth chain and is refused; a call with no subject is refused with
-// UNAUTHORIZED, reason principal_subject_required, and one with no chain
-// with UNAUTHORIZED, reason principal_chain_required, as the REST middleware
-// refuses them. No refusal claims the key.
+// principal: its tenant, its subject, its source, and its session
+// dimension, with the method POST and the route mcp:<tool>, so a key sent to
+// two tools files two records, and the environment of the
+// explicit-environment endpoint as a path parameter. It also returns the
+// caller's credential for the row's attribution. A call with no tenant
+// reached the MCP server outside the auth chain and is refused; a call with
+// no subject is refused with UNAUTHORIZED, reason principal_subject_required,
+// as the REST middleware refuses it; and a call whose principal has no
+// source is refused with INTERNAL_ERROR, reason principal_source_required.
+// No refusal claims the key.
 //
 // spec: §11.5 (Idempotency)
-func (c IdempotencyConfig) scope(r *http.Request, tool string) (idempotency.Key, *ToolError) {
+func (c IdempotencyConfig) scope(r *http.Request, tool string) (idempotency.Key, idempotency.Credential, *ToolError) {
 	var caller seam.Caller
 	if c.Callers != nil {
 		caller, _ = c.Callers.RequestCaller(r.Context())
 	}
 	if caller.TenantID == "" {
-		return idempotency.Key{}, NewToolError("UNAUTHORIZED",
+		return idempotency.Key{}, idempotency.Credential{}, NewToolError("UNAUTHORIZED",
 			"idempotency: tenant could not be resolved for MCP tool call; auth chain must precede MCP dispatch", nil)
 	}
 	if caller.Subject == "" {
-		return idempotency.Key{}, NewToolError("UNAUTHORIZED",
+		return idempotency.Key{}, idempotency.Credential{}, NewToolError("UNAUTHORIZED",
 			"request requires an authenticated principal with a subject",
 			map[string]any{"reason": "principal_subject_required"})
 	}
-	if caller.Chain == "" {
-		return idempotency.Key{}, NewToolError("UNAUTHORIZED",
-			"an idempotency key requires a credential with a rotation chain",
-			map[string]any{"reason": "principal_chain_required"})
+	if caller.Source == "" {
+		return idempotency.Key{}, idempotency.Credential{}, NewToolError("INTERNAL_ERROR",
+			"idempotency: the principal carries no source; the verifier that admitted it must report one",
+			map[string]any{"reason": "principal_source_required"})
 	}
 	key := idempotency.Key{
-		TenantID: caller.TenantID, Subject: caller.Subject, Source: caller.Source, Chain: caller.Chain,
+		TenantID: caller.TenantID, Subject: caller.Subject, Source: caller.Source, SessionID: caller.SessionID,
 		Method: http.MethodPost, Route: mcpRoute(tool),
 	}
 	// A call through the explicit-environment endpoint is scoped by the
@@ -103,7 +138,7 @@ func (c IdempotencyConfig) scope(r *http.Request, tool string) (idempotency.Key,
 	if env := environmentmw.ExplicitEnvironmentFromContext(r.Context()); env != "" {
 		key.PathParams = map[string]string{"environment": env}
 	}
-	return key, nil
+	return key, idempotency.Credential{JTI: caller.JTI, Client: caller.Client}, nil
 }
 
 // admit runs the replay admission of tool and returns the tool error of a
@@ -112,11 +147,11 @@ func (c IdempotencyConfig) scope(r *http.Request, tool string) (idempotency.Key,
 // and a check that could not run is INTERNAL_ERROR.
 //
 // spec: GWSEAM-AdmitToolReplay, §11.5 (Idempotency)
-func (c IdempotencyConfig) admit(ctx context.Context, tool string) *ToolError {
+func (c IdempotencyConfig) admit(ctx context.Context, tool string, arguments json.RawMessage) *ToolError {
 	if c.Admission == nil {
 		return nil
 	}
-	err := c.Admission.AdmitToolReplay(ctx, tool)
+	err := c.Admission.AdmitToolReplay(ctx, tool, arguments)
 	if err == nil {
 		return nil
 	}
@@ -126,6 +161,9 @@ func (c IdempotencyConfig) admit(ctx context.Context, tool string) *ToolError {
 	}
 	if ref, ok := seam.IsRefusal(err); ok {
 		return NewToolError(ref.Code, ref.Message, ref.Details)
+	}
+	if errors.Is(err, seam.ErrSessionNotFound) {
+		return NewToolError("RESOURCE_NOT_FOUND", "session not found", nil)
 	}
 	return NewToolError("INTERNAL_ERROR", "replay admission failed: "+err.Error(), nil)
 }
@@ -171,8 +209,10 @@ func mcpRoute(tool string) string {
 // stored payload at the configured Tools allow-list and namespaces
 // keys per tool. The record is filed under scope, the record scope of the
 // call, so a caller never replays a result stored for another principal or
-// another rotation chain. spec: §11.5; F-11.5.1, F-11.5.2, F-11.5.6.
-func (s *Server) dispatchIdempotent(ctx context.Context, scope idempotency.Key, tool, callerKey string, arguments json.RawMessage, run func(context.Context, json.RawMessage) (ToolResult, error)) (ToolResult, bool, error) {
+// another session dimension, and the row records cred, the caller's
+// credential. The final store and release run without the request's
+// cancellation. spec: §11.5; F-11.5.1, F-11.5.2, F-11.5.6.
+func (s *Server) dispatchIdempotent(ctx context.Context, scope idempotency.Key, cred idempotency.Credential, tool, callerKey string, arguments json.RawMessage, run func(context.Context, json.RawMessage) (ToolResult, error)) (ToolResult, bool, error) {
 	if s.idem.Store == nil || tool == "" || callerKey == "" {
 		return ToolResult{}, false, nil
 	}
@@ -205,9 +245,10 @@ func (s *Server) dispatchIdempotent(ctx context.Context, scope idempotency.Key, 
 		if action == idempotency.ActionReplay {
 			// The replay admission checks run before a
 			// stored result is returned; a refusal is not stored.
-			if te := s.idem.admit(ctx, tool); te != nil {
+			if te := s.idem.admit(ctx, tool, arguments); te != nil {
 				return ToolResult{}, true, te
 			}
+			idempotencymw.AttributeReplay(s.idem.Metrics, s.idem.logger(), key, cred, existing.StoredBy)
 			var cached ToolResult
 			if uerr := json.Unmarshal(existing.Response.Body, &cached); uerr != nil {
 				return ToolResult{}, true, NewToolError("INTERNAL_ERROR",
@@ -228,11 +269,13 @@ func (s *Server) dispatchIdempotent(ctx context.Context, scope idempotency.Key, 
 
 	// We won the slot; execute and persist (or release on tool error).
 	res, runErr := run(ctx, arguments)
+	finalCtx, cancel := idempotencymw.FinalContext(ctx, s.idem.FinalWriteTimeout)
+	defer cancel()
 	if runErr != nil {
 		// spec: §11.5 — a tool error is the MCP analogue of a
 		// 5xx: do not cache, release the pending row so a retry can
 		// re-execute. The caller sees the ToolError directly.
-		if relErr := s.idem.Store.Release(ctx, key); relErr != nil {
+		if relErr := s.idem.Store.Release(finalCtx, key); relErr != nil {
 			// Release failure is non-fatal; log via the caller path.
 			_ = relErr
 		}
@@ -242,20 +285,21 @@ func (s *Server) dispatchIdempotent(ctx context.Context, scope idempotency.Key, 
 	if merr != nil {
 		// Cannot serialise the result; treat as a runtime error and
 		// release the pending row so a retry re-executes.
-		_ = s.idem.Store.Release(ctx, key)
+		_ = s.idem.Store.Release(finalCtx, key)
 		return ToolResult{}, true, NewToolError("INTERNAL_ERROR",
 			fmt.Sprintf("idempotency: serialize ToolResult: %v", merr), nil)
 	}
 	fresh := idempotency.Record{
 		Key:      key,
 		BodyHash: bodyHash,
+		StoredBy: cred,
 		Response: idempotency.Response{
 			StatusCode: http.StatusOK,
 			Body:       payload,
 		},
 		StoredAt: now,
 	}
-	if perr := s.idem.Store.Put(ctx, fresh); perr != nil {
+	if perr := s.idem.Store.Put(finalCtx, fresh); perr != nil {
 		// Put failure leaves the pending row in place (within TTL); a
 		// retry sees IDEMPOTENCY_KEY_IN_FLIGHT until GC reclaims the row.
 		// The caller has already received the result; the operator sees
@@ -292,15 +336,39 @@ func (s *Server) AdmitJSONRPCReplay(w http.ResponseWriter, r *http.Request) bool
 		return true
 	}
 	var params struct {
-		Name string `json:"name"`
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
 	}
 	if json.Unmarshal(call.Params, &params) != nil {
 		return true
 	}
-	te := s.idem.admit(r.Context(), params.Name)
+	te := s.idem.admit(r.Context(), params.Name, params.Arguments)
 	if te == nil {
 		return true
 	}
 	s.writeResult(w, call.ID, toolErrorResult("INTERNAL_ERROR", te))
 	return false
+}
+
+// StoresJSONRPC reports whether a JSON-RPC POST that carries the REST
+// Idempotency-Key header is stored: only a tools/call request whose tool is
+// on the storage allow-list (IdempotencyConfig.Tools). Any other method,
+// such as initialize or tools/list, and a call of any other tool, runs and
+// is not stored. A body that is not a JSON-RPC request is not stored. The
+// body is decoded as handleRPC decodes it, reading the first JSON value.
+// It is the REST idempotency middleware's Options.Stored for /mcp.
+//
+// spec: §11.5 (Idempotency)
+func (s *Server) StoresJSONRPC(_ *http.Request, body []byte) bool {
+	var call jsonRPCRequest
+	if json.NewDecoder(bytes.NewReader(body)).Decode(&call) != nil || call.Method != "tools/call" {
+		return false
+	}
+	var params struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(call.Params, &params) != nil {
+		return false
+	}
+	return s.idem.Tools[params.Name]
 }

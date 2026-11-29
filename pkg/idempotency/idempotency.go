@@ -37,9 +37,11 @@ const TTL = 24 * time.Hour
 
 // Key identifies one idempotency record: the record scope of the request
 // that sent it. Two requests share a record only when every field is equal,
-// so one user's stored response never replays to another user, a bearer's
-// stored response replays only for a bearer of the same rotation chain, and
-// a key reused on another route or for another resource runs that operation.
+// so one user's stored response never replays to another user, a record of
+// a session-bound bearer never meets one of another session or of the pod's
+// own calls, and a key reused on another route or for another resource runs
+// that operation. The scope names no identity of the credential, so a retry
+// after any refresh of the credential replays.
 //
 // The stores key a record by TenantID, Subject, and Digest, which covers
 // every other field.
@@ -54,15 +56,18 @@ type Key struct {
 	// Source is the principal source, the verifier path that authenticated
 	// the principal (`lenny`, `idp`, `agent`, `service`, or `dev`).
 	Source string
-	// Chain is the principal's rotation chain under Source.
-	Chain string
+	// SessionID is the session dimension: the calling session of an `agent`
+	// call, the `session_id` claim of any other bearer that carries one, and
+	// empty otherwise.
+	SessionID string
 	// Method is the request's HTTP method; an MCP tool call is POST.
 	Method string
 	// Route is the pattern of the route the request router matched, with
 	// every wildcard it registered; an MCP tool call is `mcp:<tool>`.
 	Route string
 	// PathParams holds the values the route's wildcards matched, by
-	// wildcard name. An MCP tool call has none.
+	// wildcard name. An MCP tool call has none, or the environment of the
+	// explicit-environment endpoint.
 	PathParams map[string]string
 	// Audience is the effective audience of a narrowed request, and empty
 	// for a request that is not narrowed.
@@ -75,12 +80,14 @@ type Key struct {
 // subject. The gateway refuses such a request before it claims the key.
 var ErrSubjectRequired = errors.New("idempotency: Subject is required")
 
-// ErrChainRequired is the error Validate returns for a key with no rotation
-// chain. The gateway refuses such a request before it claims the key.
-var ErrChainRequired = errors.New("idempotency: Chain is required")
+// ErrSourceRequired is the error Validate returns for a key with no
+// principal source. Every verifier path the gateway wires sets a source, so
+// an empty one is a wiring defect, and the gateway refuses the request
+// before it claims the key.
+var ErrSourceRequired = errors.New("idempotency: Source is required")
 
 // Validate reports the §11.5 format errors. Returns nil when the key is
-// admissible at the request boundary. An empty tenant, subject, or chain is
+// admissible at the request boundary. An empty tenant, subject, or source is
 // refused, so a record is never filed under a shared empty scope.
 //
 // spec: §11.5 (Idempotency)
@@ -91,8 +98,8 @@ func (k Key) Validate() error {
 	if k.Subject == "" {
 		return ErrSubjectRequired
 	}
-	if k.Chain == "" {
-		return ErrChainRequired
+	if k.Source == "" {
+		return ErrSourceRequired
 	}
 	if k.Value == "" {
 		return fmt.Errorf("idempotency: key value is required")
@@ -110,9 +117,9 @@ func (k Key) Validate() error {
 
 // Digest returns the SHA-256 digest of the canonical encoding of every
 // field of the scope but the tenant and the subject, in field order, with
-// the path parameters ordered by name. Each string is written with a 4-byte big-endian length
-// prefix, and the path parameters with their count, so no two scopes share
-// an encoding.
+// the path parameters ordered by name. Each string is written with a 4-byte
+// big-endian length prefix, and the path parameters with their count, so no
+// two scopes share an encoding.
 //
 // spec: §11.5 (Idempotency)
 func (k Key) Digest() []byte {
@@ -124,7 +131,7 @@ func (k Key) Digest() []byte {
 		_, _ = h.Write([]byte(v))
 	}
 	writeField(k.Source)
-	writeField(k.Chain)
+	writeField(k.SessionID)
 	writeField(k.Method)
 	writeField(k.Route)
 	names := make([]string, 0, len(k.PathParams))
@@ -169,11 +176,34 @@ func HashBody(body []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Credential attributes a stored record to the credential whose request
+// stored it: its `jti`, and the client an identity-provider token names
+// (`azp`, else `client_id`). Each is empty when the principal carries none.
+// It is data of the row and no part of the record scope.
+//
+// spec: §11.5 (Idempotency)
+type Credential struct {
+	JTI    string
+	Client string
+}
+
+// Differs reports whether a replaying request's credential c differs from
+// the credential that stored the record: another `jti` or another client.
+// Two credentials that both carry neither value do not differ.
+//
+// spec: §11.5 (Idempotency)
+func (c Credential) Differs(stored Credential) bool {
+	return c.JTI != stored.JTI || c.Client != stored.Client
+}
+
 // Record captures one stored idempotency entry, mirroring the
 // `idempotency_keys` Postgres row.
 type Record struct {
 	Key      Key
 	BodyHash string
+	// StoredBy is the credential whose request stored the record
+	// (`stored_by_jti` and `stored_by_client`).
+	StoredBy Credential
 	// Response captures the cached response payload (status code +
 	// body) the gateway replays for duplicate requests.
 	Response Response

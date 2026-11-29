@@ -6,12 +6,13 @@
 //
 // A row's primary key holds the tenant, the subject, and the scope digest
 // (scope_digest), the SHA-256 digest of the rest of the record scope
-// (idempotency.Key.Digest): the principal source and rotation chain, the
-// method, the route and its path parameters, the effective audience, and
-// the caller's key string. The digest keeps the key bounded whatever the
+// (idempotency.Key.Digest): the principal source and the session
+// dimension, the method, the route and its path parameters, the effective
+// audience, and the caller's key string. The digest keeps the key bounded whatever the
 // lengths of its parts. The key string is also kept in idempotency_key as
 // data. A row read back carries the key the caller addressed it by, since
-// the digest cannot be inverted.
+// the digest cannot be inverted. stored_by_jti and stored_by_client record
+// the credential whose request stored the row, outside the key.
 //
 // idempotency_keys is tenant-scoped, so every operation runs inside a
 // transaction that sets app.current_tenant for the §12.3
@@ -50,7 +51,8 @@ func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 var _ idempotencymw.Store = (*Store)(nil)
 
 const selectList = `idempotency_key, body_hash,
-	response_status, response_headers, response_body, stored_at`
+	response_status, response_headers, response_body, stored_at,
+	stored_by_jti, stored_by_client`
 
 // Get returns the stored Record for key. A record past the §11.5 TTL is
 // reported as absent so the middleware re-executes the operation and
@@ -104,16 +106,20 @@ func (s *Store) Put(ctx context.Context, rec idempotency.Record) error {
 	return pgtenant.InTx(ctx, s.pool, k.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO idempotency_keys (
 			tenant_id, subject, scope_digest, idempotency_key, body_hash,
-			response_status, response_headers, response_body, stored_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
+			response_status, response_headers, response_body, stored_at,
+			stored_by_jti, stored_by_client
+		) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11)
 		ON CONFLICT (tenant_id, subject, scope_digest) DO UPDATE SET
 			body_hash = EXCLUDED.body_hash,
 			response_status = EXCLUDED.response_status,
 			response_headers = EXCLUDED.response_headers,
 			response_body = EXCLUDED.response_body,
-			stored_at = EXCLUDED.stored_at`,
+			stored_at = EXCLUDED.stored_at,
+			stored_by_jti = EXCLUDED.stored_by_jti,
+			stored_by_client = EXCLUDED.stored_by_client`,
 			k.TenantID, k.Subject, k.Digest(), k.Value, rec.BodyHash,
-			rec.Response.StatusCode, string(headers), body, rec.StoredAt)
+			rec.Response.StatusCode, string(headers), body, rec.StoredAt,
+			rec.StoredBy.JTI, rec.StoredBy.Client)
 		return err
 	})
 }
@@ -136,18 +142,22 @@ WITH claim AS (
 		    response_status = 0,
 		    response_headers = '{}'::jsonb,
 		    response_body = '\x'::bytea,
-		    stored_at = EXCLUDED.stored_at
+		    stored_at = EXCLUDED.stored_at,
+		    stored_by_jti = '',
+		    stored_by_client = ''
 		WHERE idempotency_keys.stored_at < $7
 	RETURNING idempotency_key, body_hash,
 		response_status, response_headers, response_body, stored_at,
-		TRUE AS claimed
+		stored_by_jti, stored_by_client, TRUE AS claimed
 )
 SELECT idempotency_key, body_hash,
-	response_status, response_headers, response_body, stored_at, claimed
+	response_status, response_headers, response_body, stored_at,
+	stored_by_jti, stored_by_client, claimed
 FROM claim
 UNION ALL
 SELECT idempotency_key, body_hash,
-	response_status, response_headers, response_body, stored_at, FALSE AS claimed
+	response_status, response_headers, response_body, stored_at,
+	stored_by_jti, stored_by_client, FALSE AS claimed
 FROM idempotency_keys
 WHERE tenant_id = $1 AND subject = $2 AND scope_digest = $3
   AND NOT EXISTS (SELECT 1 FROM claim)
@@ -226,7 +236,7 @@ func scanClaimRow(row pgx.Row, key idempotency.Key) (idempotency.Record, bool, e
 	if err := row.Scan(
 		&rec.Key.Value, &rec.BodyHash,
 		&rec.Response.StatusCode, &headersRaw, &rec.Response.Body, &rec.StoredAt,
-		&claimed,
+		&rec.StoredBy.JTI, &rec.StoredBy.Client, &claimed,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Neither the CTE INSERT nor the SELECT fallback produced a
@@ -322,6 +332,7 @@ func scanRecord(row pgx.Row, key idempotency.Key) (idempotency.Record, error) {
 	if err := row.Scan(
 		&rec.Key.Value, &rec.BodyHash,
 		&rec.Response.StatusCode, &headersRaw, &rec.Response.Body, &rec.StoredAt,
+		&rec.StoredBy.JTI, &rec.StoredBy.Client,
 	); err != nil {
 		return idempotency.Record{}, err
 	}

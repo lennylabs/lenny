@@ -252,11 +252,7 @@ func (s *Service) appendStarted(ctx context.Context, t Ticket) error {
 // ExpiresAt, which bearerExpiry computes. An empty Ticket.Scope leaves the
 // claim absent.
 //
-// The bearer starts a new rotation chain, its own jti, so it never replays
-// the idempotency records of the user it impersonates.
-//
-// spec: §13.3 (Credential Flow) "Platform-admin impersonation." rule 1,
-// "Rotation chain."
+// spec: §13.3 (Credential Flow) "Platform-admin impersonation." rule 1.
 func (s *Service) sign(ctx context.Context, t Ticket, roles []auth.Role) (string, error) {
 	signed, err := s.signer.Sign(ctx, jwt.Claims{
 		Issuer:     s.cfg.Issuer,
@@ -271,8 +267,6 @@ func (s *Service) sign(ctx context.Context, t Ticket, roles []auth.Role) (string
 		Roles:      roles,
 		Typ:        auth.TokenUserBearer,
 		Scope:      t.Scope,
-		// A new chain: the session id, which is the bearer's jti.
-		RotationChain: t.ID,
 	})
 	if err != nil {
 		return "", fmt.Errorf("impersonation: mint bearer: %w", err)

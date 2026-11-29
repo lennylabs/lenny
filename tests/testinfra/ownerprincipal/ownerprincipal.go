@@ -28,15 +28,11 @@ const Alice = "alice@acme.com"
 // Context returns ctx carrying a principal whose Subject is subject and
 // whose tenant is empty, so the tenant still resolves from the caller's
 // service tenant or the X-Lenny-Tenant-ID dev header. The principal stands
-// for a Lenny bearer of the subject: its source is lenny and its rotation
-// chain is Chain(subject), so a suite that keys requests sees one chain per
-// subject.
+// for a Lenny bearer of the subject that is bound to no session: its source
+// is lenny.
 func Context(ctx context.Context, subject string) context.Context {
-	return authmw.WithPrincipal(ctx, authmw.Principal{Subject: subject, Source: auth.SourceLenny, Chain: Chain(subject)})
+	return authmw.WithPrincipal(ctx, authmw.Principal{Subject: subject, Source: auth.SourceLenny})
 }
-
-// Chain is the rotation chain of the bearer Context stands in for.
-func Chain(subject string) string { return "chain:" + subject }
 
 // Subject returns the Subject of the principal on ctx, or "" when ctx
 // carries none. A fake session binder stamps it as the created row's owner,
@@ -65,18 +61,26 @@ func Wrap(h http.Handler, subject string) http.Handler {
 // idempotency middleware or the MCP idempotency hook. It reads the caller
 // through the API front's caller resolution (pipeline.Callers), as the
 // gateway's resolver does: the subject, the principal source, and the
-// rotation chain of the principal on the request context. The tenant is the
+// session dimension of the principal on the request context. The tenant is the
 // principal's tenant, or the X-Lenny-Tenant-ID dev header when the principal
 // carries none, because Context leaves the tenant empty. Mount the
 // idempotency middleware inside Wrap or the auth middleware so the principal
 // is on the context.
 func Scope(r *http.Request) idempotency.Key {
 	c, _ := pipeline.Callers{}.RequestCaller(r.Context())
-	k := idempotency.Key{TenantID: c.TenantID, Subject: c.Subject, Source: c.Source, Chain: c.Chain}
+	k := idempotency.Key{TenantID: c.TenantID, Subject: c.Subject, Source: c.Source, SessionID: c.SessionID}
 	if k.TenantID == "" {
 		k.TenantID = r.Header.Get("X-Lenny-Tenant-ID")
 	}
 	return k
+}
+
+// Credential is the idempotency credential resolver for a suite that
+// mounts the idempotency lookup: the jti and the client of the caller the
+// API front's caller resolution reads, as the gateway's resolver does.
+func Credential(r *http.Request) idempotency.Credential {
+	c, _ := pipeline.Callers{}.RequestCaller(r.Context())
+	return idempotency.Credential{JTI: c.JTI, Client: c.Client}
 }
 
 // RecordKey is the idempotency record key a keyed POST to path from
@@ -85,7 +89,7 @@ func Scope(r *http.Request) idempotency.Key {
 // its literal path.
 func RecordKey(tenant, subject, path, value string) idempotency.Key {
 	return idempotency.Key{
-		TenantID: tenant, Subject: subject, Source: string(auth.SourceLenny), Chain: Chain(subject),
+		TenantID: tenant, Subject: subject, Source: string(auth.SourceLenny),
 		Method: http.MethodPost, Route: path, Value: value,
 	}
 }

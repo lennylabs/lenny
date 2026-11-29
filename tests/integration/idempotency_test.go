@@ -101,17 +101,17 @@ func TestIdempotencyTenantScopedThroughBinary(t *testing.T) {
 	}
 }
 
-// spec: §11.5 (Idempotency); §17.4 (Local Development Mode) "Development header path."
+// spec: §11.5 (Idempotency)
 // diagnosis: Two keyed requests of one subject on the gateway's development
-// header path did not replay as one rotation chain, or another subject's
-// request with the same key and body received the first subject's session.
-// The dev-header principal must carry the fixed chain "dev" (devChain in
-// pkg/auth/authmw); a refusal with principal_chain_required means the chain
-// is empty again.
-func TestDevHeaderRequestsOfOneSubjectReplayAsOneChainThroughBinary(t *testing.T) {
+// header path did not replay as one record, or another subject's request
+// with the same key and body received the first subject's session. The
+// dev-header principal files its records under its subject and the source
+// dev; the lookup runs in the request pipeline after the create route's
+// access check, so a 403 or 404 there names the check rather than the scope.
+func TestDevHeaderRequestsOfOneSubjectReplayAsOneRecordThroughBinary(t *testing.T) {
 	t.Parallel()
 	gw := gateway.StartWith(t, "--no-environment-policy", "allow-all")
-	body := map[string]any{"runtimeRef": "claude-code"}
+	body := createBody("claude-code")
 
 	first := postWithKeyAs(t, gw.BaseURL(), "key-D", body, "acme", "alice@acme.com")
 	second := postWithKeyAs(t, gw.BaseURL(), "key-D", body, "acme", "alice@acme.com")

@@ -211,18 +211,18 @@ func TestIdempotencyStoreContract(t *testing.T) {
 	})
 }
 
-// aliceRecord is the key alice's default chain files value under in tenant
-// on POST /v1/sessions.
+// aliceRecord is the key alice's Lenny token, bound to no session, files
+// value under in tenant on POST /v1/sessions.
 func aliceRecord(tenant, value string) idempotency.Key {
 	return idempotency.Key{
-		TenantID: tenant, Subject: "alice", Source: "lenny", Chain: "c1",
+		TenantID: tenant, Subject: "alice", Source: "lenny",
 		Method: "POST", Route: "POST /v1/sessions", Value: value,
 	}
 }
 
 // spec: §11.5 (Idempotency)
 // diagnosis: the Postgres idempotency store matched a record across
-// subjects, rotation chains, sources, routes, or path parameters, or
+// subjects, sessions, sources, routes, or path parameters, or
 // refused a claim under a scope that holds no record. Every query of
 // pkg/idempotency/idempotencymw/pgstore must name tenant_id, subject, and
 // scope_digest, and the ON CONFLICT target must be the primary key of
@@ -239,7 +239,7 @@ func TestThePostgresIdempotencyStoreKeysRecordsByScopeDigest(t *testing.T) {
 	bob := alice
 	bob.Subject = "bob"
 	child := alice
-	child.Chain = "child-1"
+	child.SessionID = "s1"
 	idp := alice
 	idp.Source = "idp"
 	finalizeA := alice
@@ -281,15 +281,55 @@ func TestThePostgresIdempotencyStoreKeysRecordsByScopeDigest(t *testing.T) {
 	}
 	for _, key := range []idempotency.Key{alice, bob, idp, finalizeA} {
 		if _, found, _ := store.Get(ctx, key); !found {
-			t.Errorf("Release of the child chain's record removed %+v", key)
+			t.Errorf("Release of the session's record removed %+v", key)
 		}
 	}
 
-	if _, _, err := store.Claim(ctx, idempotency.Key{TenantID: tenant, Chain: "c1", Value: "k2"}, "h", now); !errors.Is(err, idempotency.ErrSubjectRequired) {
+	if _, _, err := store.Claim(ctx, idempotency.Key{TenantID: tenant, Source: "lenny", Value: "k2"}, "h", now); !errors.Is(err, idempotency.ErrSubjectRequired) {
 		t.Errorf("Claim with no subject: err = %v, want ErrSubjectRequired", err)
 	}
-	if _, _, err := store.Claim(ctx, idempotency.Key{TenantID: tenant, Subject: "alice", Value: "k2"}, "h", now); !errors.Is(err, idempotency.ErrChainRequired) {
-		t.Errorf("Claim with no chain: err = %v, want ErrChainRequired", err)
+	if _, _, err := store.Claim(ctx, idempotency.Key{TenantID: tenant, Subject: "alice", Value: "k2"}, "h", now); !errors.Is(err, idempotency.ErrSourceRequired) {
+		t.Errorf("Claim with no source: err = %v, want ErrSourceRequired", err)
+	}
+}
+
+// spec: §11.5 (Idempotency)
+// diagnosis: the Postgres idempotency store did not write the storing
+// credential to stored_by_jti and stored_by_client on Put, did not read it
+// back on Get and Claim, or a fresh claim over an expired row kept the old
+// row's attribution. pkg/idempotency/idempotencymw/pgstore names the
+// columns of migration 0209 in its statements.
+func TestThePostgresIdempotencyStoreRecordsTheStoringCredential(t *testing.T) {
+	t.Parallel()
+	_, pg := startStore(t)
+	store := idempgstore.New(pg.Pool)
+	ctx := context.Background()
+	tenant := freshTenant(t, ctx, pg)
+	now := time.Now().UTC()
+	key := aliceRecord(tenant, "attributed")
+	cred := idempotency.Credential{JTI: "j1", Client: "cli"}
+	if _, claimed, err := store.Claim(ctx, key, "h", now); err != nil || !claimed {
+		t.Fatalf("Claim: claimed=%v err=%v", claimed, err)
+	}
+	if err := store.Put(ctx, idempotency.Record{Key: key, BodyHash: "h", StoredBy: cred, Response: idempotency.Response{StatusCode: 201}, StoredAt: now}); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	got, found, err := store.Get(ctx, key)
+	if err != nil || !found || got.StoredBy != cred {
+		t.Fatalf("Get: found=%v err=%v storedBy=%+v, want %+v", found, err, got.StoredBy, cred)
+	}
+	existing, claimed, err := store.Claim(ctx, key, "h", now)
+	if err != nil || claimed || existing.StoredBy != cred {
+		t.Errorf("re-Claim: claimed=%v err=%v storedBy=%+v, want the stored %+v", claimed, err, existing.StoredBy, cred)
+	}
+	// A claim over an expired row starts a pending row with no attribution.
+	later := now.Add(idempotency.TTL + time.Minute)
+	if _, claimed, err := store.Claim(ctx, key, "h2", later); err != nil || !claimed {
+		t.Fatalf("Claim over the expired row: claimed=%v err=%v", claimed, err)
+	}
+	pending, _, err := store.Claim(ctx, key, "h2", later)
+	if err != nil || pending.StoredBy != (idempotency.Credential{}) || pending.Response.StatusCode != 0 {
+		t.Errorf("pending row after re-claim: storedBy=%+v status=%d err=%v, want no attribution and pending", pending.StoredBy, pending.Response.StatusCode, err)
 	}
 }
 
@@ -311,7 +351,7 @@ func TestThePostgresIdempotencyStoreDeletesByUserAndByTenant(t *testing.T) {
 
 	k1 := aliceRecord(acme, "k1")
 	child := k1
-	child.Chain = "child-1"
+	child.SessionID = "s1"
 	finalize := aliceRecord(acme, "child-1")
 	finalize.Route, finalize.PathParams = "POST /v1/sessions/{id}/finalize", map[string]string{"id": "s2"}
 	aliceKeys := []idempotency.Key{k1, child, finalize}

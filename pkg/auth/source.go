@@ -6,8 +6,8 @@ package auth
 // The verifier that accepts a credential sets it, and nothing derives it
 // from the claims a credential carries, because a token an identity
 // provider signed can carry any payload. The §11.5 idempotency record scope
-// pairs it with the principal's rotation chain, so two sources never share
-// a chain value.
+// names it, which keeps a session-bound Lenny token's records apart from
+// the records a pod writes through its platform tools.
 //
 // spec: §11.5 (Idempotency)
 type PrincipalSource string
