@@ -1,6 +1,6 @@
 # Upload-token model
 
-`UploadTokens.tla` is a TLA+ model of the upload-token signing keys and the consumed state of §7.1 **`uploadToken` format and security properties**, as change 0177 (`changes/0177-shared-upload-token-keys/`) builds them through its decisions 11 and 13. Change 0179 (`changes/0179-upload-token-model/`) builds the model, and its `change.md` records the results and the counterexamples.
+`UploadTokens.tla` is a TLA+ model of the client-chosen upload token of §7.1 **`uploadToken` format and security properties**, as step 0182.S1 of change 0182 (`changes/0182-client-chosen-upload-secret/`) builds it: the client chooses the token, which the model calls the secret, and sends its digest; the session row records the digest, the upload phase marker, and the expiry; every replica verifies a presented secret against the row; the `finalizing` to `ready` write sets the consumed mark; and a partial unique index refuses a second live session of one user with one digest. Change 0179 (`changes/0179-upload-token-model/`) builds the model. Step 0179.S1 modelled the shared signing keys of change 0177, and step 0179.S2 reduced the model to the properties that FV-2 of the v1 program keeps after decision 4 of change 0182. Change 0179's `change.md` records the results and the counterexamples.
 
 The model is a design check. No tier of `lenny-test` runs it, and no Go test reads it. A change that edits a rule the model describes updates the model and reruns it, as decision 1 of change 0179 states.
 
@@ -8,110 +8,78 @@ The model is a design check. No tier of `lenny-test` runs it, and no Go test rea
 
 | Source | Branch | Commit |
 | :-- | :-- | :-- |
-| §7.1, `pkg/signingkeys`, `pkg/uploadtoken`, `cmd/lenny-gateway/token_signing.go`, and the session server, with steps 0177.S1 and 0177.S2 | `main` | `256e036b7` |
-| Steps 0177.S3 and 0177.S4 (decision 11 of change 0177: the issued-token binding, the create-and-start consumed mark, a retired key never signs, `Insert` keeps an earlier `retire_after` and `delete_after`, and `Ring.RotateNow`) | `change/0177.S3-S4-audit-tail-and-key-incidents` | `8785d86e9` |
-| Step 0177.S4, decision 13 of change 0177: a forced rotation writes nothing while the newest key is a forced rotation's key that is not active yet, and the `forced` column of `platform_signing_keys` (migration 0207) | `change/0177.S3-S4-audit-tail-and-key-incidents` | `677ea0bd6` |
+| §7.1 **`uploadToken` format and security properties** and §7.4 **Upload authorization:**, as step 0182.S1 edits them; §12.3 **Upload token columns.**; migration `0208_sessions_upload_phase`; `pkg/gateway/core/session/sessionserver` (`upload_seam.go`, `upload_digest.go`, `create.go`, `create_and_start.go`, `derive.go`, `replay.go`, `finalize_handler.go`); `pkg/gateway/uploadhandler/upload.go`; and `pkg/session/sessionstore` with its `pgstore` and `memstore` | `main` | `a20cf2e73` |
 
-A change that lands a different version of these rules compares it with the table above and edits the model where they differ.
+Until step 0182.S2 lands, §7.1 still describes a ring of signing keys of the `upload-token` purpose and the gateway still runs it. No upload token is signed with these keys, and the verification reads none of them, so the model leaves the ring out. A change that lands a different version of these rules compares it with the table above and edits the model where they differ.
 
 ## Plain TLA+
 
-The module is plain TLA+ rather than PlusCal. The model is a timed transition system: the clock advances in one action, `Tick`, whose guard reads every replica (each serving replica has attempted a refresh within the refresh interval, and each stopped replica whose links are up has attempted to start). A guard over all processes is one conjunct in plain TLA+ and has no direct form in PlusCal. Without a translation there is no committed translation to keep current, so `run.sh` has no translator step.
+The module is plain TLA+ rather than PlusCal, as the earlier model of the signing keys was. Without a translation there is no committed translation to keep current, so `run.sh` has no translator step.
 
 ## What the model covers
 
 ### Time
 
-`now` is a discrete clock. Every duration is a constant counted in ticks, and the configurations use a tick of 30 seconds, so every default of §7.1 is a whole number of ticks. Several steps can run at one instant, in any order. The comparisons follow the code: a key signs from its `active_from` (at or before now) until its `retire_after` (now before it); a key verifies while its `delete_after` is after now; a token verifies while now is at or before its expiry; a replica signs while now minus its last successful reload is at most the stale bound.
-
-| Constant | Setting | Default | Ticks |
-| :-- | :-- | :-- | --: |
-| `Refresh` | `--signing-key-refresh-interval` | 30 s | 1 |
-| `Lead` | `--signing-key-publish-lead` | 2 min | 4 |
-| `Overlap` | `uploadtoken.DefaultOverlapWindow`, also the stale bound (`Options.StaleAfter`) | 5 min | 10 |
-| `Lifetime` | `maxCreatedStateTimeoutSeconds`, the token lifetime | 300 s | 10 |
-| `RotInt` | `--upload-token-key-rotation-interval` | 24 h | scaled down |
-
-The verification time of a replaced key is `VerifyFor`, `Overlap + Max(Overlap, Lifetime)`, as `signingkeys.UploadTokenVerificationTime` computes it: 20 ticks at the defaults. The configurations scale the rotation interval down to a few minutes so that scheduled rotations happen within the bound, and a forced rotation stands for a rotation at any instant.
+`now` is a discrete clock that advances by one tick in `Tick`. Several steps can run at one instant, in any order. The lifetime, `maxCreatedStateTimeoutSeconds` (default 300 s), is the constant `Lifetime` in ticks; only its relation to the instants of the other steps matters, so the configurations use one or two ticks. The row's expiry is its creation instant plus the lifetime, and the verifier refuses a secret when now is after the expiry, as `checkUploadToken` compares them.
 
 ### Actions and the code
 
 | Action | Code |
 | :-- | :-- |
-| `Start` | `signingkeys.Open` (`pkg/signingkeys/ring.go`), called by `openUploadTokenKeyRing` in `cmd/lenny-gateway/token_signing.go`: list the keys, write the first key backdated by the publish lead when the purpose has none, reload, and when no key is active, `rotateIfDue` and reload again. The process stops when a step fails or when no key is active or awaiting activation. |
-| `RefreshRing` | `Ring.Refresh`, run by `Ring.Run` on its ticker: `rotateIfDue` over the replica's snapshot, `Store.DeleteExpired`, and `reload`. A failed part is logged and the next part runs. |
-| `RotateOn` (inside `Start` and `RefreshRing`) | `Ring.rotateIfDue`: a first key backdated by the lead when a reloaded ring is empty; the next slot one lead ahead when the newest key carries a retirement instant (0177.S4); nothing when the newest key is not active or not yet due; otherwise the next slot one lead ahead. |
-| `ForcedRotate` | `Ring.RotateNow` (0177.S4), behind `POST /v1/admin/upload-token-keys/rotate` (`pkg/gateway/api/admin/upload_token_keys.go`): reload; when the newest key is a forced key that is not active yet (`PendingForced`), write nothing, which the route answers with `409 INVALID_STATE_TRANSITION` (decision 13); otherwise write the slot after the newest key one lead ahead, marked forced, and reload. |
-| `WriteOn` (inside every key write) | `Ring.writeKey` and `Store.Insert` (`pkg/signingkeys/store.go`, `pkg/signingkeys/pgstore/pgstore.go`): seal the secret, insert at the slot with its `forced` mark unless the slot is taken, and in the same transaction set the previous slot's `retire_after` to the new key's `active_from` and its `delete_after` to that plus the verification time, keeping an earlier value (0177.S4). |
-| `ReloadOKFor` (inside every reload) | `Ring.reload`: a failed `List`, or a failed unwrap of a key the snapshot does not hold, leaves the snapshot and the reload instant unchanged. |
-| `SigningKeyOK`, `SigningKey`, `VerKeys` | `Ring.SigningKey` and `Ring.VerificationKeys`, through `uploadtoken.NewSharedKeys` (`pkg/uploadtoken/shared.go`). |
-| `Mint` | `Issuer.IssueDetailed` (`pkg/uploadtoken/uploadtoken.go`) in `mintUploadToken` (`pkg/gateway/core/session/sessionserver/create.go`), and the row insert that records the token's digest and expiry. For a session of `StartSessions`, `mintClaimStartPersist` and `consumeAtStart` (`create_and_start.go`, 0177.S4) record the consumed mark in the creating write. |
-| `Accepts` | `verifyUploadTokenValue` (`pkg/gateway/core/session/sessionserver/upload_seam.go`, 0177.S4): `Verifier.Verify` (the HMAC under a held key whose `delete_after` has not passed, the session id, the expiry), the row read, the digest equal to the row's, and no consumed mark. Every upload and every finalize runs it. |
-| `FinStart`, `FinReady` | `handleFinalize` (`finalize_handler.go`): the token check with the `created` to `finalizing` compare-and-swap in `store.Update`, then the `finalizing` to `ready` write whose `transitionReady` sets `upload_token_consumed_at`. |
+| `Create` | `POST /v1/sessions` (`create.go`), `POST /v1/environments/{name}/sessions`, `POST /v1/sessions/{id}/derive` (`derive.go`), and `POST /v1/sessions/{id}/replay` (`replay.go`): `requireUploadDigest`, then `openUploadPhase` (the client's digest, the expiry at the row's `CreatedAt` plus the lifetime, and the marker `secret`) on a row in `created`, and the insert. The insert fails on the partial unique index `idx_sessions_upload_token_digest_live` (`pgstore.Create` maps the violation to `ErrUploadDigestInUse`; `memstore.uploadDigestInUseLocked` holds the same rule under the store's mutex), and the route answers `400 VALIDATION_ERROR` with `details.reason` `digest_in_use`. Derive and replay never copy the source session's digest, so their new row is the same insert. |
+| `CreateStart` | `POST /v1/sessions/start` and `lenny/create_and_start_session` (`create_and_start.go`): the row records the marker `none`, no digest, and the consumed mark at its creation instant (`consumeAtStart`). |
+| `CreateChild` | A child that `lenny/delegate_task` creates, and any other session a pod creates: the row records the marker `none` (the column default, and `sessionstore.UploadPhaseOf` in both stores) and no digest. The model starts the row in `created` or in `running`, so that the marker alone refuses its secrets. |
+| `Accepts` | The route's ownership check, then `verifyUploadTokenValue` (`upload_seam.go`): the row read, where a missing row or a failed read refuses, then `checkUploadToken`: the marker, the digest compare, the expiry, and the consumed mark. Every upload (`admitUpload` in `pkg/gateway/uploadhandler/upload.go`, through `GWSEAM-VerifyUploadToken`) and every finalize runs it. |
+| `FinCheck`, `FinStart`, `FinReady` | `handleFinalize` (`finalize_handler.go`): the token check on a read of the row; the `created` to `finalizing` compare-and-swap inside `store.Update`, which re-checks the state on the locked row; and the `finalizing` to `ready` write, whose `transitionReady` sets `upload_token_consumed_at`. |
 | `Terminate` | A terminate, a `DELETE`, the created-state watchdog, or the finalizing watchdog, each of which ends a session in `created` or `finalizing`. |
-| `Cut`, `Heal` | A replica's link to Postgres (`"pg"`: every read and write fails) or to the KMS (`"kms"`: a key write and an unwrap of a key the replica does not hold fail; rows are read). |
-| `Restart` | A process crash: the ring is lost, the replica's in-flight finalize requests end, and the process starts again at the same instant. |
-| `DeleteRow` | An operator deleting a row of `platform_signing_keys` by hand, which `docs/operator-guide/security.md` says not to do. Only `r2_rowdelete.cfg` allows it. |
+| `Cut`, `Heal` | A replica's link to Postgres: every read and write fails. |
+| `Restart` | A process crash: the replica's in-flight finalize requests end, and the process starts again at the same instant. A replica holds no state of its own for the upload token. |
 
 ### Abstraction choices
 
-- **Tokens.** A token is identified by its session, its key, and its expiry. The HMAC is deterministic, so two tokens with the same three values are the same string with the same digest. `NoAcceptAfterKeyDeletion` tries, for each session, a token signed with every key written so far and with the issued expiry, the current instant, and an expiry past the bound, which covers what a holder of a key's secret can present.
-- **Atomic steps.** `Start`, `RefreshRing`, and `ForcedRotate` each run as one step. `refreshMu` serializes a replica's own refresh and forced rotation, and every effect that another replica's step has between their statements is also reached by ordering that step first: a slot another writer takes between `RotateNow`'s reload and its write sends the code to the next slot, which the model reaches by running that writer first. A mint, a finalize step, and a cut are single steps, and a finalize's two steps can be instants apart.
-- **The refresh schedule.** A replica may attempt a refresh at any instant and must attempt one at least every `Refresh` ticks. This includes the exact ticker of `Ring.Run` and every earlier schedule.
+- **Secrets and digests.** A secret is a model value, and its digest is the value itself, because SHA-256 is modelled as injective. A client that does not hold a secret cannot present it, as a signature was modelled as unforgeable before. Every secret is in the §7.1 format, so the format check is left out. The empty digest of a row with no upload phase is the model value `NoDigest`.
+- **Presentations.** `Accepts` is a predicate over every user, session, and secret, so the properties about acceptance cover every request a holder of any secret can send, including another user's secret and a secret presented to a session with no upload phase. `FinCheck` lets any user present any secret.
+- **Users and tenants.** The model has one tenant and several users. Two users may record the same digest, as §7.1 **Digest in use:** allows.
+- **Atomic steps.** A create is one step, because the code makes no check of its own before the insert and relies on the index, which Postgres evaluates atomically with the insert under concurrent creates. The steps of a finalize are separate, so another replica's finalize, a terminate, or a tick can run between them. The token check and the compare-and-swap are separate steps in the code too: a finalize whose check passed at the expiry instant can commit `finalizing` after it. `FinalizingOnlyAfterValidCheck` states the bound that holds.
+- **Session states.** A row reaches `created`, `finalizing`, `ready`, `running`, or `failed`. The states after `ready` are outside the index's predicate and outside the upload phase, so the model stops a finalized session at `ready`.
 
 ### Left out
 
-- **Cryptography.** A signature cannot be forged without the key's secret, and envelope encryption is a step that succeeds or fails.
-- **The SQL.** Statements are atomic steps; the isolation level and row locks are not modelled. `Insert` runs in one transaction, and the finalize compare-and-swap is atomic, as `store.Update` makes it.
-- **Clocks.** Every replica and Postgres read one clock. Clock skew, which the backdated first key and the `LEAST` of `DeleteExpired` address, is outside the model.
-- **Uploads.** An upload runs the same `Accepts` check as a finalize; the upload channel, the staged content, and its close at finalize are outside the model.
-- **A missing session row.** `verifyUploadTokenValue` admits a token for a session id that has no row and leaves the refusal to the caller's lookup (UPLOAD-I12 on the 0177.S3-S4 branch); the model's sessions have a row from their creation on.
-- **Mid-session uploads**, which use the caller's bearer, and the idempotent replay of a create, which returns the token of the original mint.
-- **Bounds.** Each configuration bounds the key writes (`MaxKeys`), the link cuts (`MaxFaults`), the restarts, the forced rotations, the row deletions, the sessions, and the instants (`MaxTime`). A key write past `MaxKeys` fails, as a write that Postgres refuses does.
+- **The format check and the cryptography.** Every secret is well formed, and a digest identifies its secret.
+- **The SQL.** Statements are atomic steps; the isolation level and row locks are not modelled. The finalize compare-and-swap is atomic, as `store.Update` makes it under `SELECT ... FOR UPDATE`. No `Update` writes `upload_phase`, and no code path changes a row's digest or expiry after its insert, so the model fixes them at creation.
+- **Uploads.** An upload runs the same `Accepts` check as a finalize and changes no state the properties read; the upload channel, the staged content, and its close at finalize are outside the model.
+- **Mid-session uploads**, which §7.4 authorizes by the caller's bearer, and the idempotent replay of a create, which returns the stored response and inserts no row.
+- **The edge MCP tools.** `lenny/create_session` generates and keeps the secret as any other client does; the model's clients choose any secret.
+- **Bounds.** Each configuration bounds the users, the secrets, the sessions, the link cuts (`MaxFaults`), the restarts, and the instants (`MaxTime`).
 
 ## Properties
 
-TLC checks the invariants and the action properties each configuration lists, and that no reachable state before the last instant is a deadlock.
+TLC checks the invariants and the action property each configuration lists, and that no reachable state before the last instant is a deadlock.
 
 | Property | Formula | What it states |
 | :-- | :-- | :-- |
-| U1 | `HealthyReplicaVerifies` | Every issued token verifies (its key is among the replica's verification keys) on every serving replica whose last successful reload is at most one refresh interval old, until the token expires. |
-| U1 | `RecentReplicaVerifies` | The same on every serving replica whose last successful reload is less than one publish lead old. A verification miss on such a replica is a token no replica issued. |
-| U1 | `ReachableReplicaVerifies` | The same on every serving replica that can read the session row, whatever the age of its key snapshot. This is the literal reading of "every replica that can reload". |
-| U2 | `IssuedExpiresBeforeKeyDeletion` | Every issued token expires before its key's `delete_after`. |
-| U2 | `NoAcceptAfterKeyDeletion` | No token that a holder of any key's secret can present, with any expiry, is accepted unless it is the issued token, and none is accepted at or after its key's `delete_after`. |
-| U3 | `FinalizeOnce` | A session's token finalizes it at most once. |
-| U3 | `ConsumedOnlyByFinalizeOrStart`, `ConsumedMarkKept` | The consumed mark is set only by a finalize that reached `ready` or by create-and-start, and once set it is never cleared. |
-| U3 | `StartTokenRefused` | The token of a session that create-and-start created is never accepted. |
-| U4 | `MintOnlyWithinStaleBound` | A replica mints only when its last successful reload is no older than the stale bound. |
-| U4 | `MintNeverAfterHeldRetirement` | A replica never mints with a key past the retirement instant its snapshot holds for it. |
-| U4 | `StaleMintBounded` | A replica that does not yet hold a key's retirement instant mints with that key no later than the stale bound minus the publish lead after that instant. |
-| U5 | `HealthyReplicaCanMint` | Every serving replica whose last successful reload is at most one refresh interval old has a key to sign with. |
-| U5 | `FreshReplicaCanMint` | Every serving replica within the stale bound of its last successful reload holds an active, unretired key. |
-| U6 | `StaleReplicaVerifiesHeldKeys` | A replica that cannot reload keeps verifying every unexpired issued token whose key it holds. |
-| U7 | `RetirementOnlyEarlier` | A key's `retire_after` and `delete_after` never move later once set. |
-| U7 | `OneKeyPerSlot` | At most one key occupies a rotation slot. |
-| U8 | `OneForcedPending` | At most one key that a forced rotation wrote is not active yet, so forced rotations add at most one key row per publish lead (decision 13 of change 0177). |
+| P1 | `FinalizeOnce` | A session's finalize reaches `ready` at most once, on any replica. |
+| P1 | `ConsumedOnlyByFinalizeOrStart`, `ConsumedMarkKept` | The consumed mark is set only by a finalize that reached `ready` or by create-and-start, and once set it is never cleared. |
+| P1 | `SecretConsumedOncePerUser` | No user consumes one secret on two sessions: no two finalizes that reached `ready` on sessions of one owner record one digest. |
+| P2 | `AcceptOnlyRecordedDigest` | A secret is accepted for a session only when the session's row records its digest, only for the session's owner, only at or before the row's expiry, and never once the row carries the consumed mark. |
+| P2 | `FinalizingOnlyAfterValidCheck` | A row that a finalize moved to `finalizing` was admitted by a check of its own digest, by its owner, at or before its expiry. |
+| P3 | `NoPhaseAcceptsNothing` | A session whose row records the marker `none` accepts no secret from any user. |
+| P3 | `NoPhaseNeverFinalized` | No finalize moves a session whose row records the marker `none`. |
+| P4 | `LiveDigestUnique` | Two sessions of one user in `created` or `finalizing` never record one digest. |
 
-`MintOnlyWithinStaleBound`, `MintNeverAfterHeldRetirement`, `StartTokenRefused`, and the first half of `NoAcceptAfterKeyDeletion` hold by the construction of the guard they restate; they pin the guard to the property it carries.
+`AcceptOnlyRecordedDigest` and `NoPhaseAcceptsNothing` hold by the construction of the guard they restate; they pin the guard to the property it carries. `FinalizeOnce`, `FinalizingOnlyAfterValidCheck`, `NoPhaseNeverFinalized`, `LiveDigestUnique`, and `SecretConsumedOncePerUser` depend on the order of the steps of concurrent requests.
 
 ## Configurations
 
-| Configuration | Replicas | Durations in ticks of 30 s | Instants | Environment and sessions |
-| :-- | --: | :-- | --: | :-- |
-| `r2_default.cfg` | 2 | refresh 1, lead 4, overlap 10, lifetime 10, rotation 6 | 28 | one session; one cut (Postgres or KMS); one forced rotation |
-| `r3_default.cfg` | 3 | as `r2_default` | 14 | as `r2_default` |
-| `r2_longtoken.cfg` | 2 | lifetime 20 (10 min), so a replaced key verifies for 30 ticks; others as `r2_default` | 36 | as `r2_default` |
-| `r2_shortlead.cfg` | 2 | refresh 2, lead 3, overlap 4, lifetime 6, rotation 4 | 18 | as `r2_default` |
-| `r3_shortlead.cfg` | 3 | as `r2_shortlead` | 16 | as `r2_default` |
-| `r2_restart.cfg` | 2 | as `r2_default` | 16 | as `r2_default`, and one restart |
-| `r2_consumed.cfg` | 2 | as `r2_default` | 6 | s1 by `POST /v1/sessions`, finalized on both replicas; s2 by `POST /v1/sessions/start`; one Postgres cut; one restart |
-| `r3_consumed.cfg` | 3 | as `r2_default` | 6 | s1 finalized on three replicas; no cut |
-| `r2_rowdelete.cfg` | 2 | as `r2_default` | 16 | up to three key rows deleted by hand; one restart; one forced rotation; no cut |
-| `r2_lead_not_longer.cfg` | 2 | lead 1, equal to the refresh; others as `r2_default` | 10 | one forced rotation; no cut |
-| `r2_forced.cfg` | 2 | as `r2_default` | 16 | one session; three forced rotations on either replica; 5 key writes; no cut |
+| Configuration | Replicas | Users | Secrets | Sessions | Lifetime | Last instant | Environment |
+| :-- | --: | --: | --: | :-- | --: | --: | :-- |
+| `r2_consumed.cfg` | 2 | 1 | 1 | s1 by `POST /v1/sessions`, finalized on both replicas; s2 by `POST /v1/sessions/start` | 2 | 4 | one Postgres cut; one restart |
+| `r3_consumed.cfg` | 3 | 1 | 1 | s1, finalized on three replicas | 2 | 3 | none |
+| `r2_digest.cfg` | 2 | 2 | 2 | s1, s2, and s3, each created by any user with any secret, under concurrent creates, finalizes, and terminates; creates on both replicas, finalizes on r1 | 2 | 1 | none |
+| `r2_nophase.cfg` | 2 | 2 | 2 | s1 with an upload phase; s2 by `POST /v1/sessions/start`; s3 a delegated child in `created` or `running` | 2 | 3 | one Postgres cut |
+| `r2_expiry.cfg` | 2 | 1 | 1 | s1, finalized on both replicas before, at, and after its expiry | 1 | 4 | one Postgres cut; one restart |
 
-Each configuration but `r2_forced` allows 3 key writes. Replicas are symmetric (`SYMMETRY Symmetry`). The horizons of `r2_default`, `r2_longtoken`, and `r2_shortlead` reach the sweep of a replaced key; the others stop before it. One configuration with every environment event and both sessions grows past 45 million states within twelve instants, which is why the concerns are split. `r2_rowdelete` lists no U1 or U5 property: a deleted row's key stops verifying, and a replica with no active key mints nothing, as the operator guide states. `r2_lead_not_longer` sets a publish lead the gateway refuses at start, and its U1 properties are expected to fail.
+Replicas, users, and secrets are symmetric (`SYMMETRY Symmetry`). Every configuration lists every property.
 
 ## Running it
 
@@ -128,49 +96,23 @@ The model belongs to no gate and is run ad hoc. On the owner's workstation, take
 
 ## Results
 
-Step 0179.S1 ran every configuration on 2026-11-27 with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`), 2 workers per run, and the bounds above. Every run finished. A run that found a violation was repeated with the configuration's other checks until a run explored the whole state space; the states and time are those of that run.
+Step 0179.S2 ran every configuration on 2026-11-28 and 2026-11-29 with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on the host's Java 21, 8 workers, and a 12 GB heap per run, one run at a time under the workstation lock, against the module and the configurations committed in that step. Every run finished. The run of `r2_digest` with every listed check stopped at the violation of `SecretConsumedOncePerUser` after 15,282 distinct states; the run below repeated it with the other checks and explored the whole state space.
 
-| Configuration | Distinct states | Time | Violated |
-| :-- | --: | --: | :-- |
-| `r2_default` | 4,177,847 | 1 min 47 s | `ReachableReplicaVerifies` (R1, KMS cut) |
-| `r3_default` | 1,051,305 | 43 s | `ReachableReplicaVerifies` (R1, KMS cut) |
-| `r2_longtoken` | 8,334,751 | 3 min 44 s | `ReachableReplicaVerifies` (R1, KMS cut) |
-| `r2_shortlead` | 5,706,754 | 2 min 35 s | `ReachableReplicaVerifies` (R1, KMS cut) |
-| `r3_shortlead` | 9,514,847 | 7 min 8 s | `ReachableReplicaVerifies` (R1, KMS cut) |
-| `r2_restart` | 2,978,948 | 1 min 24 s | `ReachableReplicaVerifies` (R1, KMS cut) |
-| `r2_consumed` | 6,628,834 | 4 min 9 s | `ReachableReplicaVerifies` (R1, Postgres cut) |
-| `r3_consumed` | 4,412 | under 1 s | None |
-| `r2_rowdelete` | 5,441,633 | 1 min 50 s | None of the listed checks |
-| `r2_lead_not_longer` | 5,162 | under 1 s | `HealthyReplicaVerifies`, `ReachableReplicaVerifies` (R2, expected) |
+| Configuration | Distinct states | Depth | Time | Violated |
+| :-- | --: | --: | --: | :-- |
+| `r2_consumed` | 42,054 | 17 | under 1 s | None |
+| `r3_consumed` | 2,218 | 13 | under 1 s | None |
+| `r2_digest` | 348,391 | 17 | 3 s | `SecretConsumedOncePerUser` (R4, in the run with every check) |
+| `r2_nophase` | 681,776 | 20 | 10 s | None |
+| `r2_expiry` | 5,790 | 14 | under 1 s | None |
 
 | Property | Result |
 | :-- | :-- |
-| U1 | `HealthyReplicaVerifies` and `RecentReplicaVerifies` hold wherever the publish lead is longer than the refresh interval. `ReachableReplicaVerifies` fails wherever a link is cut (R1, open decision O3 of change 0179, UPLOAD-I14). |
-| U2 | Holds, also under row deletion. |
-| U3 | Holds. |
-| U4 | Holds, also under row deletion. A replica that has not loaded a key's retirement instant does sign with the key after that instant, within the bound `StaleMintBounded` states (UPLOAD-I15). |
-| U5 | Holds wherever no key row is deleted. |
-| U6 | `StaleReplicaVerifiesHeldKeys` holds. A replica that cannot reload does not verify a token signed with a key published after its last successful reload (R1). |
-| U7 | Holds, also under row deletion. |
+| P1 | `FinalizeOnce`, `ConsumedOnlyByFinalizeOrStart`, and `ConsumedMarkKept` hold: a session's token is consumed at most once, across replicas, concurrent finalizes, a Postgres cut, and a restart. `SecretConsumedOncePerUser` fails (R4): a user who reuses a secret for a later session has it accepted and consumed there once the earlier session has left `created` and `finalizing` (open decision O4 of change 0179, UPLOAD-I24). |
+| P2 | Holds. A finalize whose check passed at the expiry instant can commit `finalizing` one instant later, because the compare-and-swap re-checks only the state; the check itself never passes after the expiry. |
+| P3 | Holds, also for a delegated child whose row is in `created`. |
+| P4 | Holds under concurrent creates, finalizes, and terminates. Two users record the same digest at once, as §7.1 allows. |
 
-### Rerun for decision 13 of change 0177
+A first version of `r2_digest` let both replicas serve finalizes and ran to instant 2. Its run with every check but `SecretConsumedOncePerUser` was stopped by hand after 31 minutes at 157,924,860 distinct states with 73,220,543 on the queue, and that configuration is listed for a run on another machine. The committed `r2_digest` serves finalizes on r1 and runs to instant 1, and `r2_consumed` and `r3_consumed` check concurrent finalizes on several replicas.
 
-Step 0177.S4 added the bound on forced rotations (`PendingForced` in `ForcedRotate`), the `forced` mark of each key, the invariant `OneForcedPending`, and `r2_forced.cfg`, and reran every configuration on 2026-11-27 with the same TLC release and jar, 2 workers per run, on the module at `677ea0bd6`. A first run of each configuration with its listed checks found the same violations as before, and `r2_forced`, `r2_rowdelete`, and `r3_consumed` explored the whole state space. Each other configuration was rerun with its listed checks except `ReachableReplicaVerifies`, and `r2_lead_not_longer` also without `HealthyReplicaVerifies`, and each of those runs explored the whole state space and found no error. The `forced` mark separates keys that a scheduled and a forced rotation write at the same slot and instant, so most configurations reach more distinct states than before.
-
-| Configuration | Distinct states | Time | Violated |
-| :-- | --: | --: | :-- |
-| `r2_default` | 4,708,447 | 2 min 7 s | `ReachableReplicaVerifies` (R1) |
-| `r3_default` | 1,137,036 | 49 s | `ReachableReplicaVerifies` (R1) |
-| `r2_longtoken` | 9,427,967 | 4 min 19 s | `ReachableReplicaVerifies` (R1) |
-| `r2_shortlead` | 7,120,722 | 3 min 18 s | `ReachableReplicaVerifies` (R1) |
-| `r3_shortlead` | 11,593,783 | 8 min 45 s | `ReachableReplicaVerifies` (R1) |
-| `r2_restart` | 3,335,300 | 1 min 36 s | `ReachableReplicaVerifies` (R1) |
-| `r2_consumed` | 6,628,834 | 4 min 17 s | `ReachableReplicaVerifies` (R1) |
-| `r3_consumed` | 4,412 | under 1 s | None |
-| `r2_rowdelete` | 5,915,353 | 2 min 3 s | None of the listed checks |
-| `r2_lead_not_longer` | 5,162 | under 1 s | `HealthyReplicaVerifies`, `ReachableReplicaVerifies` (R2, expected) |
-| `r2_forced` | 321,198 | 15 s | None |
-
-U8 (`OneForcedPending`) holds in `r2_forced`, and every other property listed there holds. The results by property above are unchanged. Two scratch checks of `r2_forced` confirmed that the bound is reached: a second forced rotation at the instant of the first writes nothing, and a forced rotation writes after a scheduled key that is not active yet.
-
-Scratch checks of the same module confirmed that the properties are not vacuous: within the bounds, a replica mints with a second key, a stale replica mints after a key's retirement instant, a key's deletion instant passes and the sweep deletes its row, a finalize reaches `ready`, and a second concurrent finalize is refused.
+Scratch checks of the same module, which are not committed, confirmed that the properties are not vacuous within these bounds: a finalize reaches `ready`; a finalize whose check passed is refused at the compare-and-swap because another finalize moved the row; a consumed token is refused; a restart ends a finalize in flight; a check passes at the expiry instant and its finalize reaches `finalizing` after the expiry; an expired token is refused; two users record one digest while both sessions are live; a user records the digest of an earlier session that a terminate ended; and a delegated child's row is in `created`.
