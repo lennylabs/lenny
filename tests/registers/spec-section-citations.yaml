@@ -182,9 +182,9 @@ packages:
     - package: pkg/auth/satoken
       count: 2
     - package: pkg/billing/billingcheckpoint
-      count: 2
+      count: 4
     - package: pkg/billing/billingfanout
-      count: 11
+      count: 13
     - package: pkg/billing/billingretention
       count: 4
     - package: pkg/billing/billingsink
@@ -352,7 +352,7 @@ packages:
     - package: pkg/experiment
       count: 10
     - package: pkg/gateway/api/admin
-      count: 1338
+      count: 1339
     - package: pkg/gateway/api/admintoken
       count: 25
     - package: pkg/gateway/api/admintoken/k8ssecret
@@ -778,9 +778,9 @@ packages:
     - package: pkg/quota/quotabudget
       count: 16
     - package: pkg/quota/quotacheckpoint
-      count: 32
+      count: 37
     - package: pkg/quota/quotacheckpoint/pgstore
-      count: 6
+      count: 10
     - package: pkg/quota/quotaerasure
       count: 4
     - package: pkg/quota/quotafailopen

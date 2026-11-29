@@ -16,12 +16,11 @@
 // that has produced no new tokens since the last checkpoint emits
 // nothing.
 //
-// The event carries no user id. A consumer joins it on session_id with
-// the session's session.created event, whose user id user erasure
-// pseudonymizes.
+// The event carries no user id. A consumer that needs the user matches
+// the event's session_id to the session.created event of that session,
+// whose user id user erasure pseudonymizes.
 //
-// spec: §11.2.1 — token_usage.checkpoint. F-11.2.1. §12.8 (Lifecycle fence
-// and drain).
+// spec: §11.2.1 — token_usage.checkpoint. F-11.2.1.
 package billingcheckpoint
 
 import (
@@ -34,10 +33,7 @@ import (
 )
 
 // Session is one active session to checkpoint. It names no user, because
-// the token_usage.checkpoint event carries none: a consumer joins it on
-// session_id with the session's session.created event.
-//
-// spec: §11.2.1 (Billing Event Stream)
+// the token_usage.checkpoint event carries none.
 type Session struct {
 	TenantID  string
 	SessionID string
