@@ -1,9 +1,10 @@
 ---
 id: AUDIT-I18
-status: open
+status: planned
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0180.S3
 ---
 
 # A row inserted before the row the verifiers start their link checks from is checked alone, so its insertion is not detected
@@ -29,4 +30,4 @@ Under decision 3, a role that may `INSERT` can add a row, with any content, befo
 
 ## Suggested resolution
 
-Change 0180, open decision O9.
+Change 0180, decision 9, which step 0180.S3 builds.

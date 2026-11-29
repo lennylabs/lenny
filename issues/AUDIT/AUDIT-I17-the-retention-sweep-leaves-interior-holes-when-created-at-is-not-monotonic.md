@@ -1,9 +1,10 @@
 ---
 id: AUDIT-I17
-status: open
+status: planned
 kind: spec-defect
 severity: high
 requirements: []
+change: 0180.S2
 ---
 
 # The retention sweep deletes by created_at, which is not monotonic in the sequence, so it can delete a row between two rows it keeps
@@ -26,4 +27,4 @@ A sweep can leave a hole after the oldest row it keeps on any tenant, and a veri
 
 ## Suggested resolution
 
-Change 0180, open decision O8.
+Change 0180, decision 8, which step 0180.S2 builds.

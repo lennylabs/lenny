@@ -1,9 +1,10 @@
 ---
 id: AUDIT-I19
-status: open
+status: planned
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0180.S3
 ---
 
 # A retention sweep that deletes the tail during an append makes the trigger's INSERT check refuse the append
@@ -26,4 +27,4 @@ With the `INSERT` check of decision 7, an append that races a sweep on a tenant 
 
 ## Suggested resolution
 
-Change 0180, open decision O10.
+Change 0180, decision 10, which step 0180.S3 builds.
