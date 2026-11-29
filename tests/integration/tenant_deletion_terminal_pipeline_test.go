@@ -64,7 +64,8 @@ func TestTenantDeletionDeletesNoDrainedSessionBeforeItsTerminalPipelineEnds(t *t
 		"--tenancy-mode=multi", "--multi-tenant=true",
 		"--bearer-trust-hmac-key-file="+writeTenancyTrustKey(t),
 		"--tenant-deletion-interval=300ms",
-		"--workspace-seal-max-duration-seconds=8", "--stream-failure-report-timeout=2s")
+		"--workspace-seal-max-duration-seconds=8", "--stream-failure-report-timeout=2s",
+		"--terminal-pipeline-wait-margin="+pipelineTestWaitMargin.String())
 	ctx := context.Background()
 
 	code, raw := deletionAdminDo(t, gw.BaseURL(), http.MethodPost, "/v1/admin/bootstrap", map[string]any{
