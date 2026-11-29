@@ -1,6 +1,6 @@
 # A formal model of the session lifecycle
 
-Status: `In progress`, revision 10, 2026-11-28.
+Status: `In progress`, revision 11, 2026-11-29.
 
 ## Problem
 
@@ -117,6 +117,39 @@ The `formal/` entry of `tests/README.md` names the new model.
 The model's checks are the tests. Their results are recorded in this file per configuration, as 0169 records its results.
 
 ## Model results
+
+### Runs after the owner's answers (step 0175.S2, 2026-11-29)
+
+Step 0175.S2 ran the configurations on 2026-11-28 and 2026-11-29 on the model at `7af97ad16`, which follows 0146 at revision 28 and decisions 16 to 19, with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on the host's Java (Eclipse Adoptium 21.0.13.1), 8 workers and a 12 GB heap, one run at a time under the workstation's lock, released between runs, and each stopped at one hour. The time is the wall time of the run, the JVM's start included. `chain4_leave` and `chain4_leave_partial` wait for the overnight block of decision 17.
+
+| Configuration | Distinct states | Time | Violated |
+| :-- | --: | --: | :-- |
+| `chain2_client` | 164,815 | 10 s | None |
+| `chain2_closing` | 164,815 | 10 s | None (P19 and P21 hold) |
+| `chain2_extlimit` | 242,774 | 21 s | None |
+| `chain2_childage` | 54,233 | 10 s | None |
+| `chain2_partial` | 341,040 | 20 s | None |
+| `chain2_end` | 18,092 | 20 s | None |
+| `chain3_closing_kill` | 1,097,650 | 50 s | None (P19 and P21 hold) |
+| `chain3_client` | 589,531 | 40 s | None |
+| `fan3_admission` | 75,260 | 10 s | None |
+| `chain3_extlimit` | 272,927 | 30 s | None |
+| `chain3_leave` | 875,834 | 1 min 10 s | None |
+| `chain3_partial` | 3,205,772 | 2 min 50 s | None |
+| `chain2_resume` | 36,687 | 3 min 10 s | None |
+| `chain3_end_safety` | 1,097,650 | 1 min 40 s | None |
+| `chain3_twosusp` | 5,280,402 | 6 min 1 s | None |
+| `chain3_letfinish` | 4,327,917 | 4 min 40 s | None |
+| `chain3_end_leave`, P1, P13, L1 | 225,225 | 11 min 51 s | None |
+| `chain3_end_leave`, P1, P13, L2 | 225,225 | 11 min 41 s | None (L2 holds: R6 at depth two does not recur) |
+| `chain3_end` | 1,301,350 | stopped at 60 min | Not finished: the state space was explored in 36 min (23,424,300 nodes of the behavior graph) with no violation of P1 and P13, and the check of L1 and L2 over its 18 branches had not finished; it is listed for the owner, because the overnight block of decision 17 names `chain4_leave`, `chain3_resume`, and `chain4_leave_partial` |
+| `chain3_resume`, every check | 13,203 at the violation | 10 s | L6 (R8, below) |
+| `chain3_resume` without L6 | 682,713 | 8 min 30 s | L3 (R8, below) |
+| `chain3_resume`, P1, P13, L5, L7 | 682,713 | stopped at 60 min | Not finished: the state space was explored with no violation of P1 and P13, and the check of L5 and L7 had not finished; it joins the overnight block |
+
+Every safety property holds in every configuration that lists it, P19 and P21 in every safety configuration among them, so the window under an ended ancestor is closed (R7 does not recur), and L1 and L2 hold in `chain2_end` and `chain3_end_leave`, so R6 does not recur at depth two. The counterexamples R1 to R5 of step 0175.S1 do not recur.
+
+**R8. A session that resume admission refuses can wait for room forever (L6 and L3, `chain3_resume`).** With a cap of 2 on the chain r, a, b, live sessions can hold the cap's two places for ever, because the model gives no fairness to the steps that end a turn or a session: in the first trace a `dormant` r holds `a`'s `end_of_turn` event while a is `idle` and b is `running` for ever, so r's wake is never admitted (L6); in the second, after a suspension of r and its resume, b is `blocked` under a without a pod while r and a alternate between `running` and `idle` for ever, so the tree resume never returns b (L3). 0146 promises the wake and the return only once the cap has room, and `maxSessionAge` bounds the sessions that hold it, so the step judges R8 a missing assumption of the model; open decision O15 in `decisions.md` holds the options, with (a), a fairness assumption that stands for `maxSessionAge`, recommended and not applied. The runs that follow leave L3 and L6 out of `chain3_resume` until O15 is answered.
 
 ### Reruns under the redesign (step 0175.S2)
 

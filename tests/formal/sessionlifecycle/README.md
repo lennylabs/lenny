@@ -147,11 +147,44 @@ Every configuration sets the planned tree (`Shape`), the suspension causes in pl
 | `chain3_end` | r, a, b | client | 3, 1 | 1, 0, 0, 1, 0 | both root values; `FairSpec` | P1, P13, L1, L2 |
 | `chain3_end_leave` | r, a, b | client | 3, 1 | 0, 0, 1, 1, 0 | both root values; `FairSpec` | P1, P13, L1, and L2 (the case of R6 at depth two, expected to hold under L61), each alone |
 | `chain2_resume` | r, a | client | 3, 1 | 2, 0, 0, 0, 1 | root `close_all`; `FairSpecWake` | P1, P13, L3 to L7 |
-| `chain3_resume` | r, a, b | client | 2, 1 | 1, 1, 0, 0, 0 | root `close_all`; `FairSpecWake` | P1, P13, L3, L5, L6, L7 (a tree resume that admission refuses) |
+| `chain3_resume` | r, a, b | client | 2, 1 | 1, 1, 0, 0, 0 | root `close_all`; `FairSpecWake` | P1, P13, L5, L7 (a tree resume that admission refuses); L3 and L6 left out while counterexample R8 breaks them (open decision O15 of change 0175) |
 
 The safety configurations use `VIEW View`, which leaves the actor of the last step out of a state's identity and writes every terminal state as one, because no step reads which terminal state a session ended in. The liveness configurations set `TrackActor = FALSE` and turn off the expiry timers, which keeps their state graphs small enough for TLC's liveness check. Under a `close_all` root every session is `close_all` (SLR-32), so the `let_finish` cases run in the `chain2_*` configurations, in `chain3_letfinish`, and in the liveness configurations on the chain of three. Every safety configuration lists P19 and P21, which the step's third round, after decision 16 of change 0175 settled open decision O11, added to the configurations that had left them out while counterexample R7 broke them. Every liveness configuration but `chain3_end_leave` that lists L2 has no leave, so `chain3_end_leave` alone checks the depth-two case of R6. `chain2_partial`, `chain3_partial`, and `chain4_leave_partial` leave out P5 and P20, because a partial suspension leaves sessions under a paused ancestor live or with their clocks running until the sweep reaches them. Step 0175.S2 removed `chain4_safety`, whose checks `chain4_leave` now lists in full. Its review round set `fan3_admission` back to a parallelism of 1, because with two children a parallelism of 2 can never be exceeded and P11 held vacuously; set `chain3_client` and `chain3_resume` to a cap of 2, below the tree's three sessions, so that P10 is reached at its bound and a tree resume can be refused; gave `chain3_end` a suspension; and added `chain3_closing_kill`, `chain2_partial` (a partial suspension with the expiry timers), `chain3_end_safety` (the safety checks with a kill), and `chain3_resume`.
 
 ## Results
+
+### Step 0175.S2, against 0146 at revision 28
+
+Step 0175.S2 ran the configurations on 2026-11-28 and 2026-11-29 on the model at `7af97ad16`, which follows 0146 at revision 28 and decisions 16 to 19, with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on the host's Java (Eclipse Adoptium 21.0.13.1), 8 workers and a 12 GB heap, one run at a time under the workstation's lock, released between runs, and each stopped at one hour. The time is the wall time of the run, the JVM's start included. `chain4_leave` and `chain4_leave_partial` wait for the overnight block of decision 17.
+
+| Configuration | Distinct states | Time | Violated |
+| :-- | --: | --: | :-- |
+| `chain2_client` | 164,815 | 10 s | None |
+| `chain2_closing` | 164,815 | 10 s | None (P19 and P21 hold) |
+| `chain2_extlimit` | 242,774 | 21 s | None |
+| `chain2_childage` | 54,233 | 10 s | None |
+| `chain2_partial` | 341,040 | 20 s | None |
+| `chain2_end` | 18,092 | 20 s | None |
+| `chain3_closing_kill` | 1,097,650 | 50 s | None (P19 and P21 hold) |
+| `chain3_client` | 589,531 | 40 s | None |
+| `fan3_admission` | 75,260 | 10 s | None |
+| `chain3_extlimit` | 272,927 | 30 s | None |
+| `chain3_leave` | 875,834 | 1 min 10 s | None |
+| `chain3_partial` | 3,205,772 | 2 min 50 s | None |
+| `chain2_resume` | 36,687 | 3 min 10 s | None |
+| `chain3_end_safety` | 1,097,650 | 1 min 40 s | None |
+| `chain3_twosusp` | 5,280,402 | 6 min 1 s | None |
+| `chain3_letfinish` | 4,327,917 | 4 min 40 s | None |
+| `chain3_end_leave`, P1, P13, L1 | 225,225 | 11 min 51 s | None |
+| `chain3_end_leave`, P1, P13, L2 | 225,225 | 11 min 41 s | None (L2 holds: R6 at depth two does not recur) |
+| `chain3_end` | 1,301,350 | stopped at 60 min | Not finished: the state space was explored in 36 min (23,424,300 nodes of the behavior graph) with no violation of P1 and P13, and the check of L1 and L2 over its 18 branches had not finished |
+| `chain3_resume`, every check | 13,203 at the violation | 10 s | L6 (R8) |
+| `chain3_resume` without L6 | 682,713 | 8 min 30 s | L3 (R8) |
+| `chain3_resume`, P1, P13, L5, L7 | 682,713 | stopped at 60 min | Not finished: the state space was explored with no violation of P1 and P13, and the check of L5 and L7 had not finished; it joins the overnight block |
+
+Every safety property holds in every configuration that lists it, P19 and P21 in every safety configuration among them, so the window under an ended ancestor is closed (R7 does not recur), and L1 and L2 hold in `chain2_end` and `chain3_end_leave`, so R6 does not recur at depth two. The counterexamples R1 to R5 of step 0175.S1 do not recur.
+
+**R8. A session that resume admission refuses can wait for room forever (L6 and L3, `chain3_resume`).** With a cap of 2 on the chain r, a, b, live sessions can hold the cap's two places for ever, because the model gives no fairness to the steps that end a turn or a session: in the first trace a `dormant` r holds `a`'s `end_of_turn` event while a is `idle` and b is `running` for ever, so r's wake is never admitted (L6); in the second, after a suspension of r and its resume, b is `blocked` under a without a pod while r and a alternate between `running` and `idle` for ever, so the tree resume never returns b (L3). 0146 promises the wake and the return only once the cap has room, and `maxSessionAge` bounds the sessions that hold it, so the step judges R8 a missing assumption of the model; open decision O15 of change 0175 holds the options, with (a), a fairness assumption that stands for `maxSessionAge`, recommended and not applied. The runs that follow leave L3 and L6 out of `chain3_resume` until O15 is answered.
 
 ### Step 0175.S2, against 0146 at revision 25
 

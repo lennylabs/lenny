@@ -111,6 +111,10 @@ Step 1 of "SL-3" halts the slot's egress through `netagent` when a suspension ca
 
 Open decisions O4 to O14 of `0175-session-lifecycle-model`, which concerned this change's rules, are settled as L49 to L61, L64, L66, and L68.
 
+**Open decision O15 of `0175-session-lifecycle-model` on this change's rules. Open.**
+
+[`0175-session-lifecycle-model/decisions.md`](../0175-session-lifecycle-model/decisions.md#open-decisions) holds it with its options and recommendation. Counterexample R8 of the model: with the cap full of live sessions that never end, a woken `dormant` session and a `blocked` session that resume admission refuses wait for room for ever. The text promises the wake and the return once the cap has room (L25, "SL-10" **Resume admission**), and `maxSessionAge` bounds the sessions that hold it, so the recommendation is (a), an assumption added to the model, which changes nothing here; option (c) would add an entry to "Limits".
+
 ## Decisions
 
 Settled by the owner on 2026-11-11, in a review of the combined lifecycle of a parent and its children after revision 9 of the message delivery design. The rows quote the owner.
