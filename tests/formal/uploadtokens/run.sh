@@ -66,7 +66,7 @@ fi
 # The temporal properties of the module; every other name is an invariant.
 is_property() {
   case $1 in
-    ConsumedMarkKept|RetirementOnlyEarlier) return 0 ;;
+    ConsumedMarkKept) return 0 ;;
     *) return 1 ;;
   esac
 }

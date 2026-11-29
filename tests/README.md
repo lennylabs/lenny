@@ -30,7 +30,7 @@ Each tier has its own directory and build tag (see TESTING.md §4 for the canoni
 - `security/` — security controls and adversarial scenarios
 - `conformance/` — runtime adapter conformance
 - `docs/` — documentation tests
-- `formal/` — formal models of design rules, run by hand rather than by a tier; `formal/tokens/README.md` describes the Alloy model of the token rules, `formal/tokenconcurrency/README.md` describes the TLA+ model of the token rules under concurrent requests, `formal/uploadtokens/README.md` describes the TLA+ model of the upload-token signing keys and consumed state, and each says how to run it
+- `formal/` — formal models of design rules, run by hand rather than by a tier; `formal/tokens/README.md` describes the Alloy model of the token rules, `formal/tokenconcurrency/README.md` describes the TLA+ model of the token rules under concurrent requests, `formal/uploadtokens/README.md` describes the TLA+ model of the client-chosen upload token (the digest on the session row, the upload phase marker, the expiry, the consumed mark, and the per-user uniqueness of a live digest), `formal/sessionlifecycle/README.md` describes the TLA+ model of the session state machine, `formal/auditchain/README.md` describes the TLA+ model of the audit hash chain and its redaction receipts, and each says how to run it
   - `formal/auditchain/README.md` describes the TLA+ model of the audit hash chain, redaction receipts, and receipt key rotation against each database role, and says how to run it
   - `formal/sessionlifecycle/README.md` describes the TLA+ model of the session lifecycle state machine of change 0146, with its tree suspension, cascade, and leaves, and says how to run it
 
