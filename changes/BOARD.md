@@ -8,11 +8,11 @@ A step is ready when every step it depends on has landed and its change is not `
 
 | State | Steps |
 | :-- | --: |
-| Building | 3 |
+| Building | 2 |
 | Ready | 7 |
 | Waiting on decisions | 32 |
 | Blocked | 165 |
-| Landed | 31 |
+| Landed | 32 |
 | Cancelled | 6 |
 
 ## Program v1
@@ -54,7 +54,6 @@ A step is ready when every step it depends on has landed and its change is not `
 
 | Step | Title | State | Waiting on |
 | :-- | :-- | :-- | :-- |
-| [0176.S3](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s3-the-periodic-writers-after-an-erasure-and-the-margin-ceiling) | The periodic writers after an erasure, and the margin ceiling | Building |  |
 | [0178.S3](0178-idempotency-keys-by-principal/steps.md#0178s3-the-idempotency-scope-by-subject-source-session-and-route) | The idempotency scope by subject, source, session, and route | Building |  |
 | [0178.S4](0178-idempotency-keys-by-principal/steps.md#0178s4-replay-admission-by-the-routes-authorization-checks-the-stored-routes-and-the-refusals-not-stored) | Replay admission by the route's authorization checks, the stored routes, and the refusals not stored | Building |  |
 | [0125.S1](0125-decision-records/steps.md#0125s1-specification-changes) | Specification changes | Ready |  |
@@ -264,6 +263,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0175.S1](0175-session-lifecycle-model/steps.md#0175s1-review-and-model-of-the-session-lifecycle) | Review and model of the session lifecycle | Landed |  |
 | [0176.S1](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s1-the-pipeline-mark-and-the-erasure-wait) | The pipeline mark and the erasure wait | Landed |  |
 | [0176.S2](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s2-the-budget-margin-and-the-terminal-writers-in-71) | The budget margin and the terminal writers in §7.1 | Landed |  |
+| [0176.S3](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s3-the-periodic-writers-after-an-erasure-and-the-margin-ceiling) | The periodic writers after an erasure, and the margin ceiling | Landed |  |
 | [0177.S1](0177-shared-upload-token-keys/steps.md#0177s1-shared-signing-keys-consumed-state-and-receipt-signing) | Shared signing keys, consumed state, and receipt signing | Landed |  |
 | [0177.S2](0177-shared-upload-token-keys/steps.md#0177s2-the-receipt-key-set-the-verification-time-of-replaced-keys-and-the-check-against-new_hash) | The receipt key set, the verification time of replaced keys, and the check against new_hash | Landed |  |
 | [0177.S3](0177-shared-upload-token-keys/steps.md#0177s3-the-append-after-a-redacted-tail-row) | The append after a redacted tail row | Landed |  |
@@ -330,7 +330,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0166](0166-delegation-primitives/change.md) | Delegation as session primitives | `Decided` | 0 of 4 | 0 |
 | [0170](0170-budgets/change.md) | Budgets | `Draft` | 0 of 6 | 0 |
 | [0175](0175-session-lifecycle-model/change.md) | A formal model of the session lifecycle | `In progress` | 1 of 1 | 19 |
-| [0176](0176-erasure-waits-for-terminal-pipeline/change.md) | Erasure waits for the terminal pipeline | `In progress` | 2 of 3 | 4 |
+| [0176](0176-erasure-waits-for-terminal-pipeline/change.md) | Erasure waits for the terminal pipeline | `In progress` | 3 of 3 | 4 |
 | [0177](0177-shared-upload-token-keys/change.md) | Shared signing keys for upload tokens and redaction receipts | `Implemented` | 4 of 5 | 0 |
 | [0178](0178-idempotency-keys-by-principal/change.md) | Idempotency keys scoped by principal | `In progress` | 2 of 6 | 0 |
 | [0179](0179-upload-token-model/change.md) | A formal model of the upload-token keys and consumed state | `In progress` | 1 of 2 | 0 |

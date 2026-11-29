@@ -1,10 +1,12 @@
 ---
 id: ERASE-I8
-status: planned
+status: closed
 kind: build-gap
 severity: medium
 requirements: []
 change: 0176.S3
+closed: fixed
+closed-by: 0176.S3
 ---
 
 # The periodic quota checkpoint can recreate a quota row keyed by an erased user's raw id
