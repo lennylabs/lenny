@@ -1,6 +1,6 @@
 # Client-defined tools
 
-Status: `Draft`, revision 15, 2026-11-24. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 16, 2026-11-28. Programs: [v1](../programs/v1.md).
 
 > **Adapter project banner.** Under [`0138-rest-only-client-api`](../0138-rest-only-client-api/change.md), Lenny serves a REST client API alone, and the protocol mappings of client tools move to the repositories of the MCP, OpenAI Chat Completions, Open Responses, and Anthropic Messages adapters. The owner settled this as O8 of that design on 2026-11-14, in the words "yes. Don't delete anything though, just flag it appropriately or move it to a subfolder or something", so nothing here is deleted or moved. The runtime contract, the gateway core, and the REST surface still govern Lenny: "CT-1", "CT-2", "CT-4", "CT-5", "CT-8" to "CT-10", and proposal CT-A apart from its Chat Completions and Responses mappings. The adapter-facing sections carry a banner of their own, which names the parts that move: "CT-3", "CT-6", "CT-7", "Worked example", "Specification changes", "Non-specification changes", "Tests", and "Validation owed" and "Steps" in `steps.md`. Decisions T4, T15, O5, O9, and O10 move with those parts, and every other decision still governs Lenny.
 
@@ -501,6 +501,7 @@ A late result is a result for a withdrawn call **[design, 0166 decision 24, DPR-
 - A runtime that stops waiting for a call writes RP-3's `tool_cancel`. The adapter answers the frame with `CANCELLED` as RP-3 states, and the gateway withdraws the call with the reason `cancelled`. Open decision O14 asks whether an answer that arrives afterwards becomes a late result or is dropped.
 - An interrupt of the turn, R19 of 0138 or a parent's `session.interrupt`, withdraws the turn's open calls with the reason `interrupted`.
 - A pod loss withdraws the session's open calls with the reason `pod_lost` ("CT-7").
+- A suspension that stops the session's turn under [`0146-session-lifecycle`, "SL-3"](../0146-session-lifecycle/change.md#sl-3-suspension-and-the-open-turn) withdraws the session's pending questions and approvals and, as this text stands, leaves its open calls open. Open decision SL-Q17 of 0146 ([SUSP-I2](../../issues/SUSP/SUSP-I2-client-tool-call-not-withdrawn-at-suspension.md)) decides between withdrawing them with a reason `suspended`, so that a later answer is a late result, and keeping them open with the hold clock stopped during the pause and a held answer delivered with the resume notice, which would add the outcome `held` to "Answers".
 - A close withdraws the session's open calls with the reason `closed` and discards its late results. A close while a call is open records `cancelled` under the close rule of [`0146-session-lifecycle`, "SL-7"](../0146-session-lifecycle/change.md) (its L21 and SLR-8), which reads the open calls.
 - A parent that ends answers its child's open calls with an error, and a child that leaves its parent has its open calls to the parent answered with `CLIENT_CHANGED` ([`0166-delegation-primitives`, "DP-8 Parity with a client"](../0166-delegation-primitives/change.md#dp-8-parity-with-a-client) and decision 33).
 

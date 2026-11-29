@@ -23,4 +23,4 @@ A suspension cuts the turn that made the call, but the call stays open: the clie
 
 ## Suggested resolution
 
-Withdraw every open client-tool call of a session when a suspension stops its turn, with a `tool_call_withdrawn` reason `suspended`, and name each withdrawn call in the resume notice, as SL-3 does for questions and approvals; a later result becomes a late result under CT-5. The alternative is to keep the call open with its hold clock stopped during the pause and deliver the held result at the resume. The owner decides; 0146 and 0122 both change.
+Withdraw every open client-tool call of a session when a suspension stops its turn, with a `tool_call_withdrawn` reason `suspended`, and name each withdrawn call in the resume notice, as SL-3 does for questions and approvals; a later result becomes a late result under CT-5. The alternative is to keep the call open with its hold clock stopped during the pause and deliver the held result at the resume. The owner decides; 0146 and 0122 both change. Open decision SL-Q17 of change 0146 holds the question with its options and its recommendation, (a), and states what each option changes in 0122 CT-5 and 0138 R22.

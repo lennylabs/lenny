@@ -73,6 +73,11 @@ The M3 readiness review of 2026-11-19 raised O11 to O20, and its second pass rai
   - Recommendation: follow SL-Q10, whose recommendation is (a). 0122.S1 does not read suspension or tree suspension, so it does not wait on that step.
   - Blocks: the `depends-on` entry of 0122.S1.
   - (raised by the M3 readiness review, 2026-11-19; requested by change 0146; mirrors SL-Q10 of 0146)
+- **Open decision SL-Q17 of `0146-session-lifecycle` on this change's rules. Open.** [`0146-session-lifecycle/decisions.md`](../0146-session-lifecycle/decisions.md#open-decisions) holds it with its options and recommendation, and [SUSP-I2](../../issues/SUSP/SUSP-I2-client-tool-call-not-withdrawn-at-suspension.md) records the gap. A suspension stops the session's turn and withdraws its pending questions and approvals, while CT-5 leaves an open call to a client's tool open, so its hold can run out during the pause and its result reaches a runtime whose turn no longer exists.
+  - (a) Withdraw every open client-tool call when a suspension stops the turn, with the `tool_call_withdrawn` reason `suspended`, name each withdrawn call in the resume notice as SL-3 does for questions and approvals, and treat a later result as a late result under CT-5. Decision 14 of `0175-session-lifecycle-model` then holds only `append` messages under a paused ancestor, and 0138 R22 needs no outcome `held` for a client-tool result, which becomes `late`.
+  - (b) Keep the call open with its hold clock stopped during the pause and deliver the held result with the resume notice as `toolResults`. CT-5 then gains the outcome `held` with its audit outcomes, tests, documentation, and step text, and states the delivery path with the resume notice.
+  - Recommendation: (a).
+  - Blocks: "Cancellation and close" and "Answers" in CT-5, `CLIENT_TOOL_CALL_WITHDRAWN`'s reasons, and the step of this change that builds the blocking interface.
 
 ## Decisions
 

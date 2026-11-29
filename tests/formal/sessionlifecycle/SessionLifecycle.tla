@@ -5,8 +5,12 @@
 (* that decision 1 of change 0175 moved into it from change 0166           *)
 (* (delegation primitives), and the redesign under which a paused         *)
 (* ancestor binds its whole subtree (step 0175.S2, decisions 4 to 15 of    *)
-(* change 0175).  Change 0175 builds it; README.md maps each action to the *)
-(* text and the code and states each property in plain words.             *)
+(* change 0175), with the fixes of the review of that step: the frozen     *)
+(* clocks as a row field, the return state kept on a suspended row, the    *)
+(* awaiting_client_action child event at the return, and the cascade's     *)
+(* liveness over the sessions at the time of the end.  Change 0175 builds  *)
+(* it; README.md maps each action to the text and the code and states     *)
+(* each property in plain words.                                           *)
 (*                                                                         *)
 (* One step is one guarded write of the gateway: a row write with its     *)
 (* compare-and-set, or a call that the text says returns after its row    *)
@@ -86,14 +90,25 @@ CountedRow(r) == r.st \in {"starting", "running", "idle"} \cup Recovering \cup {
 (* "nowake" one outside wakeOn, "rc" a message from the root's client      *)
 (* that backlog resume has not acted on.  ret: the state a blocked session *)
 (* returns to when its pause lifts (decision 15 of 0175): "dormant",       *)
-(* "aca", or "none" for a resume through admission.  succ:                 *)
-(* successorSessionId.                                                     *)
+(* "aca" for one that was in awaiting_client_action when the walk blocked *)
+(* it, "aca_unreported" for one whose retries ran out under a paused       *)
+(* ancestor, whose parent has not received the awaiting_client_action     *)
+(* child event, or "none" for a resume through admission.  A suspended    *)
+(* session keeps the ret it had as a blocked one.  frz: clock_frozen_since *)
+(* is set, so perChildMaxAge and maxAwaitingClientActionSeconds stand     *)
+(* still; it is written only at writes to this row (L50 as the review of   *)
+(* step 0175.S2 restates it).  succ: successorSessionId.  ek and ed are    *)
+(* ghost fields that no step reads: written at the session's terminal      *)
+(* write, ek holds its non-terminal children then, and ed its non-terminal *)
+(* descendants then when the end closes them at once (a force-terminate,   *)
+(* a tree terminate, an end while paused, or an end under close_all).      *)
+(* L1 and L2 read them.                                                    *)
 (***************************************************************************)
 AbsentRow(s) ==
   [st |-> "absent", par |-> None, cip |-> FALSE, child |-> FALSE, ope |-> "close_all",
    cause |-> "none", pa |-> None, sreq |-> "none", pod |-> FALSE,
    lte |-> "none", nt |-> "none", forced |-> FALSE, ev |-> {}, ret |-> "none",
-   succ |-> None]
+   frz |-> FALSE, succ |-> None, ek |-> {}, ed |-> {}]
 
 \* by: who took the last step: "rootclient", "backlog" (the gateway acting on a held message of
 \* the root's client), "parent", "runtime", "gateway", "operator", or "tenantadmin", or
@@ -150,6 +165,11 @@ CloseOutcome(r) == IF r.st # "running" /\ r.lte = "message" THEN "completed" ELS
 \* cascade closes it, and no step of the gateway resumes it (decision 7 of 0175).
 ParentClosing(s) == ss[s].par # None /\ Term(ss[ss[s].par].st) /\ ss[ss[s].par].forced
 
+\* A session with an ancestor on its path that ended with the cascade to close its descendants at
+\* once: closes_descendants, or close_all.  Open decision O11 of 0175 asks whether such a session is
+\* refused every lift, turn, and operation; the model keeps the rule as written and P21 reads it.
+ClosingAnc(s) == \E x \in S : IsAnc(x, s) /\ Term(ss[x].st) /\ (ss[x].forced \/ ss[x].ope = "close_all")
+
 (***************************************************************************)
 (* The terminal transition of s to state t (SL-9 "Order"): the inbox      *)
 (* closes and is drained, the pod is released, a session that ends while   *)
@@ -159,17 +179,27 @@ ParentClosing(s) == ss[s].par # None /\ Term(ss[ss[s].par].st) /\ ss[ss[s].par].
 (* the ended child event of kind k.  The cascade to the children is the    *)
 (* separate step Cascade.                                                  *)
 (***************************************************************************)
-FinishIn(f, s, t, notify, k) ==
+\* force: the end closes the descendants at once whatever the row holds (a force-terminate, a
+\* tree terminate, or a cascade of such an end).  The ghost fields ek and ed record the sessions
+\* the end is to reach, which L1 and L2 read.
+FinishWith(f, s, t, notify, k, force) ==
+  LET nf   == f[s].forced \/ f[s].st \in Paused \/ f[s].sreq # "none" \/ force
+      kids == {c \in S : f[c].par = s /\ NonTerm(f[c].st)}
+      desc == IF nf \/ f[s].ope = "close_all"
+              THEN {d \in S : IsAncIn(f, s, d) /\ NonTerm(f[d].st)} ELSE {}
+  IN
   [x \in S |->
      \* A terminal row keeps only what later steps read: the state, the links, onParentEnd,
-     \* forced, and the successor.
-     IF x = s THEN [f[s] EXCEPT !.st = t, !.pod = FALSE,
-                                !.forced = @ \/ f[s].st \in Paused \/ f[s].sreq # "none",
-                                !.ev = {}, !.cause = "none", !.ret = "none",
-                                !.pa = None, !.sreq = "none", !.lte = "none", !.nt = "none"]
+     \* forced, and the successor, and the ghost fields.
+     IF x = s THEN [f[s] EXCEPT !.st = t, !.pod = FALSE, !.forced = nf,
+                                !.ev = {}, !.cause = "none", !.ret = "none", !.frz = FALSE,
+                                !.pa = None, !.sreq = "none", !.lte = "none", !.nt = "none",
+                                !.ek = kids, !.ed = desc]
      ELSE IF notify /\ f[s].cip /\ x = f[s].par /\ ~Term(f[x].st)
        THEN [f[x] EXCEPT !.ev = @ \cup {k}]
      ELSE f[x]]
+
+FinishIn(f, s, t, notify, k) == FinishWith(f, s, t, notify, k, FALSE)
 
 \* A child event of kind k to the parent of s, when the parent is its client and not terminal.
 NotifyIn(f, s, k) ==
@@ -183,6 +213,7 @@ ExpiryKind == IF WakeOnExpired THEN "wake" ELSE "nowake"
 RetOf(r) == IF r.st = "dormant" THEN "dormant"
             ELSE IF r.st = ACA THEN "aca"
             ELSE "none"
+AcaRets == {"aca", "aca_unreported"}
 
 \* The states the suspension walk moves to blocked, whatever the cause: every live state and
 \* awaiting_client_action (decision 15 of 0175).  A session that carries suspension_requested
@@ -198,7 +229,8 @@ Blockable(r) == r.st \in BlockStates /\ r.sreq = "none"
 (* nearest paused ancestor after the step, top-down.  A running session   *)
 (* has its turn cut (SL-3), and each records the state it returns to.  A   *)
 (* suspended descendant keeps its suspension, and a setup or recovering    *)
-(* descendant continues and lands blocked when it finishes.  The           *)
+(* descendant continues and lands blocked when it finishes.  Every         *)
+(* non-terminal descendant has its clocks frozen (frz, step 5).  The      *)
 (* suspension root's own row is r.  full = FALSE stops after step 1 (a     *)
 (* coordinator crash, or a suspension whose descendant writes the backlog  *)
 (* sweep makes one at a time, SLR-20).                                     *)
@@ -212,7 +244,10 @@ SuspendIn(s, c, r, full) ==
   IN [x \in S |->
         IF x = s THEN r
         ELSE IF WillBlock(x)
-          THEN [Cut(ss[x]) EXCEPT !.st = "blocked", !.pa = PaOf(x), !.ret = RetOf(ss[x])]
+          THEN [Cut(ss[x]) EXCEPT !.st = "blocked", !.pa = PaOf(x), !.ret = RetOf(ss[x]),
+                                  !.frz = TRUE]
+        ELSE IF full /\ IsAnc(s, x) /\ NonTerm(ss[x].st)
+          THEN [ss[x] EXCEPT !.frz = TRUE]
         ELSE ss[x]]
 
 (***************************************************************************)
@@ -249,8 +284,9 @@ StartCommit(c) ==
   /\ ss[c].st = "starting"
   /\ ss' = [ss EXCEPT ![c] =
               IF NPA(c) # None
-              THEN [@ EXCEPT !.st = "blocked", !.pa = NPA(c), !.pod = TRUE, !.ev = {"wake"}]
-              ELSE [@ EXCEPT !.st = "running", !.pod = TRUE]]
+              THEN [@ EXCEPT !.st = "blocked", !.pa = NPA(c), !.pod = TRUE, !.ev = {"wake"},
+                             !.frz = TRUE]
+              ELSE [@ EXCEPT !.st = "running", !.pod = TRUE, !.frz = FALSE]]
   /\ UNCHANGED n
 
 \* End-of-turn message (SL-2), and the end_of_turn child event.  A message that carries
@@ -336,21 +372,27 @@ RestoreCommit(s) ==
   /\ ss[s].st = "resuming"
   /\ ss' = IF ss[s].sreq # "none"
            THEN [ss EXCEPT ![s].st = "suspended", ![s].cause = ss[s].sreq, ![s].sreq = "none",
-                           ![s].pod = TRUE]
+                           ![s].pod = TRUE, ![s].frz = TRUE]
            ELSE IF NPA(s) # None
-           THEN [ss EXCEPT ![s].st = "blocked", ![s].pa = NPA(s), ![s].pod = TRUE]
+           THEN [ss EXCEPT ![s].st = "blocked", ![s].pa = NPA(s), ![s].pod = TRUE, ![s].frz = TRUE]
            ELSE IF ss[s].nt = "pod_loss"
-           THEN NotifyIn([ss EXCEPT ![s].st = "idle", ![s].pod = TRUE], s, "wake")
-           ELSE [ss EXCEPT ![s].st = "idle", ![s].pod = TRUE]
+           THEN NotifyIn([ss EXCEPT ![s].st = "idle", ![s].pod = TRUE, ![s].frz = FALSE], s, "wake")
+           ELSE [ss EXCEPT ![s].st = "idle", ![s].pod = TRUE, ![s].frz = FALSE]
   /\ UNCHANGED n
 
 \* Retries run out (SL-2): awaiting_client_action, and its child event.  A session under a
-\* paused ancestor lands blocked, returning to awaiting_client_action (decision 15 of 0175).
+\* paused ancestor lands blocked, returning to awaiting_client_action (decision 15 of 0175),
+\* and sends no child event: the event goes to the parent at the return ("aca_unreported").
+\* A session that keeps its own suspension_requested lands in awaiting_client_action (the
+\* default that open decision SL-Q15 of 0146 asks about), keeping its frozen clocks while it
+\* has a paused ancestor.
 RetriesOut(s) ==
   /\ ss[s].st \in Recovering
   /\ ss' = IF NPA(s) # None /\ ss[s].sreq = "none"
-           THEN NotifyIn([ss EXCEPT ![s].st = "blocked", ![s].pa = NPA(s), ![s].ret = "aca"], s, "wake")
-           ELSE NotifyIn([ss EXCEPT ![s].st = ACA], s, "wake")
+           THEN [ss EXCEPT ![s].st = "blocked", ![s].pa = NPA(s), ![s].ret = "aca_unreported",
+                           ![s].frz = TRUE]
+           ELSE NotifyIn([ss EXCEPT ![s].st = ACA, ![s].frz = ss[s].frz /\ NPA(s) # None],
+                         s, "wake")
   /\ UNCHANGED n
 
 (***************************************************************************)
@@ -360,11 +402,38 @@ RetriesOut(s) ==
 (* only a session with no paused ancestor, and is otherwise answered       *)
 (* 409 ANCESTOR_PAUSED, which changes nothing (decision 4 of 0175).        *)
 (***************************************************************************)
-\* A message of the root's client held for backlog resume ("rc") is delivered at the lift.
+\* The lift of a paused session returns it to its return state (decision 15 of 0175, and the
+\* return state kept on a suspended row): dormant with no restore, awaiting_client_action, or
+\* idle with a pod and resume_pending without one.  The lift ends the frozen interval.  A
+\* message of the root's client held for backlog resume ("rc") is delivered at the lift.
 LiftTo(r, keepNotice) ==
-  [r EXCEPT !.st = IF r.pod THEN "idle" ELSE "resume_pending", !.cause = "none", !.pa = None,
-            !.ret = "none", !.nt = IF keepNotice THEN r.nt ELSE "none",
+  [r EXCEPT !.st = CASE r.ret = "dormant" -> "dormant"
+                   []   r.ret \in AcaRets -> ACA
+                   []   OTHER -> IF r.pod THEN "idle" ELSE "resume_pending",
+            !.cause = "none", !.pa = None,
+            !.ret = "none", !.frz = FALSE, !.nt = IF keepNotice THEN r.nt ELSE "none",
             !.ev = IF "rc" \in r.ev THEN (r.ev \ {"rc"}) \cup {"wake"} ELSE r.ev]
+
+\* Resume admission of a lift: none for a return to dormant, the caps for a return to
+\* awaiting_client_action, and the caps unless the session holds its pod otherwise (L57, L60).
+LiftAdmit(r) == IF r.ret = "dormant" THEN TRUE
+                ELSE IF r.ret \in AcaRets THEN Admit
+                ELSE AdmitRow(r)
+
+\* The lift of s in f, with the awaiting_client_action child event that a session whose retries
+\* ran out under a paused ancestor sends at its return (SL-8).
+LiftIn(f, s, keepNotice) ==
+  LET g == [f EXCEPT ![s] = LiftTo(f[s], keepNotice)]
+  IN IF f[s].ret = "aca_unreported" THEN NotifyIn(g, s, "wake") ELSE g
+
+\* The lift of s by a message of the root's client: the message is then handled as a message to
+\* the state it returns to, so a return to awaiting_client_action moves on to resume_pending,
+\* as a message to that state does, and a return to dormant holds the message, which wakes it.
+MsgLiftIn(f, s) ==
+  LET r == LiftTo(f[s], FALSE)
+  IN [f EXCEPT ![s] = IF f[s].ret \in AcaRets
+                      THEN [r EXCEPT !.st = "resume_pending", !.sreq = "none", !.ev = @ \cup {"wake"}]
+                      ELSE [r EXCEPT !.ev = @ \cup {"wake"}]]
 
 \* POST /v1/sessions/{id}/suspend (SL-4 "Routes" and "Steps").
 RootSuspend(s) ==
@@ -374,7 +443,8 @@ RootSuspend(s) ==
         /\ \E full \in IF n.crash < MaxCrash THEN {TRUE, FALSE} ELSE {TRUE} :
              /\ ss' = SuspendIn(s, "client",
                         [Cut(ss[s]) EXCEPT !.st = "suspended", !.cause = "client", !.pa = None,
-                                            !.ret = "none"], full)
+                                            !.ret = IF ss[s].st = "blocked" THEN ss[s].ret ELSE "none",
+                                            !.frz = TRUE], full)
              /\ n' = [n EXCEPT !.susp = @ + 1, !.crash = IF full THEN @ ELSE @ + 1]
      \/ /\ ss[s].par = None /\ ss[s].st \in Recovering \cup {ACA}
         /\ ss' = SuspendIn(s, "client", [ss[s] EXCEPT !.sreq = "client"], TRUE)
@@ -388,12 +458,12 @@ RootSuspend(s) ==
 \* awaiting_client_action; or the requested suspension of a recovering session is cleared.
 RootResume(s) ==
   /\ NPA(s) = None
-  /\ \/ /\ ss[s].st \in Paused /\ AdmitRow(ss[s])
-        /\ ss' = [ss EXCEPT ![s] = LiftTo(@, TRUE)]
+  /\ \/ /\ ss[s].st \in Paused /\ LiftAdmit(ss[s])
+        /\ ss' = LiftIn(ss, s, TRUE)
      \/ /\ ss[s].st = ACA
-        /\ ss' = [ss EXCEPT ![s].st = "resume_pending", ![s].sreq = "none"]
+        /\ ss' = [ss EXCEPT ![s].st = "resume_pending", ![s].sreq = "none", ![s].frz = FALSE]
      \/ /\ ss[s].st \in Recovering /\ ss[s].sreq # "none"
-        /\ ss' = [ss EXCEPT ![s].sreq = "none"]
+        /\ ss' = [ss EXCEPT ![s].sreq = "none", ![s].frz = FALSE]
   /\ UNCHANGED n
 
 \* A message from the root's client to s (SL-5 table, first column) that opens a turn.  A
@@ -404,8 +474,8 @@ RootMsg(s) ==
         /\ ss' = [ss EXCEPT ![s].st = "running", ![s].ev = {}]
      \/ /\ ss[s].st = "dormant" /\ Admit
         /\ ss' = [ss EXCEPT ![s].st = "resume_pending", ![s].ev = @ \cup {"wake"}]
-     \/ /\ ss[s].st \in Paused /\ ss[s].cause # "external_limit" /\ AdmitRow(ss[s])
-        /\ ss' = [ss EXCEPT ![s] = [LiftTo(@, FALSE) EXCEPT !.ev = @ \cup {"wake"}]]
+     \/ /\ ss[s].st \in Paused /\ ss[s].cause # "external_limit" /\ LiftAdmit(ss[s])
+        /\ ss' = MsgLiftIn(ss, s)
      \/ /\ ss[s].st = "suspended" /\ ss[s].cause # "external_limit"
         /\ ss' = [ss EXCEPT ![s].ev = @ \cup {"rc"}]
      \/ /\ ss[s].st = ACA /\ ss[s].sreq # "external_limit"
@@ -529,17 +599,23 @@ Repoint(d) ==
 
 \* The tree resume: a blocked session with no paused ancestor left returns to the state it
 \* recorded (dormant with no restore and no admission, awaiting_client_action through
-\* admission), or resumes through resume admission (decision 15 of 0175).
+\* admission, with its child event when the parent has not received one), or resumes through
+\* resume admission (decision 15 of 0175).
 AncestorLive(d) ==
   /\ PaLifted(d)
   /\ NPA(d) = None
   /\ ~ParentClosing(d)
-  /\ \/ /\ ss[d].ret = "dormant"
-        /\ ss' = [ss EXCEPT ![d].st = "dormant", ![d].pa = None, ![d].ret = "none"]
-     \/ /\ ss[d].ret = "aca" /\ Admit
-        /\ ss' = [ss EXCEPT ![d].st = ACA, ![d].pa = None, ![d].ret = "none"]
-     \/ /\ ss[d].ret = "none" /\ AdmitRow(ss[d])
-        /\ ss' = [ss EXCEPT ![d] = LiftTo(@, TRUE)]
+  /\ LiftAdmit(ss[d])
+  /\ ss' = LiftIn(ss, d, TRUE)
+  /\ UNCHANGED n
+
+\* The tree resume's write of a session that the walk froze without pausing it (setup,
+\* recovering, or awaiting_client_action with its own suspension_requested), when the write
+\* finds no paused ancestor: the frozen interval ends ("Frozen clocks" in SL-10).
+Unfreeze(d) ==
+  /\ NonTerm(ss[d].st) /\ ss[d].st \notin Paused /\ ss[d].frz
+  /\ NPA(d) = None
+  /\ ss' = [ss EXCEPT ![d].frz = FALSE]
   /\ UNCHANGED n
 
 \* Backlog resume of a suspended session that holds a message from the root's client (SL-5
@@ -548,14 +624,24 @@ Backlog(s) ==
   /\ ss[s].st = "suspended" /\ ss[s].cause # "external_limit" /\ "rc" \in ss[s].ev
   /\ NPA(s) = None
   /\ ~ParentClosing(s)
-  /\ AdmitRow(ss[s])
-  /\ ss' = [ss EXCEPT ![s] = LiftTo(@, FALSE)]
+  /\ LiftAdmit(ss[s])
+  /\ ss' = MsgLiftIn(ss, s)
   /\ UNCHANGED n
 
 \* The backlog sweep finishes a partial suspension (SL-4 "A partial suspension", SLR-20).
 Sweep(d) ==
   /\ Blockable(ss[d]) /\ NPA(d) # None
-  /\ ss' = [ss EXCEPT ![d] = [Cut(@) EXCEPT !.st = "blocked", !.pa = NPA(d), !.ret = RetOf(ss[d])]]
+  /\ ss' = [ss EXCEPT ![d] = [Cut(@) EXCEPT !.st = "blocked", !.pa = NPA(d), !.ret = RetOf(ss[d]),
+                                           !.frz = TRUE]]
+  /\ UNCHANGED n
+
+\* The sweep's repair of a missed freeze edge: a non-terminal session under a paused ancestor
+\* that the walk left in its state and whose row lacks the frozen interval.  The time before
+\* the repair, which the text counts as frozen from the suspension root's row, is not modelled.
+SweepStamp(d) ==
+  /\ NonTerm(ss[d].st) /\ ss[d].st \notin Paused /\ ~Blockable(ss[d]) /\ ~ss[d].frz
+  /\ NPA(d) # None
+  /\ ss' = [ss EXCEPT ![d].frz = TRUE]
   /\ UNCHANGED n
 
 \* An external limit (SL-2, SL-4 "External limit suspension", L42).  On a blocked session the
@@ -566,23 +652,24 @@ ExtLimit(s) ==
   /\ \/ /\ ss[s].st \in {"running", "idle"} \cup {"blocked"}
         /\ ss' = SuspendIn(s, "external_limit",
                    [Cut(ss[s]) EXCEPT !.st = "suspended", !.cause = "external_limit", !.pa = None,
-                                       !.ret = "none"], TRUE)
+                                       !.ret = IF ss[s].st = "blocked" THEN ss[s].ret ELSE "none",
+                                       !.frz = TRUE], TRUE)
      \/ /\ ss[s].st = "dormant"
         /\ ss' = SuspendIn(s, "external_limit",
-                   [ss[s] EXCEPT !.st = "suspended", !.cause = "external_limit"], TRUE)
+                   [ss[s] EXCEPT !.st = "suspended", !.cause = "external_limit", !.frz = TRUE], TRUE)
      \/ /\ ss[s].st \in Recovering \cup {ACA}
         /\ ss' = SuspendIn(s, "external_limit", [ss[s] EXCEPT !.sreq = "external_limit"], TRUE)
   /\ n' = [n EXCEPT !.susp = @ + 1]
 
 \* The timers that end a session with expired (SL-10 "Timers"), each with its reason:
-\*  "age": perChildMaxAge, frozen while the session has a paused ancestor or is suspended;
-\*  "aca": maxAwaitingClientActionSeconds, frozen while the session has a paused ancestor;
+\*  "age": perChildMaxAge, frozen while the row records a frozen interval (frz);
+\*  "aca": maxAwaitingClientActionSeconds, frozen in the same way;
 \*  "other": maxSessionAge in running and idle, maxSuspendedSessionSeconds in dormant and the
 \*  paused states, and the setup watchdogs.  maxResumeWindowSeconds is RetriesOut.
 \* The ended event of an expiry follows the parent's wakeOn ("A child's age").
 ExpireAllowed(s, why) ==
-  CASE why = "age"   -> ss[s].child /\ NPA(s) = None /\ ss[s].st # "suspended"
-  []   why = "aca"   -> ss[s].st = ACA /\ NPA(s) = None
+  CASE why = "age"   -> ss[s].child /\ ~ss[s].frz
+  []   why = "aca"   -> ss[s].st = ACA /\ ~ss[s].frz
   []   why = "other" -> ss[s].st \in {"starting", "running", "idle", "dormant"} \cup Paused
 
 Expire(s, why) ==
@@ -600,7 +687,7 @@ Fail(s) ==
 \* An operator's force-terminate (SL-9, SLR-31): failed, and every descendant closed at once.
 ForceTerminate(s) ==
   /\ n.kill < MaxKill /\ NonTerm(ss[s].st)
-  /\ ss' = [FinishIn(ss, s, "failed", TRUE, "wake") EXCEPT ![s].forced = TRUE]
+  /\ ss' = FinishWith(ss, s, "failed", TRUE, "wake", TRUE)
   /\ n' = [n EXCEPT !.kill = @ + 1]
 
 \* A tenant-admin's terminate-tree (SL-9, SLR-31): the root ends cancelled with the reason
@@ -608,22 +695,26 @@ ForceTerminate(s) ==
 \* remaining descendants.
 TreeTerminate(r) ==
   /\ n.kill < MaxKill /\ Exists(ss[r].st) /\ ss[r].par = None /\ ~ss[r].forced
-  /\ ss' = IF Term(ss[r].st) THEN [ss EXCEPT ![r].forced = TRUE]
-           ELSE [FinishIn(ss, r, "cancelled", FALSE, "wake") EXCEPT ![r].forced = TRUE]
+  /\ ss' = IF Term(ss[r].st)
+           THEN [ss EXCEPT ![r].forced = TRUE,
+                           ![r].ed = {d \in S : IsAnc(r, d) /\ NonTerm(ss[d].st)}]
+           ELSE FinishWith(ss, r, "cancelled", FALSE, "wake", TRUE)
   /\ n' = [n EXCEPT !.kill = @ + 1]
 
 \* onParentEnd applied to one child of a terminal parent (SL-9 "onParentEnd"): close_all, or the
 \* cascade of a session that ended by a force-terminate, a tree terminate, or while paused,
 \* closes it at once and passes the flag down; let_finish closes a waiting or
-\* awaiting_client_action child at once and lets the others finish.
+\* awaiting_client_action child at once and lets the others finish.  An idle child with a resume
+\* notice due is treated as the running child its notice resumes: the delivery point opens the
+\* notice's turn, and the child finishes it (SL-9).
 Cascade(c) ==
   /\ NonTerm(ss[c].st) /\ ss[c].par # None
   /\ LET p == ss[c].par IN
      /\ Term(ss[p].st)
      /\ \/ ss[p].forced \/ ss[p].ope = "close_all"
-        \/ ss[c].st \in {"idle", "dormant", ACA}
-     /\ ss' = [FinishIn(ss, c, CloseOutcome(ss[c]), FALSE, "wake")
-                 EXCEPT ![c].forced = @ \/ ss[p].forced]
+        \/ ss[c].st = "idle" /\ ss[c].nt = "none"
+        \/ ss[c].st \in {"dormant", ACA}
+     /\ ss' = FinishWith(ss, c, CloseOutcome(ss[c]), FALSE, "wake", ss[p].forced)
   /\ UNCHANGED n
 
 \* cascadeTimeoutSeconds under let_finish (SL-9).  Its clock runs from the parent's end in
@@ -650,7 +741,8 @@ ParentStep(s) ==
 GatewayStep(s) ==
   \/ StartCommit(s) \/ Deliver(s) \/ IdleClock(s) \/ WakeDormant(s) \/ PodLoss(s)
   \/ PodRelease(s) \/ RestoreStart(s) \/ RestoreCommit(s) \/ RetriesOut(s) \/ Repoint(s)
-  \/ AncestorLive(s) \/ Sweep(s) \/ ExtLimit(s) \/ (\E w \in Why : Expire(s, w)) \/ Fail(s)
+  \/ AncestorLive(s) \/ Unfreeze(s) \/ Sweep(s) \/ SweepStamp(s) \/ ExtLimit(s)
+  \/ (\E w \in Why : Expire(s, w)) \/ Fail(s)
   \/ Cascade(s) \/ CascadeTimeout(s)
 
 Next ==
@@ -671,8 +763,10 @@ Spec == Init /\ [][Next]_vars
 \* terminal state a session ended in.  Two states with the same view have the same
 \* successors, and TLC checks the action properties on each step before it merges states.
 \* HandoffSuccessor, the one invariant that reads a terminal state, holds on a row only when
-\* the step that set succ wrote completed.
-View == <<[s \in S |-> IF Term(ss[s].st) THEN [ss[s] EXCEPT !.st = "ended"] ELSE ss[s]], n>>
+\* the step that set succ wrote completed.  The ghost fields ek and ed, which no step reads and
+\* only the liveness properties read, are left out as well.
+View == <<[s \in S |-> IF Term(ss[s].st) THEN [ss[s] EXCEPT !.st = "ended", !.ek = {}, !.ed = {}]
+                       ELSE ss[s]], n>>
 
 \* The fairness the liveness properties assume.  The cascade timeout, the re-pointing, and the
 \* sweep run once they stay enabled (weak fairness).  The cascade and the tree resume run once
@@ -687,12 +781,14 @@ FairSpec ==
                   /\ SF_vars(AncestorLive(s) /\ by' = Actor("gateway"))
 
 \* FairSpec with strong fairness of backlog resume and of the wake of a dormant session, which
-\* L6 needs.  The configurations of the cascade use FairSpec, whose fewer fairness conditions
-\* keep TLC's liveness check short.
+\* L6 needs, and weak fairness of the tree resume's end of a frozen interval, which L7 needs.
+\* The configurations of the cascade use FairSpec, whose fewer fairness conditions keep TLC's
+\* liveness check short.
 FairSpecWake ==
   /\ FairSpec
   /\ \A s \in S : /\ SF_vars(Backlog(s) /\ by' = Actor("backlog"))
                   /\ SF_vars(WakeDormant(s) /\ by' = Actor("gateway"))
+                  /\ WF_vars(Unfreeze(s) /\ by' = Actor("gateway"))
 
 (***************************************************************************)
 (* Properties.  README.md states each in plain words.                     *)
@@ -708,7 +804,10 @@ TypeOK ==
        /\ ss[s].lte \in {"none", "message", "cut"}
        /\ ss[s].nt \in {"none", "suspension", "pod_loss"}
        /\ ss[s].ev \subseteq {"wake", "nowake", "rc"}
-       /\ ss[s].ret \in {"none", "dormant", "aca"}
+       /\ ss[s].ret \in {"none", "dormant", "aca", "aca_unreported"}
+       /\ ss[s].frz \in BOOLEAN
+       /\ ss[s].ek \subseteq S
+       /\ ss[s].ed \subseteq S
   /\ n \in [susp : Nat, pod : Nat, leave : Nat, kill : Nat, crash : Nat]
   /\ by \in {"rootclient", "backlog", "parent", "runtime", "gateway", "operator", "tenantadmin",
              "untracked"}
@@ -734,7 +833,7 @@ Moves ==
    <<"resuming", "idle">>, <<"resuming", "suspended">>, <<"resuming", "blocked">>,
    <<"resuming", ACA>>, <<ACA, "resume_pending">>}
   \cup {<<"blocked", "dormant">>, <<"blocked", ACA>>, <<ACA, "blocked">>,
-       <<"resume_pending", "blocked">>}
+       <<"resume_pending", "blocked">>, <<"suspended", "dormant">>, <<"suspended", ACA>>}
   \cup {<<f, t>> : f \in States \ ({"absent"} \cup Terminal), t \in Terminal}
 LegalMoves == [][\A s \in S : ss'[s].st # ss[s].st => <<ss[s].st, ss'[s].st>> \in Moves]_vars
 
@@ -785,12 +884,18 @@ CloseRule ==
 OnParentEndOrder ==
   \A s \in S : ss[s].par # None /\ ss[ss[s].par].ope = "close_all" => ss[s].ope = "close_all"
 
-\* P14. The frozen clocks: perChildMaxAge does not expire a session that has a paused ancestor or
-\* is suspended, and maxAwaitingClientActionSeconds does not expire one that has a paused
-\* ancestor (SLR-21 as revision 25 states it, decision 5 of 0175).
-FrozenClocksHold ==
-  [][\A s \in S : (Expire(s, "age") => NPA(s) = None /\ ss[s].st # "suspended")
-                  /\ (Expire(s, "aca") => NPA(s) = None)]_vars
+\* P14. The frozen interval follows the row's state: a paused session's clocks are frozen, a
+\* live or terminal session's are not (SLR-21, L50 over the row).  The expiry steps read frz.
+FrozenRowState ==
+  \A s \in S : /\ (ss[s].st \in Paused => ss[s].frz)
+               /\ (ss[s].st \in Live => ~ss[s].frz)
+               /\ (~NonTerm(ss[s].st) => ~ss[s].frz)
+
+\* P20. Every non-terminal session under a paused ancestor has its clocks frozen, once the
+\* suspension's walk has written its row (step 5 of SL-4).  A partial suspension leaves rows
+\* unstamped until the sweep reaches them, so the configurations with MaxCrash leave it out.
+FrozenUnderPausedAncestor ==
+  \A s \in S : NonTerm(ss[s].st) /\ NPA(s) # None => ss[s].frz
 
 \* P15. A terminal session's inbox is closed and empty (SLR-10).
 InboxClosed == \A s \in S : Term(ss[s].st) => ss[s].ev = {}
@@ -819,18 +924,25 @@ NoLiftUnderClosingEnd ==
   [][\A s \in S : ss[s].st \in Paused /\ ~(ss'[s].st \in Paused) /\ ~Term(ss'[s].st)
                   => ~ParentClosing(s)]_vars
 
+\* P21. No session moves to running while an ancestor on its path has ended with the cascade
+\* that closes it at once (closes_descendants, or close_all): the window of open decision O11 of
+\* 0175, at any depth.
+NoTurnUnderClosingEnd ==
+  [][\A s \in S : ss'[s].st = "running" /\ ss[s].st # "running" => ~ClosingAnc(s)]_vars
+
 (***************************************************************************)
 (* Liveness, under FairSpec.                                               *)
 (***************************************************************************)
-ChildOfEnded(c) == NonTerm(ss[c].st) /\ ss[c].par # None /\ Term(ss[ss[c].par].st)
+\* L1. Every session that was a non-terminal child of a session when that session ended ends
+\* (SL-9, SLR-31), read from the ghost field ek written at the parent's terminal write.
+ParentEndReachesChildren ==
+  \A p, c \in S : (Term(ss[p].st) /\ c \in ss[p].ek) ~> Term(ss[c].st)
 
-\* L1. Every child of a terminal parent ends (SL-9, SLR-31).
-ParentEndReachesChildren == \A c \in S : ChildOfEnded(c) ~> Term(ss[c].st)
-
-\* L2. Every child of a session that ended by a force-terminate, a tree terminate, or while
-\* paused ends (SLR-31, decision 7 of 0175).
+\* L2. Every session that was a non-terminal descendant of a session when that session ended by a
+\* force-terminate, a tree terminate, or while paused, or ended under close_all, ends (SLR-31,
+\* decision 7 of 0175), read from the ghost field ed.
 ForceReachesDescendants ==
-  \A c \in S : (ChildOfEnded(c) /\ ss[ss[c].par].forced) ~> Term(ss[c].st)
+  \A p, d \in S : (Term(ss[p].st) /\ d \in ss[p].ed) ~> Term(ss[d].st)
 
 \* L3. A session blocked under an ancestor that entered a live state, or that ended live,
 \* leaves blocked, unless that ancestor pauses again (SLR-6).
@@ -846,6 +958,11 @@ PartialSuspensionCompletes == \A d \in S : UnsweptLive(d) ~> ~UnsweptLive(d)
 BlockedUnderEndedLeaves ==
   \A d \in S : (ss[d].st = "blocked" /\ ss[d].pa # None /\ Term(ss[ss[d].pa].st))
                  ~> ss[d].st # "blocked"
+
+\* L7. A session the walk froze without pausing it has its frozen interval ended by the tree
+\* resume once it has no paused ancestor ("Frozen clocks" in SL-10).
+StampedFree(d) == NonTerm(ss[d].st) /\ ss[d].st \notin Paused /\ ss[d].frz /\ NPA(d) = None
+StampedRowThaws == \A d \in S : StampedFree(d) ~> ~StampedFree(d)
 
 \* L6. A dormant session with no paused ancestor that holds a message in its wakeOn wakes
 \* (the tree resume's wake, decision 15 of 0175).

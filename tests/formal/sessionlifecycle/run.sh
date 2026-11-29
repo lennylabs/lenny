@@ -68,11 +68,12 @@ fi
 is_property() {
   case $1 in
     TerminalStays|LegalMoves|OnlyRootClientLifts|SuspensionCutsTurn) return 0 ;;
-    IdleKeepsPodForRunningDescendant|CloseRule|FrozenClocksHold) return 0 ;;
+    IdleKeepsPodForRunningDescendant|CloseRule) return 0 ;;
     ParentActsOnlyWhenRunning|NoTurnUnderPausedAncestor|NoLiftUnderClosingEnd) return 0 ;;
+    NoTurnUnderClosingEnd) return 0 ;;
     ParentEndReachesChildren|ForceReachesDescendants) return 0 ;;
     TreeResumeReachesBlocked|PartialSuspensionCompletes) return 0 ;;
-    BlockedUnderEndedLeaves|HeldWakeWakes) return 0 ;;
+    BlockedUnderEndedLeaves|HeldWakeWakes|StampedRowThaws) return 0 ;;
     *) return 1 ;;
   esac
 }
