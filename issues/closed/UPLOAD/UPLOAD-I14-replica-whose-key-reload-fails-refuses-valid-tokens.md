@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I14
-status: planned
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
 change: 0182.S1
+closed: obsolete
+closed-by: 0182.S1
 ---
 
 # A replica whose key reload fails refuses valid upload tokens signed with a newer key while it can still read the session row

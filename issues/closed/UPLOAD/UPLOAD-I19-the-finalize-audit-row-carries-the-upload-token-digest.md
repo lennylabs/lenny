@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I19
-status: planned
+status: closed
 kind: build-gap
 severity: low
 requirements: []
 change: 0182.S1
+closed: fixed
+closed-by: 0182.S1
 ---
 
 # The finalize audit event and the idempotency 422 details carry material derived from the upload credential

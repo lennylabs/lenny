@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I10
-status: planned
+status: closed
 kind: build-gap
 severity: low
 requirements: []
 change: 0177.S4
+closed: fixed
+closed-by: 0177.S4
 ---
 
 # Deleting a signing-key row by hand makes replicas sign with the replaced key, extends its life, or bypasses the publish lead
