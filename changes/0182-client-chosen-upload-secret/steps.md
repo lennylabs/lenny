@@ -7,7 +7,7 @@ The formal verification FV-2 under "Formal verifications owed before M3" in [the
 ## Steps
 
 ### 0182.S1 The client-chosen upload secret
-- status: Building
+- status: Landed
 - lanes: [specification, code, documentation]
 - depends-on: [0177.S4]
 - closes: [UPLOAD-I7, UPLOAD-I12, UPLOAD-I14, UPLOAD-I19]
