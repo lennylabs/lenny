@@ -58,8 +58,8 @@ The verifiers are also state functions of the committed tables: `QBroken` is `Ch
 | `ChainStart` | Start | Code |
 | :-- | :-- | :-- |
 | `first` | The first row read. The query verifier asserts the sentinel on it whatever its sequence number; the window check asserts it at sequence number 1 and checks links from the first row of its window. | As built before step 0180.S2. |
-| `cutoff` | The oldest row whose `created_at` is at or after the verifiers' retention cutoff, now less `audit.retentionDays`. | Decision 3 read with a clock (open decision O8 (a)). |
-| `ordinary` | The first row that is not a `gdpr.*` row. | Open decision O8 (b), and (c) with `SweepPrefix`. |
+| `cutoff` | The oldest row whose `created_at` is at or after the verifiers' retention cutoff, now less `audit.retentionDays`. | Decision 3 read with a clock (option (a) of O8, not chosen). |
+| `ordinary` | The first row that is not a `gdpr.*` row. | Decision 8, with `SweepPrefix` (option (c) of O8, chosen); without it, option (b). |
 
 ### The adversary's capabilities per role
 
@@ -93,7 +93,7 @@ These are tamperings a role can do without any verifier reporting a break, and w
 
 - **L1. A linked append (`insertLinked`).** A role that may `INSERT` appends a row that links to the newest row. The ghost variable `advTail` keeps such a row in this class after a sweep removes the rows around it or a payload rewrite changes it, because the role could have appended that content. `lenny_app` is the writer of every event, so a compromised application role writes false events; `lenny_erasure` writes false `gdpr.*` events. The chain records what was written, not whether it is true.
 - **L2. Removal of the newest rows (`deleteTail`, `deleteLinkedOver`).** A role with `DELETE` removes the newest rows. No verifier reports it, and once a later row is appended the removed rows read as a sequence gap whose `prev_hash` link is intact, which §11.7 **Authoritative total order** classifies as the benign `gap_suspected`.
-- **L3. Removal of the oldest rows (`deleteHead`).** A role with `DELETE` removes the oldest rows, which the verifiers cannot tell from the retention sweep. Under `ChainStart = "first"` the query verifier reports the new first row `broken`, as it does after a legitimate sweep (AUDIT-I11). Under decision 3 the removal covers every row before the start of the link checks, including a `gdpr.*` row the sweep kept, as decision 3 states ("A deletion of rows older than the cutoff then reads as the sweep").
+- **L3. Removal of the oldest rows (`deleteHead`).** A role with `DELETE` removes the oldest rows, which the verifiers cannot tell from the retention sweep. Under `ChainStart = "first"` the query verifier reports the new first row `broken`, as it does after a legitimate sweep (AUDIT-I11). Under decision 3 the removal covers every row before the start of the link checks, including a `gdpr.*` row the sweep kept, as decision 3 states ("A deletion of rows older than the cutoff then reads as the sweep"). Until step 0180.S3 adds the trigger's sequence check (decision 9), an insertion before the start of the link checks (`insertBeforeStart`) reads the same way.
 - **L4. A rewrite the receipt key authorizes (`rewriteReceipted`).** The holder of the erasure grants and the KMS `Sign` grant rewrites any row's payload and signs a matching receipt. The verifiers check that a receipt is signed by a trusted key and matches the row, not that the row was dead-lettered or that the payload is the redaction form beyond its marker.
 - **L5. A superuser rebuild.** A database superuser rewrites and relinks rows after the newest redacted row whose receipt is in place, or removes that row and rebuilds the rest. §11.7 **Superuser bypass mitigation** states that such a change is detectable only against the SIEM copy, which the model leaves out. The model shows the part the receipts protect: `AnchoredByReceipt` holds.
 - **L7. The application role decides the dead-letter state (`RedactedOnlyTranslatorDeadLetters`, `app`).** `lenny_app` marks an ordinary row `dead_lettered`, and an erasure job then redacts it with a valid receipt. §11.7 and §12.8 state it as decision 6 settles, and the SIEM copy keeps the original.
@@ -117,8 +117,12 @@ Each configuration sets every constant of the module; its first line states the 
 | `retention_lag` | As `retention`, with the verifiers' retention cutoff one step behind the sweep's. |
 | `retention_jitter` | A retention sweep over a chain whose `created_at` lags the clock by one step on some appended rows. |
 | `retention_erasure` | The erasure role, two tamper actions, over a chain whose second row is a `gdpr.*` row, while a retention sweep runs and a replica appends. |
+| `retention_trigger` | As `retention_jitter`, with the `INSERT` check of step 0180.S3 (decisions 7 and 9) and the sweep that keeps the newest row (decision 10). |
+| `retention_erasure_trigger` | As `retention_erasure`, with the same check and sweep. |
 
-`TriggerSeqCheck` makes the trigger of `TriggerMode` also refuse an `INSERT` whose sequence number is not above every row the table holds (open decision O9 (b)), and `SweepGuard` makes the sweep take the advisory lock (`"lock"`) or keep the newest row (`"keepTail"`) (open decision O10).
+Every configuration but `redaction_main` sets the design that decisions 3 and 8 settle: `ChainStart = "ordinary"` and `SweepPrefix = TRUE`. The configurations that model step 0180.S3 (`bypass_trigger`, `redaction_trigger`, `retention_trigger`, and `retention_erasure_trigger`) also set `TriggerSeqCheck = TRUE` and `SweepGuard = "keepTail"`.
+
+`TriggerSeqCheck` makes the trigger of `TriggerMode` also refuse an `INSERT` whose sequence number is not above every row the table holds (decision 9), and `SweepGuard` makes the sweep take the advisory lock (`"lock"`, the option not chosen) or keep the newest row (`"keepTail"`, decision 10).
 | `app` | The application role, two tamper actions, an append, and an erasure job. |
 | `erasure` | The erasure role, two tamper actions, over a chain holding a receipted redaction, and an append. |
 | `erasure_three` | As `erasure`, with three tamper actions, checking `TamperDetectedExceptPlainRewrite`. |
@@ -171,6 +175,8 @@ Step 0180.S2 ran the model on 2026-11-28 with TLC `v1.7.4` on the host's Java 21
 - Decision 3 located by `created_at` (`ChainStart = "cutoff"`) holds for `retention` and `retention_nogdpr` (1,303 each), and fails when the verifiers' cutoff lags the sweep's (`retention_lag`, R12) and when `created_at` runs out of order (`retention_jitter`, R13), both AUDIT-I17. Starting at the first row that is not `gdpr.*` with a sweep that deletes only a prefix holds for both (687 and 105,787).
 - Every start decision 3 allows lets a role that may `INSERT` add a row before it undetected (`retention_erasure`, R14; `erasure` and `retention_erasure` with `ordinary`, R15; AUDIT-I18). A trigger that also refuses a sequence number not above the tail's closes it for every adversary configuration but `dba`, which bypasses triggers.
 - That trigger refuses an append that races a sweep deleting the tail (`retention` with the trigger, R16, AUDIT-I19), unless the sweep takes the advisory lock or keeps the newest row.
+
+After decisions 8 to 10, every configuration but `redaction_main` sets the decided design, and the sweep removes from the ghost tables the rows it deletes from the table. The rerun of 2026-11-29 holds in every configuration, with the invariants that R4 (until the stored hash of step 0180.S3) and R15 (until its sequence check) break left out or accepted; `change.md`, "The decided design (decisions 8 to 10)", lists each run.
 
 ## Running it
 

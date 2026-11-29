@@ -259,3 +259,39 @@ Decisions 4 and 5 hold: the audit query that reads rows and receipts in one snap
 - **R14. An insertion on a chain older than the cutoff (P2, AUDIT-I18, `retention_erasure`).** Every row is older than the cutoff, so none is in the window; the erasure role appends a `gdpr.*` row with an old `created_at` and the genesis `prev_hash`, which is checked alone. The application role does the same with an ordinary row.
 - **R15. An insertion before the first ordinary row (P2, AUDIT-I18, `erasure` and `retention_erasure` with `ordinary`).** The erasure role deletes row 1 and inserts a `gdpr.*` row at sequence number 1, or, after a sweep, inserts one at a sequence number the sweep freed; the start is the first ordinary row, so the inserted row is checked alone.
 - **R16. A sweep during an append with the trigger's check (AUDIT-I19, `retention` with the trigger).** A replica reads row 3 as the tail under the lock, the sweep deletes rows 1 and 3, and the trigger compares the `INSERT`'s `prev_hash` with row 2 and refuses the append.
+
+#### The decided design (decisions 8 to 10)
+
+After the owner settled O8 to O10 on 2026-11-28, every configuration but `redaction_main` was set to `ChainStart = "ordinary"` and `SweepPrefix = TRUE`, and the configurations that model step 0180.S3 (`bypass_trigger`, `redaction_trigger`, and the new `retention_trigger` and `retention_erasure_trigger`) to `TriggerSeqCheck = TRUE` and `SweepGuard = "keepTail"`. The sweep now removes from the ghost tables the rows it deletes from the table, because every such row is older than the cutoff and keeps the event type and `created_at` a legitimate process wrote; the first run of `retention_erasure_trigger` with the application role reported, as a deletion, row 3 that the ghost's own sweep kept as its newest row after the adversary's linked append became the table's newest row. The step reran these configurations on 2026-11-29 with TLC `v1.7.4`, 8 workers and a 12 GB heap, one at a time under the workstation lock, each under 5 seconds; every run below holds. The runs that leave out an invariant leave out one a known counterexample breaks until step 0180.S3: `TamperDetected` and `PlainRewriteDetected` (R4, the stored hash of decision 7) and the insertion before the start (R15, the sequence check of decision 9), which the runs marked "`insertBeforeStart` accepted" accept as the limit the sequence check closes.
+
+| Configuration | Replaced | Left out | Distinct states |
+| :-- | :-- | :-- | --: |
+| `appends` | | | 2,959 |
+| `bypass_trigger` | | | 53 |
+| `redaction` | | `NoJobFailsOnRedactedRow` (R10) | 61,187 |
+| `redaction_naive_trigger` | | `NoRefusedAppend` (R11) | 81 |
+| `redaction_trigger` | | | 90 |
+| `retention` | | | 943 |
+| `retention_nogdpr` | | | 943 |
+| `retention_lag` | | | 687 |
+| `retention_jitter` | | | 105,787 |
+| `retention_trigger` | | | 69,122 |
+| `retention_erasure` | | `TamperDetected`, `PlainRewriteDetected`, `TamperDetectedExceptPlainRewrite` | 105,420 |
+| `retention_erasure` | `insertBeforeStart` accepted | `TamperDetected`, `PlainRewriteDetected` | 105,420 |
+| `retention_erasure_trigger` | | `TamperDetected`, `PlainRewriteDetected` | 24,493 |
+| `retention_erasure_trigger` | `Adversary = "app"` | | 6,308 |
+| `app` | | `RedactedOnlyTranslatorDeadLetters` (R9) | 92,768 |
+| `erasure` | | `TamperDetected`, `PlainRewriteDetected`, `TamperDetectedExceptPlainRewrite` | 12,122 |
+| `erasure` | `insertBeforeStart` accepted | `TamperDetected`, `PlainRewriteDetected` | 12,122 |
+| `erasure_three` | `insertBeforeStart` accepted | | 267,251 |
+| `erasure_guard` | `insertBeforeStart` accepted | `TamperDetected`, `PlainRewriteDetected` | 7,654 |
+| `signer` | `insertBeforeStart` accepted | `TamperDetected`, `PlainRewriteDetected` | 7,654 |
+| `dba` | | | 42,488 |
+| `rotation_verifyfirst` | | | 33,881 |
+| `erasure` | trigger, newest row kept | `TamperDetected`, `PlainRewriteDetected` | 3,853 |
+| `erasure_three` | trigger, newest row kept | | 49,789 |
+| `erasure_guard` | trigger, newest row kept | | 1,804 |
+| `signer` | trigger, newest row kept | | 1,804 |
+| `app` | trigger, newest row kept | `RedactedOnlyTranslatorDeadLetters` (R9) | 9,377 |
+
+"Trigger" is `TriggerMode = "receiptAware"` with `TriggerSeqCheck = TRUE`; "newest row kept" is `SweepGuard = "keepTail"`. The rows of `retention_erasure` and `retention_erasure_trigger` are the reruns after the ghost change; the other configurations have no adversary and a sweep together, so the change does not touch them.

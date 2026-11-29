@@ -486,12 +486,17 @@ Kept(f, c, x) ==
   \/ SweepPrefix /\ \E y \in DOMAIN f : y < x /\ ~f[y].g /\ ~Old(f, c, y)
 Swept(f, c) == [s \in {x \in DOMAIN f : Kept(f, c, x)} |-> f[s]]
 
+\* The ghost loses the rows the sweep deletes from the table. Each is older
+\* than the cutoff and keeps the event type and created_at a legitimate
+\* process wrote (no adversary statement changes either), so its deletion
+\* is lawful retention even when an adversary's row moved the sweep's
+\* boundary, as a linked append does by becoming the newest row.
 Sweep ==
   /\ sweeps < MaxSweeps
   /\ SweepGuard = "lock" => lockH = 0
   /\ \E c \in 1..clock :
        /\ log' = Swept(log, c)
-       /\ gLog' = Swept(gLog, c)
+       /\ gLog' = [s \in DOMAIN gLog \ (DOMAIN log \ DOMAIN Swept(log, c)) |-> gLog[s]]
   /\ sweeps' = sweeps + 1
   /\ UNCHANGED <<rcpt, gRcpt, nseq, lockH, clock, wvars, jvars, vvars, kvars, tamper, advTail>>
 
