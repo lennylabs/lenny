@@ -1,9 +1,10 @@
 ---
 id: UPLOAD-I24
-status: open
+status: planned
 kind: spec-defect
 severity: low
 requirements: []
+change: 0182.S2
 ---
 
 # A reused upload token is accepted on a later session
@@ -28,4 +29,4 @@ The single-use sentence says that any later use of a consumed token is refused, 
 
 ## Suggested resolution
 
-Open decision O4 of change 0179 holds the options: state in §7.1 that single use is per session and the client's duty covers reuse across sessions; refuse a digest that any session of the user ever recorded; or refuse a digest that a consumed session of the user records.
+Decision 4 of change 0179, the owner's answer to O4 in chat on 2026-11-29, option (a): §7.1 **Single-use invalidation:** states that single use holds per session, the code is unchanged, and the model's `SecretConsumedOncePerUser` leaves its checks. Step 0182.S2 writes the sentence and edits the model.
