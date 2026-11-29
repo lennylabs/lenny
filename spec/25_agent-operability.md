@@ -1883,8 +1883,6 @@ Every operation row includes a `resources` block. The URLs in `resources` requir
 
 All calls go through the gateway's standard RBAC, validation, and audit — no backdoor, no loopback shortcut.
 
-The gateway admits the account's projected ServiceAccount token through a Kubernetes TokenReview, and the principal's rotation chain in the idempotency record scope of [§11.5](11_policy-and-controls.md#115-idempotency) is `svc:` followed by the account's username, `system:serviceaccount:<namespace>:<name>`. Every token of the account shares that chain, so a request that `lenny-ops` retries with the same `Idempotency-Key` after the kubelet refreshes the token replays the stored response.
-
 ```go
 // pkg/ops/gateway/client.go
 

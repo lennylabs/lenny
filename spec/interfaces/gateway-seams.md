@@ -542,9 +542,9 @@ kind: operation
 name: AdmitToolReplay
 method: Go method
 path: seam.ReplayAdmission
-returns: [Refusal, ErrCallerRefused]
+returns: [Refusal, ErrCallerRefused, ErrSessionNotFound]
 requirements: [GW-R1]
-summary: Runs the replay admission checks of a platform tool before the idempotency hook returns a stored result of it, the creating-caller check for a tool that creates a session and the user lifecycle check where the tool runs it, and returns the refusal the tool itself would have answered, or none for a tool with no such check.
+summary: Runs the replay admission checks of a platform tool for the caller in the context and the tool's stored arguments before the idempotency hook returns a stored result of it, the checks of the caller that the session-creating route a session-creating tool reaches runs, and for the delegation tool the creating-caller check, the ownership check of the parent session, the delegator's lifecycle check, and the environment admission of the target runtime, and returns the refusal the tool itself would have answered, or none for a tool with no such check.
 ```
 
 <a id="gwseam-issuevcstoken"></a>
@@ -722,6 +722,19 @@ path: seam.Permissions
 returns: [ErrForbidden]
 requirements: [GW-R1]
 summary: Resolves whether the caller in the context holds a permission of the permission matrix, admitting a request with no principal and, in a single-tenant deployment, a principal with no roles, as the session routes' permission gate does; the API front applies it before a route's handler runs.
+```
+
+The API front's request pipeline runs the replay admission of a stored REST response through this operation after the route's access check and before it returns the response ([§11.5](../11_policy-and-controls.md#115-idempotency) **Replay admission.**).
+
+<a id="gwseam-admitroutereplay"></a>
+
+```lenny-def
+kind: operation
+name: AdmitRouteReplay
+method: Go method
+path: seam.RouteReplayAdmission
+requirements: [GW-R1]
+summary: Runs the replay admission checks that the session core holds for a stored REST route, named by its mux pattern, for the caller and the stored request, which are the user lifecycle checks on a route of a named session, with the creating-caller check on a route that derives a session, and on a session-creating route the creating-caller check, the user lifecycle checks, the creation fence, the environment admission, and the playground runtime boundary, and it writes the refusal the route itself would have written and reports whether the replay may proceed.
 ```
 
 <a id="gwseam-afterrevokewrite"></a>
@@ -1296,7 +1309,7 @@ name: RequestCaller
 method: Go method
 path: seam.CallerIdentity
 requirements: [GW-R1]
-summary: Returns the authenticated caller that the context of a request or a platform tool call carries, with its subject, its tenant, the session a session-scoped caller acts for, its caller type, its groups, the identifier and origin of the bearer it presented, and its principal source and rotation chain, or reports that the context carries no caller.
+summary: Returns the authenticated caller that the context of a request or a platform tool call carries, with its subject, its tenant, the session a session-scoped caller acts for, its caller type, its groups, the identifier and origin of the bearer it presented, the client an identity-provider token names, and its principal source, the verifier path that authenticated it, or reports that the context carries no caller. The session it acts for is the session dimension of the idempotency record scope.
 ```
 
 <a id="gwseam-isbearerrevoked"></a>
