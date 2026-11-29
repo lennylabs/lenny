@@ -689,10 +689,9 @@ var prodMigrationSchema = []struct {
 	// and the bound session join the primary key. Migration 0209 drops the
 	// bound session, so the entry names the subject alone.
 	{migration: "0206", table: "idempotency_keys", columns: []string{"subject"}},
-	// 0207 adds platform_signing_keys.forced, the §7.1 record that a forced
-	// rotation wrote the key, which bounds forced rotations to one per
-	// publish lead.
-	{migration: "0207", table: "platform_signing_keys", columns: []string{"forced"}},
+	// 0207 added platform_signing_keys.forced to the table 0205 created, and
+	// 0210 drops the table; TestDropPlatformSigningKeysMigration asserts the
+	// three.
 	// 0208 adds sessions.upload_phase, the §7.1 marker of a session's upload
 	// phase, and the partial unique index of live upload token digests per
 	// user. Its behavior is asserted in TestSessionUploadPhaseMigration.
@@ -1455,4 +1454,38 @@ func TestSessionUploadPhaseMigration(t *testing.T) {
 		t.Errorf("after rolling 0208 back the index still exists: %q", got)
 	}
 	mustNotHaveColumn(t, ctx, pg, "sessions", "upload_phase")
+}
+
+// spec: §7.1 (uploadToken format and security properties), §12.3 (Postgres
+// HA Requirements)
+// diagnosis: migration 0210 did not drop platform_signing_keys, dropped
+//
+//	sessions.upload_token_consumed_at with it, or its .down.sql did not
+//	recreate the table as migrations 0205 and 0207 left it, with the forced
+//	column and the lenny_app grant, so that rolling 0207 and 0205 back
+//	still applies. The consumed mark is the §7.1 single-use record every
+//	replica reads; the table held only the retired upload-token keys.
+func TestDropPlatformSigningKeysMigration(t *testing.T) {
+	t.Parallel()
+	dir := prodMigrations(t)
+	pg := containers.StartPostgres(t, containers.PostgresOptions{MigrationsDir: dir})
+	ctx := context.Background()
+
+	mustNotHaveTable(t, ctx, pg, "platform_signing_keys")
+	mustHaveColumn(t, ctx, pg, "sessions", "upload_token_consumed_at")
+
+	pg.MigrateTo(t, dir, 209)
+	mustHaveTable(t, ctx, pg, "platform_signing_keys")
+	for _, col := range []string{"purpose", "key_id", "wrapped_secret", "rotation_slot", "active_from", "forced"} {
+		mustHaveColumn(t, ctx, pg, "platform_signing_keys", col)
+	}
+	mustHaveTablePrivilege(t, ctx, pg, "lenny_app", "platform_signing_keys", "INSERT")
+	mustHaveColumn(t, ctx, pg, "sessions", "upload_token_consumed_at")
+
+	// The down migrations of 0207 and 0205 apply to the recreated table.
+	pg.MigrateTo(t, dir, 206)
+	mustNotHaveColumn(t, ctx, pg, "platform_signing_keys", "forced")
+	pg.MigrateTo(t, dir, 204)
+	mustNotHaveTable(t, ctx, pg, "platform_signing_keys")
+	mustNotHaveColumn(t, ctx, pg, "sessions", "upload_token_consumed_at")
 }

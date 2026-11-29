@@ -1,0 +1,15 @@
+-- §7.1 the client-chosen upload token: drop the upload-token signing keys
+-- (change 0182, step 0182.S2).
+--
+-- platform_signing_keys held the HMAC-SHA256 keys of the upload-token
+-- purpose that migrations 0205 and 0207 created. The client chooses the
+-- upload token and the session row records its digest, so no gateway signs
+-- or verifies an upload token with a key, and the table holds no other
+-- purpose. sessions.upload_token_consumed_at, which 0205 added, stays: it
+-- is the consumed mark that every replica reads when it verifies a token.
+--
+-- spec: §7.1 (uploadToken format and security properties), §12.3 (Upload
+-- token columns).
+--
+-- platform-global
+DROP TABLE IF EXISTS platform_signing_keys;
