@@ -1,6 +1,6 @@
 # A formal model of the audit chain and redaction receipts
 
-Status: `In progress`, revision 3, 2026-11-28.
+Status: `In progress`, revision 4, 2026-11-28.
 
 ## Problem
 
@@ -93,6 +93,7 @@ A row holds the hashed columns of §11.7 item 3 that differ between rows: `prev_
 - **L4.** The holder of the erasure grants and the receipt signing key rewrites a row and signs a matching receipt; the receipt key is the authority §12.8 names.
 - **L5.** A superuser rebuilds the chain after the newest redacted row whose receipt is in place; §11.7 **Superuser bypass mitigation** leaves its detection to the SIEM copy. The receipts pin every row before them (`AnchoredByReceipt` holds).
 - **L6.** The operator keeps each retired receipt key in `audit.retiredReceiptKeyIds` for `audit.gdprRetentionDays`, as §12.8 states; a key left out makes its receipts read `broken` (`rotation_unlisted`).
+- **L7.** The application role decides which rows are dead-lettered, so it can expose an ordinary row to the redaction (R9); §11.7 and §12.8 state it, as decision 6 settles, and the SIEM copy keeps the original.
 
 ## Specification and non-specification changes
 
@@ -167,3 +168,72 @@ Each was checked against the specification and the code before it was recorded. 
 ### Found by reading
 
 Two defects found while mapping the model to the code are outside what the model checks, and are filed: AUDIT-I15 (the verifiers hash `payload`, and `payload_canonical_json`, which §11.7 names as the hash input, is read nowhere) and AUDIT-I16 (the first row links to a fixed all-zero sentinel rather than to the per-tenant genesis hash of §11.7).
+
+### Step 0180.S2
+
+Step 0180.S2 updated the model to decisions 3 and 4 and to the trigger of decision 7 on 2026-11-28, and ran it with TLC `v1.7.4` on the host's Java 21, 8 workers and a 12 GB heap per run, under the workstation lock, with `-deadlock`. The model gained these constants, which every configuration sets: `ChainStart` (where the verifiers start their link checks: `first`, as built; `cutoff`, the oldest row whose `created_at` the retention window holds; `ordinary`, the first row that is not `gdpr.*`), `SweepPrefix` (the sweep deletes only below the first ordinary row it keeps), `TsJitter` (an appended row's `created_at` may lag the clock by one step), `VerifierLag` (the verifiers' cutoff lags the clock), `QuerySnapshot` (decision 4), `TriggerSeqCheck` (the trigger also refuses a sequence number not above the tail's), and `SweepGuard` (the sweep takes the advisory lock, or keeps the newest row). An adversary that inserts a row now chooses its `created_at`; the window check reads the start in the statement that reads its rows; a row before the start is checked alone; `AnchoredByReceipt` reads the rows from the start; and a row the adversary appended linked to the tail stays limit L1 after a sweep isolates it. The step added the configurations `retention_lag`, `retention_jitter`, and `retention_erasure`, and `run.sh` takes `Constant=value` arguments that replace a constant of a configuration. The existing configurations set `ChainStart = "cutoff"` and `QuerySnapshot = TRUE`, except `redaction_main`, which keeps the code before step 0177.S3.
+
+Every run finished in under 5 seconds. Each row names the configuration, the constants the run replaced, the invariants it left out because a known counterexample breaks them, the distinct states, and the verdict; a run that stops at a violation explores part of the state space.
+
+| Configuration | Replaced | Left out | Distinct states | Violated |
+| :-- | :-- | :-- | --: | :-- |
+| `appends` | | | 2,959 | None |
+| `bypass_trigger` | | | 53 | None |
+| `redaction_trigger` | | | 90 | None |
+| `redaction_naive_trigger` | | `NoRefusedAppend` (R11) | 81 | None |
+| `redaction` | | `NoJobFailsOnRedactedRow` (R10) | 61,187 | None (decision 4: R5 holds) |
+| `retention` | | | 1,303 | None |
+| `retention_nogdpr` | | | 1,303 | None |
+| `retention_lag` | | | (stops at 357) | `NoWindowFalseAlarm` (R12) |
+| `retention_jitter` | | | (stops at 53,449) | `NoWindowFalseAlarm` (R13) |
+| `retention_erasure` | | | (stops at 92) | `TamperDetected` (R14) |
+| `retention_erasure` | `insertBeforeStart` accepted | `TamperDetected`, `PlainRewriteDetected` | 102,895 | None |
+| `retention_erasure` | `Adversary = "app"` | | (stops at 152) | `TamperDetected` (R14) |
+| `app` | | `RedactedOnlyTranslatorDeadLetters` (R9) | 92,768 | None |
+| `erasure` | | `TamperDetected`, `PlainRewriteDetected` (R4) | 12,122 | None |
+| `erasure_three` | | | 267,251 | None |
+| `erasure_guard` | | | 7,654 | None |
+| `signer` | | | 7,654 | None |
+| `dba` | | | 42,488 | None |
+| `rotation_verifyfirst` | | | 33,881 | None (decision 5) |
+| `retention_lag` | `ordinary` | | 687 | None |
+| `retention_jitter` | `ordinary` | | (stops at 38,507) | `NoWindowFalseAlarm` (R13) |
+| `erasure` | `ordinary` | as `erasure` | (stops at 4,046) | `TamperDetectedExceptPlainRewrite` (R15) |
+| `dba` | `ordinary` | | 42,488 | None |
+| `retention` | `ordinary`, prefix | | 943 | None |
+| `retention_nogdpr` | `ordinary`, prefix | | 943 | None |
+| `retention_lag` | `ordinary`, prefix | | 687 | None |
+| `retention_jitter` | `ordinary`, prefix | | 105,787 | None |
+| `retention_erasure` | `ordinary`, prefix | as `erasure` | (stops at 268) | `TamperDetectedExceptPlainRewrite` (R15) |
+| `redaction` | `ordinary`, prefix | as `redaction` | 61,187 | None |
+| `dba` | `ordinary`, prefix | | 42,488 | None |
+| `erasure` | `ordinary`, prefix | as `erasure` | (stops at 4,382) | `TamperDetectedExceptPlainRewrite` (R15) |
+| `retention_erasure` | `ordinary`, prefix, trigger | as `erasure` | 28,444 | None |
+| `retention_erasure` | `Adversary = "app"`, `ordinary`, prefix, trigger | | 11,256 | None |
+| `erasure` | `ordinary`, prefix, trigger | as `erasure` | 3,853 | None |
+| `erasure_three` | `ordinary`, prefix, trigger | | 49,789 | None |
+| `erasure_guard` | `ordinary`, prefix, trigger | | 1,804 | None |
+| `signer` | `ordinary`, prefix, trigger | | 1,804 | None |
+| `app` | `ordinary`, prefix, trigger | as `app` | 9,377 | None |
+| `retention` | `ordinary`, prefix, trigger | | (stops at 419) | `NoRefusedAppend` (R16) |
+| `retention_jitter` | `ordinary`, prefix, trigger | | (stops at 595) | `NoRefusedAppend` (R16) |
+| `retention` | `ordinary`, prefix, trigger, sweep lock | | 677 | None |
+| `retention_jitter` | `ordinary`, prefix, trigger, sweep lock | | 76,510 | None |
+| `retention` | `ordinary`, prefix, trigger, newest row kept | | 775 | None |
+| `retention_jitter` | `ordinary`, prefix, trigger, newest row kept | | 69,122 | None |
+| `retention_erasure` | `ordinary`, prefix, trigger, newest row kept | as `erasure` | 24,175 | None |
+| `redaction` | `ordinary`, prefix, trigger | as `redaction` | 61,187 | None |
+| `appends` | trigger | | 2,959 | None |
+| `bypass_trigger` | `TriggerSeqCheck` | | 53 | None |
+| `redaction_trigger` | `TriggerSeqCheck` | | 90 | None |
+| `retention_erasure` | trigger | as `erasure` | 28,444 | None |
+
+"Prefix" is `SweepPrefix = TRUE`; "trigger" is `TriggerMode = "receiptAware"` with `TriggerSeqCheck = TRUE`; "sweep lock" and "newest row kept" are `SweepGuard = "lock"` and `"keepTail"`. A run of `retention` or `retention_jitter` with the trigger checks `NoRefusedAppend` beside the configuration's invariants. The retention configurations check `NoWindowFalseAlarm`, `NoScanFalseAlarm`, and `NoQueryFalseAlarm`; the adversary configurations check `TamperDetectedExceptPlainRewrite` or `TamperDetected`, `ForgedReceiptRefused`, `RedactionBoundToNewHash`, and, for `dba`, `AnchoredByReceipt`.
+
+Decisions 4 and 5 hold: the audit query that reads rows and receipts in one snapshot reports no false alarm during a redaction, and the rotation in two rollouts keeps every receipt trusted. Decision 3 read with a clock (`cutoff`) holds for `retention` and `retention_nogdpr` and fails R12 and R13, and every start decision 3 allows fails R14 or R15. Open decisions O8, O9, and O10 in `decisions.md` take them to the owner.
+
+- **R12. The verifiers' cutoff behind the sweep's (P6, AUDIT-I17, `retention_lag`).** A replica's append of row 4 commits after the sweep deleted rows 1 and 3, and the window check, whose cutoff lags the sweep's, reads the kept `gdpr.*` row 2 as the start and row 4, which links to the deleted row 3, as broken.
+- **R13. A `created_at` out of order (P6, AUDIT-I17, `retention_jitter`).** Row 2 carries `created_at` 1 and row 3 carries 0; the sweep at cutoff 1 deletes rows 1 and 3, and row 4, which links to row 3, reads broken, with no `gdpr.*` row in the chain.
+- **R14. An insertion on a chain older than the cutoff (P2, AUDIT-I18, `retention_erasure`).** Every row is older than the cutoff, so none is in the window; the erasure role appends a `gdpr.*` row with an old `created_at` and the genesis `prev_hash`, which is checked alone. The application role does the same with an ordinary row.
+- **R15. An insertion before the first ordinary row (P2, AUDIT-I18, `erasure` and `retention_erasure` with `ordinary`).** The erasure role deletes row 1 and inserts a `gdpr.*` row at sequence number 1, or, after a sweep, inserts one at a sequence number the sweep freed; the start is the first ordinary row, so the inserted row is checked alone.
+- **R16. A sweep during an append with the trigger's check (AUDIT-I19, `retention` with the trigger).** A replica reads row 3 as the tail under the lock, the sweep deletes rows 1 and 3, and the trigger compares the `INSERT`'s `prev_hash` with row 2 and refuses the append.
