@@ -61,17 +61,38 @@ func (f *fakeCounter) RestoreTenantRollupWindow(_ context.Context, tenant string
 }
 
 // fakeStore is an in-memory quotacheckpoint.Store keyed by the table PK.
+// restricted holds the tenant|user pairs whose processing is restricted,
+// which WriteUnlessRestricted skips; writes and fencedWrites count the calls
+// of each write path.
 type fakeStore struct {
-	rows map[string]quotacheckpoint.Row
+	rows         map[string]quotacheckpoint.Row
+	restricted   map[string]bool
+	writes       int
+	fencedWrites int
 }
 
-func newFakeStore() *fakeStore { return &fakeStore{rows: map[string]quotacheckpoint.Row{}} }
+func newFakeStore() *fakeStore {
+	return &fakeStore{rows: map[string]quotacheckpoint.Row{}, restricted: map[string]bool{}}
+}
 
 func pk(r quotacheckpoint.Row) string {
 	return r.TenantID + "|" + r.Scope + "|" + r.SubjectID + "|" + r.Period + "|" + r.WindowLabel
 }
 
+func (s *fakeStore) WriteUnlessRestricted(_ context.Context, rows []quotacheckpoint.Row) error {
+	s.fencedWrites++
+	for _, r := range rows {
+		if r.Scope == quotacheckpoint.ScopeUser && s.restricted[r.TenantID+"|"+r.SubjectID] {
+			continue
+		}
+		r.CheckpointAt = fixedNow
+		s.rows[pk(r)] = r
+	}
+	return nil
+}
+
 func (s *fakeStore) Write(_ context.Context, rows []quotacheckpoint.Row) error {
+	s.writes++
 	for _, r := range rows {
 		r.CheckpointAt = fixedNow
 		s.rows[pk(r)] = r
@@ -316,5 +337,58 @@ func TestNilServiceSafe(t *testing.T) {
 	}
 	if _, err := svc.Reconcile(context.Background(), quotacheckpoint.ReconcileScope{AllTenants: true}); err != nil {
 		t.Errorf("nil Reconcile err = %v, want nil", err)
+	}
+}
+
+// TestPeriodicCheckpointSkipsARestrictedUserAndTheFinalCheckpointDoesNot pins
+// which write each checkpoint takes: the periodic pass writes through the
+// fenced WriteUnlessRestricted, so a restricted user's per-user row is not
+// written while another user's row and the tenant rollup are, and the final
+// checkpoint of a completed session writes through Write, which the fence
+// does not cover.
+//
+// spec: §12.8 (Lifecycle fence and drain), §11.2
+func TestPeriodicCheckpointSkipsARestrictedUserAndTheFinalCheckpointDoesNot(t *testing.T) {
+	t.Parallel()
+	cnt := newFakeCounter()
+	cnt.m[counterKey{"acme", "alice@acme.com", quota.ResetHourly}] = 100
+	cnt.m[counterKey{"acme", "bob@acme.com", quota.ResetHourly}] = 200
+	cnt.m[counterKey{"acme", "", quota.ResetHourly}] = 300
+	store := newFakeStore()
+	store.restricted["acme|alice@acme.com"] = true
+	svc := &quotacheckpoint.Service{
+		Store: store,
+		Subjects: fakeSubjects{
+			{TenantID: "acme", UserID: "alice@acme.com"},
+			{TenantID: "acme", UserID: "bob@acme.com"},
+		},
+		Periods: fakePeriods{},
+		Reader:  cnt,
+		Now:     clock,
+	}
+
+	svc.Checkpoint(context.Background())
+	if store.fencedWrites != 1 || store.writes != 0 {
+		t.Fatalf("periodic pass writes = (fenced %d, plain %d), want (1, 0)", store.fencedWrites, store.writes)
+	}
+	hour := label(t, quota.ResetHourly)
+	if _, ok := store.rows["acme|user|alice@acme.com|hourly|"+hour]; ok {
+		t.Error("periodic pass wrote the restricted user's row")
+	}
+	if r, ok := store.rows["acme|user|bob@acme.com|hourly|"+hour]; !ok || r.TokenTotal != 200 {
+		t.Errorf("bob row = %+v (present %v), want token_total 200", r, ok)
+	}
+	if r, ok := store.rows["acme|tenant||hourly|"+hour]; !ok || r.TokenTotal != 300 {
+		t.Errorf("tenant rollup = %+v (present %v), want token_total 300", r, ok)
+	}
+
+	if err := svc.CheckpointSubject(context.Background(), "acme", "alice@acme.com"); err != nil {
+		t.Fatalf("CheckpointSubject: %v", err)
+	}
+	if store.writes != 1 || store.fencedWrites != 1 {
+		t.Fatalf("after the final checkpoint writes = (fenced %d, plain %d), want (1, 1)", store.fencedWrites, store.writes)
+	}
+	if r, ok := store.rows["acme|user|alice@acme.com|hourly|"+hour]; !ok || r.TokenTotal != 100 {
+		t.Errorf("alice row after the final checkpoint = %+v (present %v), want token_total 100", r, ok)
 	}
 }

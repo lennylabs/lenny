@@ -703,11 +703,6 @@ sites:
       site: 3
       call: Skip
       reason: no ADR catalog entries present yet
-    - path: tests/docs/embedded_manifests_sync_test.go
-      function: renderDevProfile
-      site: 1
-      call: Skipf
-      reason: helm not on PATH (%v); skipping embedded-manifest sync check
     - path: tests/docs/runbook_index_count_test.go
       function: TestRunbookIndexSpecProseCountMatchesShippedSet
       site: 1

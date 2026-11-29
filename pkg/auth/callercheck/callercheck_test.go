@@ -213,3 +213,20 @@ func TestRefusedError_spec_10_2(t *testing.T) {
 		t.Errorf("Error() = %q, want it to carry the reason", err.Error())
 	}
 }
+
+// TestCheckAsWritesTheReplayExchangeType checks that the check run before a
+// replay writes its rejection row with exchange_type session_mint_replay,
+// and refuses as Check does.
+//
+// spec: §11.5 (Idempotency), §16.7 (Section 25 Audit Events)
+func TestCheckAsWritesTheReplayExchangeType(t *testing.T) {
+	rec := &fakeAudit{}
+	err := callercheck.CheckAs(context.Background(), callercheck.Deps{IssuedTokens: &fakeTokens{row: impersonationRow()}, Audit: rec}, bearer(), checkAt, callercheck.ExchangeTypeSessionMintReplay)
+	var refused *callercheck.Refused
+	if !errors.As(err, &refused) {
+		t.Fatalf("err = %v, want *Refused", err)
+	}
+	if len(rec.rows) != 1 || rec.rows[0].payload["exchange_type"] != callercheck.ExchangeTypeSessionMintReplay {
+		t.Fatalf("rows = %+v, want one session_mint_replay row", rec.rows)
+	}
+}

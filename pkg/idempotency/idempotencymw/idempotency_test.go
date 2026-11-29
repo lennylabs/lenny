@@ -303,6 +303,25 @@ type recordingMetrics struct {
 	mu       sync.Mutex
 	failures []string // tenant_id
 	skipped  []struct{ tenant, reason string }
+	other    [][2]string // tenant_id, source
+}
+
+func (r *recordingMetrics) IncIdempotencyReplayOtherCredential(tenantID, source string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.other = append(r.other, [2]string{tenantID, source})
+}
+
+func (r *recordingMetrics) otherCredentialCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.other)
+}
+
+func (r *recordingMetrics) otherCredentialLabels() [][2]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([][2]string(nil), r.other...)
 }
 
 func (r *recordingMetrics) IncIdempotencyCacheWriteFailure(tenantID string) {

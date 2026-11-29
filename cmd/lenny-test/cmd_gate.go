@@ -128,10 +128,11 @@ var gateChangedTiers = []string{tierUnit, tierComponent, tierContract, tierInteg
 
 // gateDocsFiles are the general documentation gates of the docs tier that the
 // merge gate runs. They check the published documentation as a whole
-// (links, code blocks, runbooks, alerts, ADRs, the quickstart, the
-// embedded manifests, and the harness inventories) rather than the
-// wording one past fix introduced, which is why they gate every merge
-// while the rest of the docs tier runs at the area gate.
+// (links, code blocks, runbooks, alerts, ADRs, the quickstart, and the
+// harness inventories) rather than the wording one past fix introduced,
+// which is why they gate every merge while the rest of the docs tier runs
+// at the area gate. The embedded-manifest sync check is a generator check
+// of the static tier's build package (change 0181, decision 3).
 var gateDocsFiles = []string{
 	"adr_test.go",
 	"alert_runbook_test.go",
@@ -139,7 +140,6 @@ var gateDocsFiles = []string{
 	"code_blocks_test.go",
 	"conformance_readme_skip_state_test.go",
 	"docs_test.go",
-	"embedded_manifests_sync_test.go",
 	"production_mode_docs_test.go",
 	"published_pages_cross_platform_test.go",
 	"reference_document_freeze_test.go",

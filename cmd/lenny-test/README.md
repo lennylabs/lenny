@@ -44,7 +44,7 @@ lenny-test --since main --dry-run                   # branch diff from its merge
 lenny-test --since main --rdeps-depth -1 --dry-run  # the same diff with every dependent, as the gate on main selects
 lenny-test --since main --tier unit --dry-run       # the same diff, unit tier only
 lenny-test --since main --gate merge --dry-run      # the same diff within the merge gate's tiers
-lenny-test run --since main --container             # the same selection inside the gate image, with the gate's container setup (TESTING.md "lenny-test run in the gate container")
+lenny-test run --since main --container             # the same selection inside the gate image, with the gate's container setup (TESTING.md "lenny-test run in the gate container"); its static tier runs the embedded-manifest sync check, which a host whose helm differs from the gate image's skips
 lenny-test --since A...B --dry-run                   # any explicit range
 lenny-test --spec POOL-R5,§4.6.1 --dry-run     # tests whose // spec: annotations cite them
 

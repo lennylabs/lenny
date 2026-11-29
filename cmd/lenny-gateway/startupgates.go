@@ -306,13 +306,15 @@ func validateLifecycleTickBudget(d time.Duration) error {
 
 // validatePipelineWaitMargin refuses a negative --terminal-pipeline-wait-margin,
 // which would end the erasure and tenant-deletion wait before the budget that
-// bounds a terminal pipeline's writes, and a margin so large that the budget
-// plus the margin overflows, which would switch the wait off. Zero is allowed:
-// the wait is then the budget alone.
+// bounds a terminal pipeline's writes, a margin greater than the terminal
+// pipeline budget, which bounds how far a value in the wrong unit can delay an
+// erasure, and a margin so large that the budget plus the margin overflows,
+// which would switch the wait off. Zero is allowed: the wait is then the
+// budget alone. A margin equal to the budget is allowed.
 // spec: §12.8 (Lifecycle fence and drain)
 func validatePipelineWaitMargin(margin, budget time.Duration) error {
 	if !admin.PipelineWaitMarginValid(budget, margin) {
-		return fmt.Errorf("--terminal-pipeline-wait-margin must not be negative and must not overflow the terminal pipeline budget of %s, got %s (§12.8)", budget, margin)
+		return fmt.Errorf("--terminal-pipeline-wait-margin must not be negative and must not be greater than the terminal pipeline budget of %s (--workspace-seal-max-duration-seconds plus --stream-failure-report-timeout), got %s (§12.8)", budget, margin)
 	}
 	return nil
 }

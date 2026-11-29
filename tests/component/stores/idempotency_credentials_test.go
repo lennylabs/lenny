@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lennylabs/lenny/pkg/idempotency"
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	idempgstore "github.com/lennylabs/lenny/pkg/idempotency/idempotencymw/pgstore"
 	"github.com/lennylabs/lenny/pkg/uploadtoken"
@@ -51,8 +52,8 @@ func TestPostgresIdempotencyRecordHoldsNoUploadToken(t *testing.T) {
 		_, _ = w.Write(body)
 	})
 	h := idempotencymw.Wrap(create, idempotencymw.WithCredentials(store, uploadtoken.NewRedactor(ring)), idempotencymw.Options{
-		PrincipalFromRequest: func(r *http.Request) (string, string, string) {
-			return r.Header.Get("X-Lenny-Tenant-ID"), "alice", ""
+		PrincipalFromRequest: func(r *http.Request) idempotency.Key {
+			return idempotency.Key{TenantID: r.Header.Get("X-Lenny-Tenant-ID"), Subject: "alice", Source: "lenny"}
 		},
 	})
 
@@ -75,7 +76,9 @@ func TestPostgresIdempotencyRecordHoldsNoUploadToken(t *testing.T) {
 		t.Fatalf("first call: no uploadToken in %s (err %v)", first, err)
 	}
 
-	rec, found, err := store.Get(ctx, aliceRecord(tenant, "create-1"))
+	key := aliceRecord(tenant, "create-1")
+	key.Route = "/v1/sessions" // the middleware has no route resolver, so the route is the literal path
+	rec, found, err := store.Get(ctx, key)
 	if err != nil || !found {
 		t.Fatalf("Get: found=%v err=%v", found, err)
 	}

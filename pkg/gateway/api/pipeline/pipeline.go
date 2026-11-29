@@ -19,11 +19,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/lennylabs/lenny/pkg/auth/authmw"
 	"github.com/lennylabs/lenny/pkg/gateway/api/routetable"
 	"github.com/lennylabs/lenny/pkg/gateway/seam"
+	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 )
 
 // Config holds what the pipeline reads.
@@ -41,6 +43,46 @@ type Config struct {
 	// principal tenant nor a service tenant from the X-Lenny-Tenant-ID dev
 	// header, or as the default tenant, as the gateway's --dev-mode does.
 	DevTenantHeader bool
+	// Idempotency is the §11.5 idempotency lookup of the stored REST
+	// routes, which the client listener's gate runs after each stored
+	// route's access check. Nil runs no lookup.
+	Idempotency *Idempotency
+}
+
+// StoredRoutes are the mux patterns of the §11.5 stored REST routes, whose
+// idempotency lookup the client listener's gate runs after the route's
+// access check: CreateSession, its explicit-environment form,
+// create-and-start, FinalizeWorkspace, StartSession, Resume, derive, and
+// Approve/DenyDelegation.
+//
+// spec: §11.5 (Idempotency)
+var StoredRoutes = []string{
+	"POST /v1/sessions",
+	"POST /v1/environments/{name}/sessions",
+	"POST /v1/sessions/start",
+	"POST /v1/sessions/{id}/finalize",
+	"POST /v1/sessions/{id}/start",
+	"POST /v1/sessions/{id}/resume",
+	"POST /v1/sessions/{id}/derive",
+	"POST /v1/sessions/{id}/tool-use/{toolCallId}/approve",
+	"POST /v1/sessions/{id}/tool-use/{toolCallId}/deny",
+}
+
+// Idempotency configures the idempotency lookup of the stored REST routes.
+type Idempotency struct {
+	// Store holds the idempotency records.
+	Store idempotencymw.Store
+	// Options are the middleware options of every stored route: the
+	// principal and credential resolvers, the body cap, the metrics, and
+	// the logger. The pipeline sets the route, its path parameters, and the
+	// replay admission hook of each route itself.
+	Options idempotencymw.Options
+	// Routes holds the mux patterns of the stored routes, StoredRoutes in
+	// the gateway.
+	Routes []string
+	// Admission runs the replay admission checks the session core holds
+	// (GWSEAM-AdmitRouteReplay).
+	Admission seam.RouteReplayAdmission
 }
 
 // Pipeline is the request pipeline of the session paths. It serves
@@ -66,6 +108,8 @@ func New(cfg Config) (*Pipeline, error) {
 		return nil, fmt.Errorf("%w: session checks (GWSEAM-AuthorizeSession)", errMissingInput)
 	case seam.IsNil(cfg.Permissions):
 		return nil, fmt.Errorf("%w: permission gate (GWSEAM-AuthorizePermission)", errMissingInput)
+	case cfg.Idempotency != nil && (cfg.Idempotency.Store == nil || seam.IsNil(cfg.Idempotency.Admission)):
+		return nil, fmt.Errorf("%w: idempotency store and replay admission (GWSEAM-AdmitRouteReplay)", errMissingInput)
 	}
 	return &Pipeline{cfg: cfg, handlers: map[seam.Listener]*gate{}}, nil
 }
@@ -113,7 +157,11 @@ func (p *Pipeline) handler(l seam.Listener) *gate {
 	g := &gate{p: p, mux: http.NewServeMux(), open: map[string]bool{}}
 	for _, r := range p.cfg.Table.PipelineRoutes(l) {
 		pattern := r.MuxPattern()
-		g.mux.Handle(pattern, p.guard(r.Access, refuseUploadDigest(pattern, r.Handler)))
+		h := refuseUploadDigest(pattern, r.Handler)
+		if l == seam.ListenerClient {
+			h = p.idempotent(pattern, h)
+		}
+		g.mux.Handle(pattern, p.guard(r.Access, h))
 		g.patterns = append(g.patterns, pattern+" ["+accessName(r.Access)+"]")
 		if r.Access == seam.AccessHandler {
 			g.open[pattern] = true
@@ -191,4 +239,35 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	g.mux.ServeHTTP(w, r)
+}
+
+// idempotent wraps next, the handler of the route whose mux pattern is
+// pattern, in the §11.5 idempotency lookup when the route is a stored route.
+// The pipeline mounts the result behind the route's access check, so a
+// replay passes the route's permission gate and, on a route of a named
+// session, its ownership check, with the path values the mux populated.
+// Before a replay the lookup runs the session core's replay admission of
+// the route (GWSEAM-AdmitRouteReplay). The record scope's route is pattern
+// and its path parameters are the values pattern's wildcards match, which
+// idempotencymw.RouteOf resolves to the same values for the same request.
+// The forward listener's gate never calls it, so a forwarded request
+// claims no key.
+//
+// spec: §11.5 (Idempotency)
+func (p *Pipeline) idempotent(pattern string, next http.Handler) http.Handler {
+	idem := p.cfg.Idempotency
+	if idem == nil || !slices.Contains(idem.Routes, pattern) {
+		return next
+	}
+	opts := idem.Options
+	opts.AllowedPaths = nil
+	opts.Route = func(r *http.Request) (string, map[string]string) {
+		return pattern, idempotencymw.PathParams(pattern, r.URL.EscapedPath())
+	}
+	opts.Admit = map[string]idempotencymw.AdmitFunc{
+		pattern: func(w http.ResponseWriter, r *http.Request) bool {
+			return idem.Admission.AdmitRouteReplay(w, r, pattern)
+		},
+	}
+	return idempotencymw.Wrap(next, idem.Store, opts)
 }

@@ -11,7 +11,7 @@ change: 0183.S2
 
 ## Specification
 
-[§25.4](../../spec/25_agent-operability.md#254-the-lenny-ops-service) (The `lenny-ops` Service), **Idempotency**: a completed request's response is stored and returned without executing again. Decision 8 of change 0178 states that the gateway does not store a refusal whose condition can clear ([APICONV-I8](APICONV-I8-idempotency-stores-refusals-that-can-clear.md)); §25.4 states no such rule.
+[§25.4](../../spec/25_agent-operability.md#254-the-lenny-ops-service) (The `lenny-ops` Service), **Idempotency**: a completed request's response is stored and returned without executing again. Decision 8 of change 0178 states that the gateway does not store a refusal whose condition can clear ([APICONV-I8](../closed/APICONV/APICONV-I8-idempotency-stores-refusals-that-can-clear.md)); §25.4 states no such rule.
 
 ## Evidence
 

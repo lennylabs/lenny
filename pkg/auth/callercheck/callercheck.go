@@ -29,6 +29,11 @@ import (
 // row, because session creation mints no JWT.
 const ExchangeTypeSessionMint = "session_mint"
 
+// ExchangeTypeSessionMintReplay is the §16.7 token.exchanged exchange_type
+// of a caller-check rejection before the replay of a stored response to a
+// session-creating request with an idempotency key.
+const ExchangeTypeSessionMintReplay = "session_mint_replay"
+
 // IssuedTokenReader reads one issued_tokens row by tenant and jti.
 // *issuedtokenstore.Store satisfies it.
 type IssuedTokenReader interface {
@@ -92,6 +97,16 @@ type rejectionPayload struct {
 // spec: §10.2 (Signing topology), §13.3 (Credential Flow: Write-before-issue
 // ordering, step (1a)), §16.7.
 func Check(ctx context.Context, deps Deps, p authmw.Principal, at time.Time) error {
+	return CheckAs(ctx, deps, p, at, ExchangeTypeSessionMint)
+}
+
+// CheckAs is Check with the exchange_type its rejection row carries:
+// ExchangeTypeSessionMint when a request creates a session, and
+// ExchangeTypeSessionMintReplay when the check runs before the replay of a
+// stored response.
+//
+// spec: §11.5 (Idempotency), §16.7
+func CheckAs(ctx context.Context, deps Deps, p authmw.Principal, at time.Time, exchangeType string) error {
 	if deps.IssuedTokens == nil || p.JTI == "" {
 		return nil
 	}
@@ -106,7 +121,7 @@ func Check(ctx context.Context, deps Deps, p authmw.Principal, at time.Time) err
 	if refusal == nil {
 		return nil
 	}
-	return reject(ctx, deps.Audit, p, refusalReason(refusal), at)
+	return reject(ctx, deps.Audit, p, refusalReason(refusal), exchangeType, at)
 }
 
 // reject writes the token.exchanged rejection row for p and returns
@@ -116,12 +131,12 @@ func Check(ctx context.Context, deps Deps, p authmw.Principal, at time.Time) err
 //
 // spec: §13.3 (Credential Flow: Write-before-issue ordering, the
 // rejected-exchange discipline), §16.7.
-func reject(ctx context.Context, a Auditor, p authmw.Principal, reason string, at time.Time) error {
+func reject(ctx context.Context, a Auditor, p authmw.Principal, reason, exchangeType string, at time.Time) error {
 	if a == nil {
 		return fmt.Errorf("callercheck: no rejection auditor; intended rejection: %s", reason)
 	}
 	payload, err := json.Marshal(rejectionPayload{
-		ExchangeType:    ExchangeTypeSessionMint,
+		ExchangeType:    exchangeType,
 		SubjectTokenSub: p.Subject,
 		SubjectTokenJTI: p.JTI,
 		PolicyResult:    "rejected:" + reason,

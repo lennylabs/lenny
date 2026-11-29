@@ -27,7 +27,7 @@ func TestCheckpointEmitsWindowDelta_spec_11_2_1(t *testing.T) {
 	ctx := context.Background()
 	_ = usage.Add(ctx, "acme", "sess-1", 100, 40)
 
-	lister := fakeLister{sessions: []billingcheckpoint.Session{{TenantID: "acme", SessionID: "sess-1", UserID: "alice"}}}
+	lister := fakeLister{sessions: []billingcheckpoint.Session{{TenantID: "acme", SessionID: "sess-1"}}}
 	billing := billingstore.NewMemory()
 	cp := billingcheckpoint.New(billingfanout.NewEmitter(billing), lister, usage)
 
@@ -39,7 +39,7 @@ func TestCheckpointEmitsWindowDelta_spec_11_2_1(t *testing.T) {
 	}
 	if evs[0].EventType != billingstore.EventTokenUsageCheckpoint ||
 		evs[0].TokensInput != 100 || evs[0].TokensOutput != 40 ||
-		evs[0].SessionID != "sess-1" || evs[0].UserID != "alice" {
+		evs[0].SessionID != "sess-1" || evs[0].UserID != "" {
 		t.Fatalf("first checkpoint = %+v", evs[0])
 	}
 
@@ -68,12 +68,66 @@ func TestCheckpointEmitsWindowDelta_spec_11_2_1(t *testing.T) {
 // A session with zero recorded usage produces no checkpoint.
 func TestCheckpointSkipsZeroUsage_spec_11_2_1(t *testing.T) {
 	usage := sessionusage.NewMemory()
-	lister := fakeLister{sessions: []billingcheckpoint.Session{{TenantID: "acme", SessionID: "idle", UserID: "bob"}}}
+	lister := fakeLister{sessions: []billingcheckpoint.Session{{TenantID: "acme", SessionID: "idle"}}}
 	billing := billingstore.NewMemory()
 	cp := billingcheckpoint.New(billingfanout.NewEmitter(billing), lister, usage)
 	cp.Checkpoint(context.Background())
 	if evs := since(t, billing, "acme"); len(evs) != 0 {
 		t.Fatalf("idle session must emit no checkpoint, got %+v", evs)
+	}
+}
+
+// TestTokenUsageCheckpointAppendedAfterErasureCarriesNoUserID pins that a
+// checkpoint pass whose append follows the pseudonymization of the
+// session's user leaves no billing event keyed to the raw user id: the
+// emitted token_usage.checkpoint carries no user id, keeps the tenant, the
+// session, and the token counts, and joins the pseudonymized
+// session.created event on session_id.
+//
+// spec: §11.2.1 (Billing Event Stream), §12.8 (Lifecycle fence and drain)
+func TestTokenUsageCheckpointAppendedAfterErasureCarriesNoUserID(t *testing.T) {
+	ctx := context.Background()
+	billing := billingstore.NewMemory()
+	if _, err := billing.Append(ctx, billingstore.Event{
+		TenantID: "acme", SessionID: "sess-1", UserID: "alice", EventType: billingstore.EventSessionCreated,
+	}); err != nil {
+		t.Fatalf("append session.created: %v", err)
+	}
+	usage := sessionusage.NewMemory()
+	_ = usage.Add(ctx, "acme", "sess-1", 70, 30)
+	// The pass listed the session before the erasure drained it.
+	lister := fakeLister{sessions: []billingcheckpoint.Session{{TenantID: "acme", SessionID: "sess-1"}}}
+	cp := billingcheckpoint.New(billingfanout.NewEmitter(billing), lister, usage)
+
+	if n, err := billing.PseudonymizeUser(ctx, "acme", "alice", []byte("salt")); err != nil || n != 1 {
+		t.Fatalf("pseudonymize = (%d, %v), want the session.created event rewritten", n, err)
+	}
+	cp.Checkpoint(ctx)
+
+	if n, err := billing.CountUser(ctx, "acme", "alice"); err != nil || n != 0 {
+		t.Errorf("events keyed to the raw user id after the late checkpoint = (%d, %v), want 0", n, err)
+	}
+	evs := since(t, billing, "acme")
+	var created, checkpoint *billingstore.Event
+	for i := range evs {
+		switch evs[i].EventType {
+		case billingstore.EventSessionCreated:
+			created = &evs[i]
+		case billingstore.EventTokenUsageCheckpoint:
+			checkpoint = &evs[i]
+		}
+	}
+	if created == nil || checkpoint == nil {
+		t.Fatalf("billing events = %+v, want a session.created and a token_usage.checkpoint event", evs)
+	}
+	if checkpoint.UserID != "" {
+		t.Errorf("token_usage.checkpoint user_id = %q, want empty", checkpoint.UserID)
+	}
+	if checkpoint.TenantID != "acme" || checkpoint.SessionID != "sess-1" || checkpoint.TokensInput != 70 || checkpoint.TokensOutput != 30 {
+		t.Errorf("token_usage.checkpoint = %+v, want the tenant, the session, and the token counts kept", *checkpoint)
+	}
+	if created.SessionID != checkpoint.SessionID || created.UserID == "" || created.UserID == "alice" {
+		t.Errorf("session.created = %+v, want the pseudonymized user on the same session_id", *created)
 	}
 }
 

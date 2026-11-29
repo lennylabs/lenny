@@ -68,7 +68,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/tenancy/environmentstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/userstore"
 	"github.com/lennylabs/lenny/pkg/tokensvcproxy"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 )
 
 func (w *gatewayWiring) buildHTTPSurface(
@@ -136,7 +135,20 @@ func (w *gatewayWiring) buildHTTPSurface(
 	if err := sessionSrv.RegisterRoutes(front); err != nil {
 		log.Fatalf("lenny-gateway: session routes: %v", err)
 	}
-	w.apiPipeline = mountRequestPipeline(front, sessionSrv)
+	// The idempotency lookup of the §11.5 stored REST routes runs inside
+	// the request pipeline, after each route's access check.
+	w.apiPipeline = mountRequestPipeline(front, sessionSrv, &pipeline.Idempotency{
+		Store: w.idempotencyRequestStore(),
+		Options: idempotencymw.Options{
+			PrincipalFromRequest:  idempotencyPrincipal,
+			CredentialFromRequest: idempotencyCredential,
+			Metrics:               gwMetrics,
+			MaxBodyBytes:          *idempotencyMaxBodyBytes,
+			FinalWriteTimeout:     idempotencyFlags.FinalWriteTimeout(),
+		},
+		Routes:    pipeline.StoredRoutes,
+		Admission: sessionSrv,
+	})
 	if err := w.adminRouter.RegisterRoutes(front); err != nil {
 		log.Fatalf("lenny-gateway: admin routes: %v", err)
 	}
@@ -700,12 +712,7 @@ func (w *gatewayWiring) buildHTTPSurface(
 	// operations so a stray Idempotency-Key on an unrelated route
 	// cannot trap a non-mutating response for 24 hours. spec: §11.5; F-11.5.7.
 	// The store is the one the user and tenant erasers delete records from.
-	var idemStore idempotencymw.Store = w.idempotencyStore()
-	// A stored response holds no uploadToken (§11.5, Idempotency). The
-	// store strips the tokens through a redactor over the gateway's
-	// signing-key ring and restores them on replay, for the REST and the
-	// MCP paths alike.
-	idemStore = idempotencymw.WithCredentials(idemStore, uploadtoken.NewRedactor(w.uploadKeys))
+	idemStore := w.idempotencyRequestStore()
 	// spec: §11.5 — when an MCP client supplies idempotencyKey
 	// inside a tool's arguments (lenny/create_session,
 	// lenny/delegate_task), the MCP server runs the call through the
@@ -714,40 +721,42 @@ func (w *gatewayWiring) buildHTTPSurface(
 	// tool. The MCP hook resolves the caller through the API front's
 	// caller resolution, which idempotencyPrincipal also reads.
 	mcpSrv.SetIdempotency(mcp.IdempotencyConfig{
-		Store:   idemStore,
-		Callers: pipeline.Callers{},
-		Tools: map[string]bool{
-			"lenny/create_session": true,
-			"lenny/delegate_task":  true,
-		},
-		Now: clockinject.Now,
+		Store:             idemStore,
+		Callers:           pipeline.Callers{},
+		Tools:             mcp.StoredTools,
+		Admission:         sessionSrv,
+		Attribution:       idempotencymw.NewReplayAttribution(gwMetrics, nil),
+		FinalWriteTimeout: idempotencyFlags.FinalWriteTimeout(),
+		Now:               clockinject.Now,
 	})
+	// The middleware outside the mux keeps only /mcp: a JSON-RPC POST that
+	// carries the REST Idempotency-Key header is stored only for the
+	// tools/call requests of the storage allow-list (StoresJSONRPC). The
+	// stored REST routes run their lookup in the request pipeline.
 	handler = idempotencymw.Wrap(handler, idemStore, idempotencymw.Options{
-		PrincipalFromRequest: idempotencyPrincipal,
-		Metrics:              gwMetrics,
+		PrincipalFromRequest:  idempotencyPrincipal,
+		CredentialFromRequest: idempotencyCredential,
+		Stored:                mcpSrv.StoresJSONRPC,
+		// The route of the record scope is the pattern of the mux that
+		// serves the request.
+		Route: idempotencymw.RouteOf(mux),
+		// The replay admission hook runs the checks of the tool the stored
+		// call names.
+		Admit:             mcpReplayAdmission(mcpSrv),
+		Metrics:           gwMetrics,
+		FinalWriteTimeout: idempotencyFlags.FinalWriteTimeout(),
 		// spec: §11.5 — the middleware buffers the request body
 		// to hash and replay it. The default 8 MiB cap covers the
 		// critical-operation payloads and is operator-tunable via the
 		// flag for deployments that carry larger bodies (e.g. resume
 		// with a verbose TaskResult). F-11.5.8.
 		MaxBodyBytes: *idempotencyMaxBodyBytes,
-		// spec: §11.5 — the six "critical operations"
-		// (CreateSession, FinalizeWorkspace, StartSession, SpawnChild,
-		// Approve/DenyDelegation, Resume) bound the §11.5 cache. The
-		// middleware also defaults to POST-only (Options.AllowedMethods),
-		// so a misplaced Idempotency-Key on a GET or unrelated POST
-		// passes through without being trapped for 24 hours. F-11.5.7.
-		AllowedPaths: []string{
-			"/v1/sessions",                     // CreateSession
-			"/v1/sessions/start",               // create-and-start
-			"/v1/environments/{name}/sessions", // environment-scoped CreateSession
-			"/v1/sessions/{id}/finalize",       // FinalizeWorkspace
-			"/v1/sessions/{id}/start",          // StartSession
-			"/v1/sessions/{id}/resume",         // Resume
-			"/v1/sessions/{id}/derive",         // fork (Resume-adjacent)
-			"/v1/sessions/{id}/tool-use/...",   // Approve/DenyDelegation tree
-			"/mcp",                             // SpawnChild via JSON-RPC POST
-		},
+		// SpawnChild and the session-creating tools reach the gateway as
+		// JSON-RPC POSTs to /mcp. The middleware also defaults to
+		// POST-only (Options.AllowedMethods), so a misplaced Idempotency-Key
+		// on a GET or an unrelated POST passes through without being trapped
+		// for 24 hours. F-11.5.7.
+		AllowedPaths: []string{"/mcp"},
 	})
 
 	// Circuit breaker next: rejects requests when any open breaker

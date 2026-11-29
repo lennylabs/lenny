@@ -64,7 +64,8 @@ func TestTenantDeletionDeletesNoDrainedSessionBeforeItsTerminalPipelineEnds(t *t
 		"--tenancy-mode=multi", "--multi-tenant=true",
 		"--bearer-trust-hmac-key-file="+writeTenancyTrustKey(t),
 		"--tenant-deletion-interval=300ms",
-		"--workspace-seal-max-duration-seconds=8", "--stream-failure-report-timeout=2s")
+		"--workspace-seal-max-duration-seconds=8", "--stream-failure-report-timeout=2s",
+		"--terminal-pipeline-wait-margin="+pipelineTestWaitMargin.String())
 	ctx := context.Background()
 
 	code, raw := deletionAdminDo(t, gw.BaseURL(), http.MethodPost, "/v1/admin/bootstrap", map[string]any{
@@ -112,9 +113,9 @@ func TestTenantDeletionDeletesNoDrainedSessionBeforeItsTerminalPipelineEnds(t *t
 		switch {
 		case terminatedAt == nil:
 			t.Errorf("Phase 4 deleted session %s with no terminated_at; Phase 2 did not drain it", id)
-		case doneAt == nil && deletedAt.Before(terminatedAt.Add(pipelineTestBudget)):
-			t.Errorf("Phase 4 deleted session %s %v after it ended, with no pipeline mark and inside the %v budget",
-				id, deletedAt.Sub(*terminatedAt), pipelineTestBudget)
+		case doneAt == nil && deletedAt.Before(terminatedAt.Add(pipelineTestBudget+pipelineTestWaitMargin)):
+			t.Errorf("Phase 4 deleted session %s %v after it ended, with no pipeline mark and inside the %v budget plus the %v margin",
+				id, deletedAt.Sub(*terminatedAt), pipelineTestBudget, pipelineTestWaitMargin)
 		}
 	}
 	for _, id := range live {

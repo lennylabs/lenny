@@ -497,3 +497,39 @@ func TestTerminalPipelinesPendingExtendsTheBudgetByTheWaitMargin(t *testing.T) {
 		t.Errorf("zero budget with a margin = %v, want ErrPipelineBudgetUnset", err)
 	}
 }
+
+// TestTerminalPipelinesPendingRefusesAMarginAboveTheBudget pins the margin's
+// ceiling at the gate: a margin greater than the budget returns
+// ErrPipelineWaitMarginInvalid without listing, and a margin equal to the
+// budget is accepted and reads both arms under twice the budget. A budget so
+// large that the budget plus an equal margin overflows is refused as well.
+//
+// spec: §12.8 (Lifecycle fence and drain)
+func TestTerminalPipelinesPendingRefusesAMarginAboveTheBudget(t *testing.T) {
+	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	const budget = 5 * time.Minute
+	rows := []sessionstore.Session{
+		{ID: "inside-twice-the-budget", State: session.StateCompleted, TerminatedAt: now.Add(-2*budget + time.Nanosecond)},
+		{ID: "at-twice-the-budget", State: session.StateCompleted, TerminatedAt: now.Add(-2 * budget)},
+	}
+	list := func() *drainLister { return &drainLister{answers: [][]sessionstore.Session{rows}} }
+
+	above := list()
+	if _, err := admin.TerminalPipelinesPending(context.Background(), above, "acme", "", now, budget, budget+time.Nanosecond); !errors.Is(err, admin.ErrPipelineWaitMarginInvalid) {
+		t.Errorf("margin above the budget = %v, want ErrPipelineWaitMarginInvalid", err)
+	}
+	if len(above.filters) != 0 {
+		t.Errorf("margin above the budget listed %d times, want none", len(above.filters))
+	}
+	got, err := admin.TerminalPipelinesPending(context.Background(), list(), "acme", "", now, budget, budget)
+	if want := []string{"inside-twice-the-budget"}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("margin equal to the budget = (%v, %v), want %v", got, err, want)
+	}
+	huge := time.Duration(math.MaxInt64/2) + time.Second
+	if _, err := admin.TerminalPipelinesPending(context.Background(), list(), "acme", "", now, huge, huge); !errors.Is(err, admin.ErrPipelineWaitMarginInvalid) {
+		t.Errorf("budget plus an equal margin overflowing = %v, want ErrPipelineWaitMarginInvalid", err)
+	}
+	if admin.PipelineWaitMarginValid(budget, budget+time.Nanosecond) || !admin.PipelineWaitMarginValid(budget, budget) || !admin.PipelineWaitMarginValid(budget, 0) {
+		t.Error("PipelineWaitMarginValid disagrees with the gate at the ceiling")
+	}
+}

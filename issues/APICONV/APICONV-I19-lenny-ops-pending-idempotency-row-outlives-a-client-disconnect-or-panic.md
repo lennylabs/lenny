@@ -23,7 +23,7 @@ change: 0183.S2
 
 ## Gap
 
-An agent whose connection drops while a mutation runs, which is when it retries, cannot complete the operation under its key for the record's whole lifetime, and the `409` tells it the operation is still running when it has finished or never will. The gateway has the same defect on its final write ([APICONV-I20](APICONV-I20-gateway-idempotency-final-write-uses-the-request-context.md)) and a related one after a crash ([APICONV-I9](APICONV-I9-a-stuck-idempotency-claim-blocks-its-key-for-24-hours.md)).
+An agent whose connection drops while a mutation runs, which is when it retries, cannot complete the operation under its key for the record's whole lifetime, and the `409` tells it the operation is still running when it has finished or never will. The gateway has the same defect on its final write ([APICONV-I20](../closed/APICONV/APICONV-I20-gateway-idempotency-final-write-uses-the-request-context.md)) and a related one after a crash ([APICONV-I9](APICONV-I9-a-stuck-idempotency-claim-blocks-its-key-for-24-hours.md)).
 
 ## Suggested resolution
 

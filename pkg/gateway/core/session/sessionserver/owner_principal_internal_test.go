@@ -47,22 +47,32 @@ func ownerCtx(ctx context.Context) context.Context {
 
 // ownerIdempotencyOptions returns idempotency middleware options whose
 // record scope is the principal the auth middleware attached: its tenant,
-// its subject or testOwner when the dev-header request names no user, and
-// its bound session. The tests mount the middleware inside authmw, as the
-// gateway does.
+// its subject or testOwner when the dev-header request names no user, its
+// source, and its session. Every request resolves to one route, so a test
+// can find a record by its key alone. The tests mount the middleware inside
+// authmw, as the gateway does.
 func ownerIdempotencyOptions() idempotencymw.Options {
-	return idempotencymw.Options{PrincipalFromRequest: func(r *http.Request) (string, string, string) {
-		p, _ := authmw.FromContext(r.Context())
-		subject := p.Subject
-		if subject == "" {
-			subject = testOwner
-		}
-		return p.TenantID, subject, p.SessionID
-	}}
+	return idempotencymw.Options{
+		PrincipalFromRequest: func(r *http.Request) idempotency.Key {
+			p, _ := authmw.FromContext(r.Context())
+			subject := p.Subject
+			if subject == "" {
+				subject = testOwner
+			}
+			return idempotency.Key{TenantID: p.TenantID, Subject: subject, Source: string(p.Source), SessionID: p.SessionID}
+		},
+		Route: func(*http.Request) (string, map[string]string) { return ownerTestRoute, nil },
+	}
 }
 
-// ownerIdempotencyKey is the record key testOwner in acme, bound to no
-// session, files value under.
+// ownerTestRoute is the one route ownerIdempotencyOptions resolves.
+const ownerTestRoute = "test-route"
+
+// ownerIdempotencyKey is the record key a dev-header POST from testOwner in
+// acme files value under.
 func ownerIdempotencyKey(value string) idempotency.Key {
-	return idempotency.Key{TenantID: "acme", Subject: testOwner, Value: value}
+	return idempotency.Key{
+		TenantID: "acme", Subject: testOwner, Source: "dev",
+		Method: http.MethodPost, Route: ownerTestRoute, Value: value,
+	}
 }

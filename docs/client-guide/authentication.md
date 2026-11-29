@@ -96,6 +96,10 @@ Access tokens have a limited lifetime (configured by your identity provider, typ
 
 Best practice: refresh proactively before expiry. Most identity providers include an `expires_in` field in the token response.
 
+A retry with the same `Idempotency-Key` and body after a token refresh replays the stored response, whatever way the client obtained the new token: a refresh at the identity provider, a rotation or a new narrowing on `POST /v1/oauth/token`, or a new login. A stored response is filed under the user and the operation rather than under the token, as [Idempotency](../api/rest.html#idempotency) states.
+
+The gateway clears the `act` claim of an identity-provider token when it accepts the token, because only a Lenny token exchange names an acting party. An actor that the identity provider names therefore appears neither on the caller Lenny sees nor on a token exchanged from the identity-provider token, and the claim grants no access.
+
 ### Token Rotation and Exchange (`/v1/oauth/token`)
 
 For token lifecycle operations inside Lenny (rotating an admin token or minting a narrowed scoped token for an agent service account) Lenny exposes the OAuth token endpoint `POST /v1/oauth/token` compliant with [RFC 6749 §5](https://www.rfc-editor.org/rfc/rfc6749#section-5) and [RFC 8693 (Token Exchange)](https://www.rfc-editor.org/rfc/rfc8693).
