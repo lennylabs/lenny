@@ -9,6 +9,8 @@ name: pr
 # by hand. Restore its original triggers when CI resumes.
 on:
   workflow_dispatch:
+  # Called by nightly.yml; a workflow another workflow calls needs this trigger.
+  workflow_call:
 
 concurrency:
   group: pr-${{ github.ref }}

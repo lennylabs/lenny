@@ -27,6 +27,22 @@ The owner's words, 2026-11-28: "I just want to make sure nothing is lost, and th
 - A records step, which amends the designs of changes that have not been built, does not edit `spec/`. The specification text is written by the build step of the change that owns the behavior, together with its code, so that `spec/` keeps describing what is built.
 - The records step updates the "Specification changes", "Documentation", and "Tests" sections of each change it amends, naming each specification statement the decision alters, including current text in `spec/` that contradicts the decided design. Search `spec/` for every term the decision touches. The step's digest lists each specification statement that will change and the step that will write it. A statement that no planned step owns is filed as an issue.
 
+## Formal models first
+
+The owner's words, 2026-11-28: "code or design changes to areas that are covered by formal tests should first be formally tested". The models under `tests/formal/` and the rules they describe:
+
+- `auditchain`: the per-tenant audit hash chain of §11.7, the in-place redaction of §12.8 with its receipts, the receipt key rotation, and the chain verifiers.
+- `sessionlifecycle`: the session state machine of change 0146, with the delegation rules that change 0175 moved into it from change 0166.
+- `tokenconcurrency`: the token rules of the Token Service under concurrent requests.
+- `tokens`: the Alloy model of the rules that issue, narrow, delegate, impersonate, and revoke bearer tokens.
+- `uploadtokens`: the upload credential of §7.1.
+
+The rules:
+
+- A design change that edits a rule a model describes updates the model and runs the configurations that check that rule before the design is recorded as decided. A counterexample becomes an open decision of the change, with its options and a recommendation, and goes to the owner with the design.
+- A step whose code changes a rule a model describes starts from a model that matches the design it builds. When the model does not match, the step updates the model and runs it first, and the code is written after the model holds or after the owner settles each counterexample. The step's digest names each run: the configuration, the distinct states, the time, and the verdict.
+- Runs follow the rules under "The owner's workstation": one at a time under the lock, 8 workers and a 12 GB heap, at most one hour, and no rerun of a check that a known counterexample already breaks. A configuration that checks the changed rule and needs longer is listed for the owner, and the step asks the owner whether to wait for that run before the code merges.
+
 ## Findings
 
 - File every defect or gap found along the way as an issue under `issues/<CODE>/`, in the form `issues/README.md` gives, including review findings left unfixed, defects that predate the change, and items noted as out of scope (owner's instruction of 2026-11-25). When a change step will fix it, set `status: planned` and `change`, and list it under the step's `closes`.
