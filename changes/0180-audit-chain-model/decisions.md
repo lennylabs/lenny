@@ -2,42 +2,9 @@
 
 ## Open decisions
 
-Each decision below comes from a counterexample of the model ("Model results" in `change.md`). Steps 0180.S2 and 0180.S3 of this change build the fixes that decisions 3 to 7 settle. Step 0180.S2 raised O8, O9, and O10 on 2026-11-28 when it updated the model to decisions 3 and 7; the owner settled them as decisions 8, 9, and 10. Its security review raised O11, which amends the wording of decision 6, and its review of decisions 3 and 8 raised O12 and O13.
+Each decision below comes from a counterexample of the model ("Model results" in `change.md`). Steps 0180.S2 and 0180.S3 of this change build the fixes that decisions 3 to 7 settle. Step 0180.S2 raised O8, O9, and O10 on 2026-11-28 when it updated the model to decisions 3 and 7; the owner settled them as decisions 8, 9, and 10. Its security review raised O11, which amends the wording of decision 6, and its review of decisions 3 and 8 raised O12 and O13; the owner settled them as decisions 11, 12, and 13.
 
-### O11. The SIEM copy of a row marked dead-lettered before its translation (AUDIT-I21)
-
-Decision 6 states that the SIEM copy keeps the original of a row the application role exposes to the redaction. The security review of step 0180.S2 found that this holds only for a row the translator forwarded before its state changed: the translator reads only `pending` and `retry_pending` rows, so a row the application role marks `dead_lettered` while it is still `pending` is never translated and never reaches the SIEM, and no alert reads the `dead_lettered` rows of the table. Step 0180.S2 wrote the narrowed statement into §11.7, §12.8, and the security guide, which option (a) keeps.
-
-Options:
-
-- (a) State it as part of limit L7: the SIEM copy keeps the original of a row the translator forwarded, and a row marked before its translation has no copy.
-- (b) Detect it: alert on a `dead_lettered` row for which the translator recorded no final failure, such as a row whose `retry_count` is below `audit.ocsf.maxAttempts`. The application role also holds `UPDATE` on `retry_count`, so the check needs a record the role cannot write.
-- (c) Option (c) of decision 6: redact only a row for which a dead-letter record exists outside `audit_log`.
-
-Recommendation: (a). The application role writes every audit event, so a compromised role can already withhold or falsify an event before it reaches the SIEM (limit L1); marking a row in the seconds before its translation gives it no capability it lacks as the writer.
-
-### O12. A row with a `created_at` in the future holds the retention sweep (AUDIT-I22)
-
-The security review of step 0180.S2 found that under decision 8 one ordinary row whose `created_at` lies in the future holds every row after it from the sweep until that time passes, because the sweep deletes only below the first ordinary row it keeps. `lenny_app` writes `created_at` as the caller supplies it (`sealAndInsert`), and no trigger bounds it, so a compromised application role, or a replica whose clock runs far ahead, can stop retention for a tenant and keep its rows past `audit.retentionDays` with no alert. Before decision 8 such a row kept only itself. The model's `TsJitter` covers a `created_at` behind the clock only. Step 0180.S2 states the behavior in §16.4 and the configuration reference.
-
-Options:
-
-- (a) The `lenny_audit_immutability` trigger refuses an `INSERT` whose `created_at` is more than a stated skew ahead of `now()`, a documented setting; step 0180.S3 builds it with the trigger's other checks.
-- (b) A gauge of the rows older than the cutoff that the sweep keeps for the prefix rule, per tenant, with an alert when it stays above zero past a threshold.
-- (c) State it as a limit of the roles that write `created_at`.
-
-Recommendation: (a) and (b) together. (a) removes the cause for every role but a superuser, and (b) makes a held sweep visible whatever holds it, the SIEM delivery guard included.
-
-### O13. Check the link of adjacent rows before the start (AUDIT-I23)
-
-The security review of step 0180.S2 proposed checking the link of every pair of rows whose sequence numbers are adjacent, before the start of the link checks too: the sweep deletes a prefix and never removes a row between two adjacent rows it keeps, so such a link holds unless a row was changed. It would detect an unmarked rewrite of a `gdpr.*` row before the start whose successor is adjacent, and an insertion before the start (R15) whose successor survives, without waiting for step 0180.S3. It changes the design of decisions 3 and 8 and needs the model rerun for `NoWindowFalseAlarm` and `NoQueryFalseAlarm`.
-
-Options:
-
-- (a) Keep decision 8 as built: rows before the start are checked alone, and step 0180.S3's stored hash and sequence check close the gaps.
-- (b) Also check the link of adjacent rows before the start, after the model holds it.
-
-Recommendation: (a). Step 0180.S3 closes both gaps for every row whatever its neighbours, and (b) covers only rows whose neighbour survives, at the cost of a second link rule in every verifier.
+None.
 
 ## Decisions
 
@@ -51,3 +18,6 @@ Recommendation: (a). Step 0180.S3 closes both gaps for every row whatever its ne
 8. **Where the verifiers start their link checks, and a sweep that deletes a prefix (O8, AUDIT-I17).** Option (c). The verifiers start their link checks at the first row of the tenant's chain that is not a `gdpr.*` row, and check each row before it alone, its content and its receipt; the start row carries the genesis sentinel only when it is the first value of the tenant's sequence. The retention sweep deletes a row older than the cutoff only below the first row that is not `gdpr.*` and that the sweep keeps, so a row older than the cutoff that follows a younger row stays until the younger row ages out. This is how decision 3 locates "the oldest row the general retention window still holds". It changes `PruneRetention`, the force-drop path, and §16.4. The model holds it where locating the start by `created_at` gives false alarms after a rise of `audit.retentionDays` or on a lagging clock (R12) and when `created_at` runs out of order (R13). Step 0180.S2 builds it. The options not chosen were (a), the oldest row whose `created_at` is at or after now less `audit.retentionDays`, and (b), the first row that is not `gdpr.*` with the sweep unchanged. Owner's answer to AM-6 on the decision page, 2026-11-28: "(c)".
 9. **The trigger refuses an `INSERT` below the tail (O9, AUDIT-I18).** Option (b). The `lenny_audit_immutability` trigger also refuses an `INSERT` whose `sequence_number` is not above every row the tenant's table holds, beside the `prev_hash` check of decision 7, so no role but a superuser writes a row anywhere but after the tail, and no row can be inserted before the start of the link checks (R14, R15). Step 0180.S3 builds it with the trigger's `INSERT` check. The option not chosen was (a), stating the insertion as a limit of the roles that may `INSERT`. Owner's answer to AM-7 on the decision page, 2026-11-28: "(b)".
 10. **The sweep keeps each tenant's newest row (O10, AUDIT-I19).** Option (b). The retention sweep never deletes a tenant's newest row, so an append that read the tail under the advisory lock does not race a sweep deleting it, and the trigger's `INSERT` check of decisions 7 and 9 refuses no legitimate append (R16). A tenant with no new event keeps one row past `audit.retentionDays`. Step 0180.S3 builds it with the trigger's check. The option not chosen was (a), the sweep taking the tenant's advisory lock before its `DELETE`. Owner's answer to AM-8 on the decision page, 2026-11-28: "(b)".
+11. **The SIEM copy of a row marked dead-lettered before its translation (O11, AUDIT-I21).** Option (a). Limit L7 states that the SIEM copy keeps the original of a row the translator forwarded, and that a row the application role marks `dead_lettered` while it is still `pending` or `retry_pending` is never translated and has no copy. The narrowed text of §11.7, §12.8 step 14, and the security guide that step 0180.S2 wrote stands, and AUDIT-I21 closes with that step. The options not chosen were (b), an alert on a `dead_lettered` row for which the translator recorded no final failure, and (c), option (c) of decision 6, a redaction only of a row for which a dead-letter record exists outside `audit_log`. Owner's answer in chat, 2026-11-29, to AM-9: "Go with your recommendations for all the questions you listed, including LS-16".
+12. **A bound on `created_at`, and a gauge of the rows the sweep holds (O12, AUDIT-I22).** Options (a) and (b) together. (a) The `lenny_audit_immutability` trigger refuses an `INSERT` whose `created_at` is more than a stated skew ahead of the database's `now()`, the skew a documented setting, so no role but a superuser writes a row that holds the sweep for longer than the skew. (b) The retention sweep publishes, per tenant, a gauge of the rows older than the cutoff that it keeps, whatever keeps them (the prefix rule, a future `created_at` within the skew, or the SIEM delivery guard), and an alert fires when the gauge stays above zero for longer than a threshold. Step 0180.S3 builds both with the trigger's other checks. The option not chosen was (c), stating the hold as a limit of the roles that write `created_at`. Owner's answer in chat, 2026-11-29, to AM-10, as for decision 11.
+13. **No link check of adjacent rows before the start (O13, AUDIT-I23).** Option (a). Decision 8 stays as built: a row before the start of the link checks is checked alone, and step 0180.S3 closes the gaps that leaves, the stored hash of decision 7 for an unmarked rewrite of such a row and the sequence check of decision 9 for an insertion before the start. AUDIT-I23 closes with step 0180.S3. The option not chosen was (b), checking the link of every pair of rows with adjacent sequence numbers before the start too. Owner's answer in chat, 2026-11-29, to AM-11, as for decision 11.

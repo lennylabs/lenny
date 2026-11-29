@@ -1,6 +1,6 @@
 # A formal model of the audit chain and redaction receipts
 
-Status: `In progress`, revision 5, 2026-11-28.
+Status: `In progress`, revision 6, 2026-11-29.
 
 ## Problem
 
@@ -95,6 +95,17 @@ A row holds the hashed columns of §11.7 item 3 that differ between rows: `prev_
 - **L6.** The operator keeps each retired receipt key in `audit.retiredReceiptKeyIds` for `audit.gdprRetentionDays`, as §12.8 states; a key left out makes its receipts read `broken` (`rotation_unlisted`).
 - **L7.** The application role decides which rows are dead-lettered, so it can expose an ordinary row to the redaction (R9); §11.7 and §12.8 state it, as decision 6 settles, and the SIEM copy keeps the original.
 
+### Step 0180.S3: the trigger's checks, the newest row, and the held sweep
+
+Step 0180.S3 builds decisions 7, 9, 10, 12, and 13 together.
+
+- **The trigger's `INSERT` checks (decisions 7, 9, and 12).** The `lenny_audit_immutability` trigger refuses an `INSERT` whose `prev_hash` differs from the tail's stored hash, whose `sequence_number` is not above every row the tenant holds, or whose `created_at` is more than the stated skew ahead of the database's `now()`. The skew is a documented setting, proposed as `audit.maxCreatedAtSkewSeconds`, default `300`, which covers the clock difference between a gateway replica and the database; deferred writes and buffered writes carry a `created_at` in the past and are not affected. No role the trigger guards can change the value it reads: the step's design settles how the value reaches the trigger, for example a settings row that only the migration role writes, as decision 7 left the filling of the stored hash to the step. A refused `INSERT` fails the append as an audit write failure, as a refused `prev_hash` does.
+- **The newest row (decision 10).** The retention sweep and the forced drop never delete a tenant's newest row.
+- **The held-rows gauge and its alert (decision 12).** After each sweep of a tenant, the sweep sets a gauge, proposed as `lenny_audit_retention_held_rows` with a `tenant_id` label, to the number of the tenant's rows that are not `gdpr.*`, are older than the cutoff, and remain, other than the tenant's newest row, which decision 10 keeps: rows the prefix rule holds after a younger row, rows held by a `created_at` within the skew, and rows the SIEM delivery guard holds. A tenant that has never held a row creates no series, and a tenant whose count returns to zero is set to zero once, as `lenny_audit_partition_drop_blocked` does. An alert, proposed as `AuditRetentionHeld` (warning), fires when the gauge stays above zero for longer than a threshold, proposed as the setting `audit.retentionHeldAlertAfter`, default `24h`; a hold by the SIEM delivery guard also fires `AuditPartitionDropBlocked`, which names its cause, and the runbook of the new alert tells the two apart. Leaving the newest row out keeps a tenant with no new event from firing the alert.
+- **The gaps decision 13 leaves to this step.** The stored hash checks the content of a `gdpr.*` row before the start of the link checks (AUDIT-I9, AUDIT-I23), and the sequence check refuses an insertion before the start (AUDIT-I18, AUDIT-I23).
+
+The names and defaults marked "proposed" are the records step's proposal; the build step confirms or changes them and lists its choice among the defaults of its digest.
+
 ## Specification and non-specification changes
 
 Step 0180.S1 changed no specification. The model and its runner are non-specification files under `tests/formal/auditchain/`. A confirmed counterexample becomes an open decision of this change and an issue under `issues/AUDIT/`. The fixes that decisions 3 to 10 settle land in steps 0180.S2 and 0180.S3, which edit these statements:
@@ -107,8 +118,12 @@ Step 0180.S1 changed no specification. The model and its runner are non-specific
 | §12.3, **Startup chain-continuity check** | The window check starts its link checks at the first row that is not `gdpr.*` when its window reaches it, reading that row's sequence number in the statement that reads the window. | 3, 8 | S2 |
 | §12.8 step 14 and **`RedactionReceipt` schema** | The verifier reads rows and receipts in one snapshot; the rotation in two rollouts; the application role's control of the dead-letter state. | 4, 5, 6 | S2 (built) |
 | §16.4, **Audit retention deletes a prefix of the chain** (new) | The sweep, and the force-drop path, delete a row older than the cutoff only below the first row that is not `gdpr.*` and that they keep; a future-dated or SIEM-held row holds the rows after it. | 8 | S2 |
-| §16.4, **Audit retention deletes a prefix of the chain** | The sweep never deletes a tenant's newest row. | 10 | S3 |
-| §11.7 item 3, **Concurrency control for `prev_hash`** | The trigger refuses an `INSERT` whose `prev_hash` differs from the tail's stored hash, and one whose `sequence_number` is not above every row the tenant holds. | 7, 9 | S3 |
+| §16.4, **Audit retention deletes a prefix of the chain** | The sweep never deletes a tenant's newest row. The sentence "A row whose `created_at` lies in the future holds every row after it until that time passes" changes to a row within the stated skew; the sweep publishes the held-rows gauge. | 10, 12 | S3 |
+| §11.7 item 3, **Concurrency control for `prev_hash`** | The trigger refuses an `INSERT` whose `prev_hash` differs from the tail's stored hash, one whose `sequence_number` is not above every row the tenant holds, and one whose `created_at` is more than the stated skew ahead of `now()`. | 7, 9, 12 | S3 |
+| §11.7 item 3, **Authoritative total order** | "`created_at` ... may be non-monotonic under NTP correction or database clock jumps" gains the bound the trigger sets ahead of `now()`. | 12 | S3 |
+| §16.1, the audit metrics | The held-rows gauge. | 12 | S3 |
+| §16.5, the alerting rules | The held-rows alert, its threshold, and its relation to `AuditPartitionDropBlocked`. | 12 | S3 |
+| §12.8, **GDPR erasure receipt retention** | `gdpr.*` rows after a held row stay past `audit.gdprRetentionDays`, bounded by the skew for a future `created_at`. | 12 | S3 |
 | §11.7 item 3 and §12.8 | The stored hash of each row, the verifiers' comparison with it, and the external verification. | 7 | S3 |
 
 ## Documentation
@@ -124,11 +139,19 @@ Step 0180.S2 edits:
 - `docs/operator-guide/lenny-ctl.md` and `docs/operator-guide/troubleshooting.md`, where they describe the forced partition drop: it keeps a row past its retention after a younger row (decision 8).
 - `docs/runbooks/audit-chain-gap.md`: a row after a sweep reads as the start of the checked chain rather than as a break.
 
-Step 0180.S3 edits the security guide and the external verification procedure for the stored hash and the trigger's checks, and the retention description for the newest row the sweep keeps (decision 10).
+Step 0180.S3 edits:
+
+- `docs/operator-guide/security.md` and the external verification procedure in `docs/operator-guide/audit-ocsf.md`: the stored hash and the trigger's checks, the bound on `created_at` among them (decisions 7, 9, and 12).
+- `docs/reference/configuration.md`: the skew setting and the alert threshold, with their defaults, and the `audit.retentionPreset` entry, for the newest row the sweep keeps and the bound on a future `created_at` (decisions 10 and 12).
+- `docs/reference/metrics.md` and `docs/alerting/rules.yaml`: the held-rows gauge and its alert (decision 12).
+- A runbook for the held-rows alert under `docs/runbooks/`, which tells a hold by the prefix rule, a future `created_at`, and the SIEM delivery guard apart, and `docs/operator-guide/troubleshooting.md` and `docs/operator-guide/lenny-ctl.md` where they describe the forced drop (decisions 10 and 12).
+- `docs/runbooks/audit-chain-gap.md`: an `INSERT` refused by the trigger (decisions 7, 9, and 12).
+
+The generated catalogues `spec/catalogs/metrics.md`, `alerts.md`, and `settings.md` stay empty until the audit pages move to definition blocks; the gauge, the alert, and the settings are stated in §16.1, §16.5, and the configuration reference until then.
 
 ## Tests
 
-The model's checks are the design tests, and their results are recorded in this file per configuration, as 0169 records its results. Step 0180.S2 adds unit and component tests of the start of the link checks after a sweep (a kept `gdpr.*` row leaves the window check and the query verifier passing; the oldest remaining row reads intact; a row before the start is checked alone), of the sweep that deletes a prefix (a row older than the cutoff after a younger kept row stays; a sweep over `created_at` out of order leaves no hole after the first kept row), and of the one-snapshot read (a redaction committed during the read reads whole). Step 0180.S3 adds the tests its entry in `steps.md` lists.
+The model's checks are the design tests, and their results are recorded in this file per configuration, as 0169 records its results. Step 0180.S2 adds unit and component tests of the start of the link checks after a sweep (a kept `gdpr.*` row leaves the window check and the query verifier passing; the oldest remaining row reads intact; a row before the start is checked alone), of the sweep that deletes a prefix (a row older than the cutoff after a younger kept row stays; a sweep over `created_at` out of order leaves no hole after the first kept row), and of the one-snapshot read (a redaction committed during the read reads whole). Step 0180.S3 adds the tests its entry in `steps.md` lists: among them, for decision 12, an `INSERT` beyond the skew is refused and one within it is not (component, against the trigger), the gauge counts the rows past the cutoff the sweep keeps and creates no series for a tenant that never held one (unit and component), and the alert rule fires on a gauge above zero past its threshold (unit, the rules package; docs tier, its runbook). The model gains the checks its entry lists.
 
 ## Model results
 

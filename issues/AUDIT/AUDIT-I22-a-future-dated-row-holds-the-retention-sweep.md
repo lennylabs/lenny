@@ -1,9 +1,10 @@
 ---
 id: AUDIT-I22
-status: open
+status: planned
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0180.S3
 ---
 
 # A row whose created_at lies in the future holds every later row from the retention sweep
@@ -26,4 +27,4 @@ A compromised application role, or a gateway replica whose clock runs far ahead,
 
 ## Suggested resolution
 
-Change 0180, open decision O12.
+Change 0180, decision 12, which step 0180.S3 builds.

@@ -1,9 +1,10 @@
 ---
 id: AUDIT-I21
-status: open
+status: planned
 kind: question
 severity: medium
 requirements: []
+change: 0180.S2
 ---
 
 # A row the application role marks dead_lettered before the translator reads it never reaches the SIEM, so its redaction leaves no copy
@@ -25,4 +26,4 @@ A compromised application role can mark a row `dead_lettered` while it is still 
 
 ## Suggested resolution
 
-Change 0180, open decision O11.
+Change 0180, decision 11: the narrowed limit L7 that step 0180.S2 wrote into §11.7, §12.8 step 14, and the security guide.

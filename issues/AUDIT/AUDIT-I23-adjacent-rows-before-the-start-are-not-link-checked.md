@@ -1,9 +1,10 @@
 ---
 id: AUDIT-I23
-status: open
+status: planned
 kind: question
 severity: low
 requirements: []
+change: 0180.S3
 ---
 
 # The verifiers do not check the link between adjacent rows before the start of the link checks
@@ -24,4 +25,4 @@ An unmarked rewrite of a `gdpr.*` row before the start, and an insertion before 
 
 ## Suggested resolution
 
-Change 0180, open decision O13.
+Change 0180, decision 13, which step 0180.S3 builds.
