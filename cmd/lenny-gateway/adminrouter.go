@@ -572,7 +572,10 @@ func (w *gatewayWiring) buildAdminRouter(
 			artifactHolds = w.artifactCatalog
 		}
 		erasureTerm := admin.SessionTerminator{Store: w.sessions, Force: sessionSrv.AdminSeam(nil)}
-		erasureRunner := erasurejob.NewRunner(erasureJobs, erasureOrch, nil).
+		// The runner stamps completed_at from the injected clock, as the
+		// periodic quota checkpoint stamps its pass start, so the chaos
+		// clock offset reaches both sides of the completed-erasure check.
+		erasureRunner := erasurejob.NewRunner(erasureJobs, erasureOrch, func() time.Time { return clockinject.Now().UTC() }).
 			WithFailureObserver(gwMetrics.IncErasureJobFailed).
 			// spec: §12.8 — the per-job duration histogram for
 			// erasure-throughput / SLA monitoring.

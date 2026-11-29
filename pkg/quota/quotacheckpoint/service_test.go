@@ -63,12 +63,14 @@ func (f *fakeCounter) RestoreTenantRollupWindow(_ context.Context, tenant string
 // fakeStore is an in-memory quotacheckpoint.Store keyed by the table PK.
 // restricted holds the tenant|user pairs whose processing is restricted,
 // which WriteUnlessRestricted skips; writes and fencedWrites count the calls
-// of each write path.
+// of each write path, and completedSince records the completed-erasure
+// cutoff of the last fenced write.
 type fakeStore struct {
-	rows         map[string]quotacheckpoint.Row
-	restricted   map[string]bool
-	writes       int
-	fencedWrites int
+	rows           map[string]quotacheckpoint.Row
+	restricted     map[string]bool
+	writes         int
+	fencedWrites   int
+	completedSince time.Time
 }
 
 func newFakeStore() *fakeStore {
@@ -79,8 +81,9 @@ func pk(r quotacheckpoint.Row) string {
 	return r.TenantID + "|" + r.Scope + "|" + r.SubjectID + "|" + r.Period + "|" + r.WindowLabel
 }
 
-func (s *fakeStore) WriteUnlessRestricted(_ context.Context, rows []quotacheckpoint.Row) error {
+func (s *fakeStore) WriteUnlessRestricted(_ context.Context, rows []quotacheckpoint.Row, completedSince time.Time) error {
 	s.fencedWrites++
+	s.completedSince = completedSince
 	for _, r := range rows {
 		if r.Scope == quotacheckpoint.ScopeUser && s.restricted[r.TenantID+"|"+r.SubjectID] {
 			continue
@@ -390,5 +393,64 @@ func TestPeriodicCheckpointSkipsARestrictedUserAndTheFinalCheckpointDoesNot(t *t
 	}
 	if r, ok := store.rows["acme|user|alice@acme.com|hourly|"+hour]; !ok || r.TokenTotal != 100 {
 		t.Errorf("alice row after the final checkpoint = %+v (present %v), want token_total 100", r, ok)
+	}
+}
+
+// listingSubjects is a SubjectLister that records how many times clock
+// had been read when the pass listed its subjects.
+type listingSubjects struct {
+	subjects    fakeSubjects
+	clockReads  *int
+	readsAtList int
+}
+
+func (l *listingSubjects) ListActiveSubjects(ctx context.Context) ([]quotacheckpoint.Subject, error) {
+	l.readsAtList = *l.clockReads
+	return l.subjects.ListActiveSubjects(ctx)
+}
+
+// TestPeriodicCheckpointPassesAPassStartTakenBeforeItListsItsSubjects pins
+// the cutoff the periodic pass hands the fenced write: the completed-erasure
+// cutoff is a clock reading taken before the pass listed its subjects, minus
+// the pipeline wait margin, so an erasure that completes after any counter
+// read of the pass completes at or after the pass start. With no margin the
+// cutoff is the pass start itself.
+//
+// spec: §12.8 (Lifecycle fence and drain), §11.2
+func TestPeriodicCheckpointPassesAPassStartTakenBeforeItListsItsSubjects(t *testing.T) {
+	t.Parallel()
+	for _, margin := range []time.Duration{30 * time.Second, 0} {
+		cnt := newFakeCounter()
+		cnt.m[counterKey{"acme", "alice@acme.com", quota.ResetHourly}] = 100
+		store := newFakeStore()
+		reads := 0
+		// Each clock read returns a time one second later than the last.
+		tick := func() time.Time {
+			reads++
+			return fixedNow.Add(time.Duration(reads) * time.Second)
+		}
+		lister := &listingSubjects{subjects: fakeSubjects{{TenantID: "acme", UserID: "alice@acme.com"}}, clockReads: &reads}
+		svc := &quotacheckpoint.Service{
+			Store:              store,
+			Subjects:           lister,
+			Periods:            fakePeriods{},
+			Reader:             cnt,
+			Now:                tick,
+			PipelineWaitMargin: margin,
+		}
+
+		svc.Checkpoint(context.Background())
+		if store.fencedWrites != 1 {
+			t.Fatalf("margin %v: fenced writes = %d, want 1", margin, store.fencedWrites)
+		}
+		if lister.readsAtList < 1 {
+			t.Fatalf("margin %v: the pass read its clock %d times before it listed its subjects, want at least once", margin, lister.readsAtList)
+		}
+		start := store.completedSince.Add(margin)
+		read := int(start.Sub(fixedNow) / time.Second)
+		if !fixedNow.Add(time.Duration(read)*time.Second).Equal(start) || read < 1 || read > lister.readsAtList {
+			t.Errorf("margin %v: cutoff %v plus the margin is %v, want a clock reading taken before the listing (reads 1..%d)",
+				margin, store.completedSince, start, lister.readsAtList)
+		}
 	}
 }

@@ -97,6 +97,7 @@ func TestPeriodicCheckpointAfterErasureLeavesNoQuotaRowForTheUser(t *testing.T) 
 		"0002_rls_immutability_roles.up.sql",
 		"0003_users.up.sql",
 		"0009_user_processing_restriction.up.sql",
+		"0042_erasure_jobs_processing_restriction_trigger.up.sql",
 		"0119_token_usage_checkpoint.up.sql",
 	)
 	insertTenant(t, ctx, pool, "acme")
@@ -176,7 +177,7 @@ func TestPeriodicCheckpointAfterErasureLeavesNoQuotaRowForTheUser(t *testing.T) 
 	err = store.WriteUnlessRestricted(ctx, []quotacheckpoint.Row{
 		{TenantID: "acme", Scope: quotacheckpoint.ScopeTenant, SubjectID: "", Period: string(quota.ResetHourly), WindowLabel: label, TokenTotal: 999},
 		{TenantID: "acme", Scope: quotacheckpoint.ScopeUser, SubjectID: "bob", Period: string(quota.ResetHourly), WindowLabel: label, TokenTotal: 999},
-	})
+	}, now)
 	if err == nil {
 		t.Fatal("WriteUnlessRestricted with a failing marker read = nil, want an error")
 	}
@@ -217,7 +218,7 @@ func assertFencedWriteWaitsForTheRestriction(t *testing.T, ctx context.Context, 
 	go func() {
 		done <- store.WriteUnlessRestricted(ctx, []quotacheckpoint.Row{
 			{TenantID: tenantID, Scope: quotacheckpoint.ScopeUser, SubjectID: subject, Period: string(quota.ResetHourly), WindowLabel: label, TokenTotal: 77},
-		})
+		}, time.Now())
 	}()
 
 	waitDeadline := time.Now().Add(20 * time.Second)

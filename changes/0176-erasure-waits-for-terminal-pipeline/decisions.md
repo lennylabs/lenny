@@ -2,7 +2,12 @@
 
 ## Open decisions
 
-None.
+- **O10. Another replica's fail-open accumulator can restore an erased user's Redis counter after the erasure completed ([ERASE-I17](../../issues/ERASE/ERASE-I17-failopen-accumulator-of-other-replicas-restores-erased-user-counter.md)).** Raised on 2026-11-29 by the security review of step 0176.S4; the gap predates the step. The erasure job erases only the fail-open accumulator of the replica that runs it (`buildQuotaEraser` in `cmd/lenny-gateway/quota_erasure_wiring.go`), and the quota checkpoint reconciler runs on every replica and restores every per-user window of its accumulator through `RestoreUserWindow` (`reconcileNoCheckpointWindows` in `pkg/quota/quotacheckpoint/service.go`) without reading `processing_restricted` or the user's erasure jobs. A Redis-recovery edge, or an operator reconcile on a replica that served the user's sessions, after the receipt recreates `t:{tenant}:quota:tokens:{user}:{window}` under the raw user id until the window's TTL; when the user id is active again more than one pipeline wait margin after the job completed, the periodic quota checkpoint makes it a durable `token_usage_checkpoint` row that nothing deletes. Options:
+  - (a) The reconcile reads the user's marker and completed erasure jobs on the primary before each per-user restore, as the periodic checkpoint's write does under decisions 10 and 11, and skips a user whose processing is restricted or whose erasure job completed at or after the start of the accumulated window.
+  - (b) Fan the accumulator's `DeleteByUser` out to every replica with an acknowledgement the erasure job waits on before it verifies, as ERASE-I4 suggests for the billing buffer.
+  - (c) State the residue in §12.8 *Periodic writers.*
+
+  Recommendation: (a). It reuses the fence of step 0176.S4 and needs no protocol between replicas; (b) adds a protocol that ERASE-I4 has not settled, and (c) leaves a durable row keyed to the raw user id. No step owns the fix until the owner answers.
 
 ## Decisions
 
