@@ -1,6 +1,6 @@
 # Idempotency keys scoped by principal
 
-Status: `In progress`, revision 15, 2026-11-27.
+Status: `Implemented`, revision 15, 2026-11-28.
 
 ## Problem
 
@@ -8,13 +8,13 @@ The gateway keyed each stored idempotent response by tenant and key alone, so a 
 
 Steps 0178.S1 and 0178.S2 landed the scope by tenant, subject, and bound session, and the deletion of a user's records by user erasure. The reviews of open decisions O4 and O8 then found further gaps:
 
-- The platform-admin impersonation bearer and the playground bearer carry no `act` claim and no `session_id` claim, so they share the user's records, including a create response that restores the upload token ([APICONV-I3](../../issues/APICONV/APICONV-I3-impersonation-and-playground-bearers-share-the-users-idempotency-scope.md)).
-- A token that another caller narrows for the user carries nothing the scope separates ([APICONV-I7](../../issues/APICONV/APICONV-I7-token-narrowed-by-another-caller-shares-the-subjects-idempotency-scope.md)).
-- An IdP token keeps its `act` claim through normalization, so an IdP can name an acting party that no Lenny mint wrote ([AUTHN-I2](../../issues/AUTHN/AUTHN-I2-idp-act-claim-survives-normalization.md)).
-- The REST key ignores the route, so one key with equal bodies on two routes or two sessions replays one operation's response for the other ([APICONV-I5](../../issues/APICONV/APICONV-I5-rest-idempotency-key-ignores-the-route.md)).
-- A replay returns a stored response without the checks the operation runs before it executes ([APICONV-I6](../../issues/APICONV/APICONV-I6-idempotency-replay-skips-the-handler-gates.md)), and the middleware stores refusals whose condition can clear ([APICONV-I8](../../issues/APICONV/APICONV-I8-idempotency-stores-refusals-that-can-clear.md)).
-- The idempotency middleware wraps the client listener's mux, so a replay returns before the request pipeline runs its permission gate and its ownership check, on every stored route ([APICONV-I13](../../issues/APICONV/APICONV-I13-idempotency-replay-skips-the-pipelines-permission-and-ownership-checks.md)).
-- `/mcp` is a stored path, so a JSON-RPC call with an `Idempotency-Key` header stores the result of any edge MCP tool, including read tools such as `download_artifact`, and replays it to another credential of the subject without the tool's own checks ([APICONV-I14](../../issues/APICONV/APICONV-I14-mcp-read-tool-results-are-stored-and-replayed-without-the-tools-checks.md)).
+- The platform-admin impersonation bearer and the playground bearer carry no `act` claim and no `session_id` claim, so they share the user's records, including a create response that restores the upload token ([APICONV-I3](../../issues/closed/APICONV/APICONV-I3-impersonation-and-playground-bearers-share-the-users-idempotency-scope.md)).
+- A token that another caller narrows for the user carries nothing the scope separates ([APICONV-I7](../../issues/closed/APICONV/APICONV-I7-token-narrowed-by-another-caller-shares-the-subjects-idempotency-scope.md)).
+- An IdP token keeps its `act` claim through normalization, so an IdP can name an acting party that no Lenny mint wrote ([AUTHN-I2](../../issues/closed/AUTHN/AUTHN-I2-idp-act-claim-survives-normalization.md)).
+- The REST key ignores the route, so one key with equal bodies on two routes or two sessions replays one operation's response for the other ([APICONV-I5](../../issues/closed/APICONV/APICONV-I5-rest-idempotency-key-ignores-the-route.md)).
+- A replay returns a stored response without the checks the operation runs before it executes ([APICONV-I6](../../issues/closed/APICONV/APICONV-I6-idempotency-replay-skips-the-handler-gates.md)), and the middleware stores refusals whose condition can clear ([APICONV-I8](../../issues/closed/APICONV/APICONV-I8-idempotency-stores-refusals-that-can-clear.md)).
+- The idempotency middleware wraps the client listener's mux, so a replay returns before the request pipeline runs its permission gate and its ownership check, on every stored route ([APICONV-I13](../../issues/closed/APICONV/APICONV-I13-idempotency-replay-skips-the-pipelines-permission-and-ownership-checks.md)).
+- `/mcp` is a stored path, so a JSON-RPC call with an `Idempotency-Key` header stores the result of any edge MCP tool, including read tools such as `download_artifact`, and replays it to another credential of the subject without the tool's own checks ([APICONV-I14](../../issues/closed/APICONV/APICONV-I14-mcp-read-tool-results-are-stored-and-replayed-without-the-tools-checks.md)).
 - The replay of a session-creating route skips the create's own authorization checks beyond the creating-caller check, such as the permission gate, the §10.6 environment admission, and the playground's runtime boundary, and the replay of `lenny/delegate_task` runs only the creating-caller check.
 
 Decision 8 scoped each record by the rotation chain of the bearer, so that only the credential that stored a response, or its self-rotation, replays it. The chain exists to protect one value, the `uploadToken` in a create response. Building it showed its costs: a retry after a re-login, a re-narrowing, or `exp` runs the operation again (decision 9 and step 0178.S5); an IdP token's chain names a client application rather than a party (decisions 10 and 11, and the open decisions O11 and O12 they raised); and a deny-list of client claims cannot be complete, because it omits `nonce` and any claim an identity provider lets a client set.
@@ -149,7 +149,7 @@ Step 0178.S3 merges to `main` only with or after step 0182.S1. Without 0182.S1, 
 - **0138's removal of the MCP `idempotencyKey`.** When 0138 removes the MCP API, the `idempotencyKey` tool argument, the MCP hook, and the `/mcp` storage allow-list leave with it, and the pod-path platform tools lose §11.5 deduplication. A runtime then deduplicates child creation through DP-1's `session.create` key, and a client through the REST `Idempotency-Key`. The `agent` source stays for any pod-path call that reaches a REST route with the header.
 - **0138 R5.** R5, the "Idempotency [design]" paragraph, and the §11.5 row of 0138's table of specification changes state the scope of decision 8, with the rotation chain. Under decision 12, the scope in all three becomes the record scope of IP-1: the bound session of decision 3 stays, R5 keeps its effective audience and its operation check, and the chain sentences and the `clientRef` note about a change of chain leave R5. Revision 18 of 0138 makes that edit.
 - **0182.** Decision 1 of change 0182 chose design C for both changes; decisions 12 to 17 here state what it means for this change.
-- **0183.** Change [0183](../0183-lenny-ops-idempotency/change.md) redesigns the `lenny-ops` records to align with design C and, under its open decision O2, builds them on `idempotencymw` after step 0178.S4 lands. [APICONV-I20](../../issues/APICONV/APICONV-I20-gateway-idempotency-final-write-uses-the-request-context.md), the gateway's final write on the request context, stays with this change, and open decision O21 asks whether step 0178.S4 takes it.
+- **0183.** Change [0183](../0183-lenny-ops-idempotency/change.md) redesigns the `lenny-ops` records to align with design C and, under its open decision O2, builds them on `idempotencymw` after step 0178.S4 lands. [APICONV-I20](../../issues/closed/APICONV/APICONV-I20-gateway-idempotency-final-write-uses-the-request-context.md), the gateway's final write on the request context, stays with this change, and open decision O21 asks whether step 0178.S4 takes it.
 
 ## Worked example
 

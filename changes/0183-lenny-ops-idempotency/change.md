@@ -26,7 +26,7 @@ The change covers the `lenny-ops` idempotency records of §25.4 "Idempotency": w
 
 It leaves out:
 
-- The gateway's idempotency records, which change 0178 states. [APICONV-I20](../../issues/APICONV/APICONV-I20-gateway-idempotency-final-write-uses-the-request-context.md), the gateway's final write on the request context, belongs to 0178 rather than to this change: the defect is in `idempotencymw`, which steps 0178.S3 and 0178.S4 are rewriting on their branch, and a gateway fix should not wait for the `lenny-ops` redesign. Open decision O21 of 0178 asks whether step 0178.S4 takes it. When this change builds `lenny-ops` on `idempotencymw` (open decision O2, option (a)), `lenny-ops` inherits the fix.
+- The gateway's idempotency records, which change 0178 states. [APICONV-I20](../../issues/closed/APICONV/APICONV-I20-gateway-idempotency-final-write-uses-the-request-context.md), the gateway's final write on the request context, belongs to 0178 rather than to this change: the defect is in `idempotencymw`, which steps 0178.S3 and 0178.S4 are rewriting on their branch, and a gateway fix should not wait for the `lenny-ops` redesign. Open decision O21 of 0178 asks whether step 0178.S4 takes it. When this change builds `lenny-ops` on `idempotencymw` (open decision O2, option (a)), `lenny-ops` inherits the fix.
 - The lifetime half of APICONV-I15 and a size limit on the gateway's stored responses, which stay with APICONV-I15.
 - The kind `webhook_delivery_pending` of OPSREM-I1, which is the delivery store's and has no idempotency record.
 - The backups taken before the change lands. No deployment of Lenny exists outside the project, so no operator outside the project holds such a backup (open decision O4).

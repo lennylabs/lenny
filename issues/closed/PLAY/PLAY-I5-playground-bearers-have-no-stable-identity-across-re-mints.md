@@ -1,10 +1,12 @@
 ---
 id: PLAY-I5
-status: planned
+status: closed
 change: 0178.S3
 kind: spec-defect
 severity: low
 requirements: []
+closed: fixed
+closed-by: 0178.S3
 ---
 
 # Playground bearers in apiKey and dev modes have no stable identity across re-mints

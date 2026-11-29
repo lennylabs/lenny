@@ -1,10 +1,12 @@
 ---
 id: APICONV-I13
-status: planned
+status: closed
 kind: build-gap
 severity: medium
 requirements: []
 change: 0178.S4
+closed: fixed
+closed-by: 0178.S4
 ---
 
 # An idempotent replay of a session route skips the request pipeline's permission gate and ownership check

@@ -1,10 +1,12 @@
 ---
 id: APICONV-I2
-status: planned
+status: closed
 change: 0178.S3
 kind: build-gap
 severity: low
 requirements: []
+closed: fixed
+closed-by: 0178.S3
 ---
 
 # The MCP idempotency hook refuses an idempotencyKey of fewer than 128 characters because the cap counts the tool prefix
