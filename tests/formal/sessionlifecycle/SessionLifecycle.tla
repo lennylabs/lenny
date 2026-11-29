@@ -42,6 +42,7 @@ CONSTANTS
   WakeOnExpired,  \* whether the parents' wakeOn holds the kind expired
   RootOpes,       \* the root's onParentEnd values in play: a nonempty subset of {"close_all", "let_finish"}
   WithExpiry,     \* whether the expiry timers of SL-10 fire (Expire); FALSE narrows a configuration to other concerns
+  WithSessionAge, \* whether maxSessionAge may expire a running or idle session (AgeOut) when WithExpiry is FALSE
   TrackActor      \* whether the state records the actor of the last step, which OnlyRootClientLifts reads
 
 (***************************************************************************)
@@ -713,6 +714,15 @@ Expire(s, why) ==
   /\ ss' = FinishIn(ss, s, "expired", TRUE, ExpiryKind)
   /\ UNCHANGED n
 
+\* maxSessionAge expires a running or idle session (SL-10 "Timers").  With WithSessionAge it is a step
+\* of its own, which FairSpecWake makes weakly fair, so the live sessions that hold the cap's places
+\* do not hold them for ever (decision 20 of 0175, which settled O15 after counterexample R8).
+AgeOut(s) ==
+  /\ WithSessionAge
+  /\ ss[s].st \in {"running", "idle"}
+  /\ ss' = FinishIn(ss, s, "expired", TRUE, ExpiryKind)
+  /\ UNCHANGED n
+
 \* A non-retryable failure (SL-2).
 Fail(s) ==
   /\ n.kill < MaxKill /\ NonTerm(ss[s].st)
@@ -777,7 +787,7 @@ GatewayStep(s) ==
   \/ StartCommit(s) \/ Deliver(s) \/ IdleClock(s) \/ WakeDormant(s) \/ PodLoss(s)
   \/ PodRelease(s) \/ RestoreStart(s) \/ RestoreCommit(s) \/ RetriesOut(s) \/ Repoint(s)
   \/ AncestorLive(s) \/ Unfreeze(s) \/ Sweep(s) \/ SweepStamp(s) \/ ExtLimit(s)
-  \/ (\E w \in Why : Expire(s, w)) \/ Fail(s)
+  \/ (\E w \in Why : Expire(s, w)) \/ AgeOut(s) \/ Fail(s)
   \/ Cascade(s) \/ CascadeTimeout(s)
 
 Next ==
@@ -816,7 +826,9 @@ FairSpec ==
                   /\ SF_vars(AncestorLive(s) /\ by' = Actor("gateway"))
 
 \* FairSpec with strong fairness of backlog resume and of the wake of a dormant session, which
-\* L6 needs, and weak fairness of the tree resume's end of a frozen interval, which L7 needs.
+\* L6 needs, weak fairness of the tree resume's end of a frozen interval, which L7 needs, and weak
+\* fairness of AgeOut, which stands for the bound maxSessionAge puts on the sessions that hold the
+\* cap's places, so that L3 and L6 can rely on room returning (decision 20 of 0175).
 \* The configurations of the cascade use FairSpec, whose fewer fairness conditions keep TLC's
 \* liveness check short.
 FairSpecWake ==
@@ -824,6 +836,7 @@ FairSpecWake ==
   /\ \A s \in S : /\ SF_vars(Backlog(s) /\ by' = Actor("backlog"))
                   /\ SF_vars(WakeDormant(s) /\ by' = Actor("gateway"))
                   /\ WF_vars(Unfreeze(s) /\ by' = Actor("gateway"))
+                  /\ WF_vars(AgeOut(s) /\ by' = Actor("gateway"))
 
 (***************************************************************************)
 (* Properties.  README.md states each in plain words.                     *)
