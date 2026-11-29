@@ -9,6 +9,7 @@ The model is a design check. No tier of `lenny-test` runs it, and no Go test rea
 | Source | Branch | Commit |
 | :-- | :-- | :-- |
 | §7.1 **`uploadToken` format and security properties** and §7.4 **Upload authorization:**, as step 0182.S1 edits them; §12.3 **Upload token columns.**; migration `0208_sessions_upload_phase`; `pkg/gateway/core/session/sessionserver` (`upload_seam.go`, `upload_digest.go`, `create.go`, `create_and_start.go`, `derive.go`, `replay.go`, `finalize_handler.go`); `pkg/gateway/uploadhandler/upload.go`; and `pkg/session/sessionstore` with its `pgstore` and `memstore` | `main` | `a20cf2e73` |
+| §7.1 **Single-use invalidation:**, as step 0182.S2 of change 0182 restates it per session (decision 4 of change 0179); the code the row above names is unchanged by that step | `change/0182.S2-retire-restore-and-key-ring` | `1d6981745` |
 
 Step 0182.S2 of change 0182 removed the ring of signing keys of the `upload-token` purpose that §7.1 described until then. No upload token was signed with those keys after step 0182.S1, and the verification read none of them, so the model never included the ring. Step 0182.S2 also restated §7.1 **Single-use invalidation:** so that single use holds per session (decision 4 of change 0179), which the properties below follow. A change that lands a different version of these rules compares it with the table above and edits the model where they differ.
 

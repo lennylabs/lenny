@@ -85,7 +85,7 @@ func (s *AWSServer) KeyID() string { return awsKeyID }
 // platformKEKAliases are the platform-scoped KEK aliases a gateway seals
 // under: the §4.9 credential-lease KEK of the Postgres lease store. An AWS
 // provider refuses an alias its map does not name, so a gateway started
-// against the server without them exits during startup.
+// against the server without it exits during startup.
 var platformKEKAliases = []string{"platform:credential-leases"}
 
 // signingAliases are the asymmetric signing aliases a gateway loads at
