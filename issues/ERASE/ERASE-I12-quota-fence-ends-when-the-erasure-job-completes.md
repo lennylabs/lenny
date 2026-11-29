@@ -1,9 +1,10 @@
 ---
 id: ERASE-I12
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0176.S4
 ---
 
 # The periodic quota checkpoint's fence ends when the erasure job completes, so a late write can recreate the erased user's row
@@ -26,4 +27,4 @@ A pass that read the user's counter before the job's `QuotaStore` step, and whos
 
 ## Suggested resolution
 
-Open decision O8 of change [0176](../../changes/0176-erasure-waits-for-terminal-pipeline/decisions.md).
+Decision 10 of change [0176](../../changes/0176-erasure-waits-for-terminal-pipeline/decisions.md), the owner's answer to EW-9 of 2026-11-28, option (a): the periodic pass records the time it started before it lists its subjects, and its write transaction also skips a user who has an erasure job whose `completed_at` is at or after that time. Step 0176.S4 builds it.
