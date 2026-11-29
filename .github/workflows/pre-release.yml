@@ -94,6 +94,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: [weekly-suite]
+    env:
+      PENTEST_BUNDLE_JSON: ${{ secrets.PENTEST_BUNDLE_JSON }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
       - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c  # v6.4.0
@@ -110,10 +112,10 @@ jobs:
       # the "per release" pen-test cadence, so TestPentestReplay fails
       # instead of silently falling back to the internal baseline bundle
       # when the secret is missing.
+      # A step's `if:` cannot read the secrets context, so the secret is
+      # read into the job's environment and the condition tests that.
       - name: Write partner pen-test bundle
-        if: ${{ secrets.PENTEST_BUNDLE_JSON != '' }}
-        env:
-          PENTEST_BUNDLE_JSON: ${{ secrets.PENTEST_BUNDLE_JSON }}
+        if: ${{ env.PENTEST_BUNDLE_JSON != '' }}
         run: |
           mkdir -p "${RUNNER_TEMP}/pentest"
           printf '%s' "${PENTEST_BUNDLE_JSON}" > "${RUNNER_TEMP}/pentest/partner-bundle.json"
