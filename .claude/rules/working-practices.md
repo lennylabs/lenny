@@ -18,6 +18,15 @@ The owner decides, and the records say what was decided. An agent keeps working 
 - An open question goes into the change's `decisions.md` under "Open decisions", with its options and a recommendation, and onto the shared decision page the owner answers from. An answer given in chat is recorded there too, with the owner's words.
 - Do not block on a question when other work can proceed. Continue with everything the question does not touch, and list the open questions with their recommendations in each status update until the owner answers (owner's instruction of 2026-11-18).
 
+## Decisions, planned changes, and the specification in step
+
+The owner's words, 2026-11-28: "I just want to make sure nothing is lost, and that decisions that affect future changes are reflected in those changes, and that implemented code changes are reflected in the spec if needed." The rules below apply to every step, records merge, and agent brief.
+
+- A step that changes behavior edits `spec/` first and the code after, on the same branch, as `spec-driven-development.md` states, and its digest names each specification section it edited.
+- A decision that changes the design of a change that has not finished is written into that change in the same records merge that records the decision: its design text, its steps, and the issues it closes. Before the merge, search the unfinished changes for the terms the decision retires or renames, and confirm that none still describes the old design.
+- A records step, which amends the designs of changes that have not been built, does not edit `spec/`. The specification text is written by the build step of the change that owns the behavior, together with its code, so that `spec/` keeps describing what is built.
+- The records step updates the "Specification changes", "Documentation", and "Tests" sections of each change it amends, naming each specification statement the decision alters, including current text in `spec/` that contradicts the decided design. Search `spec/` for every term the decision touches. The step's digest lists each specification statement that will change and the step that will write it. A statement that no planned step owns is filed as an issue.
+
 ## Findings
 
 - File every defect or gap found along the way as an issue under `issues/<CODE>/`, in the form `issues/README.md` gives, including review findings left unfixed, defects that predate the change, and items noted as out of scope (owner's instruction of 2026-11-25). When a change step will fix it, set `status: planned` and `change`, and list it under the step's `closes`.
