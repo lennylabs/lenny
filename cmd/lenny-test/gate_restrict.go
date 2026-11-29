@@ -12,7 +12,9 @@ import (
 // This file holds the gate's tier and coverage options (change 0172,
 // decision 9). `--tier` restricts the gate to some of the merge gate's
 // tiers, keeping the diff selection within them, and `--cover` writes the
-// unit run's coverage profile, so a code branch can run the check before
+// unit run's coverage profile, merged with the component and contract
+// runs' coverage of the changed packages (gate_tier_coverage.go, change
+// 0181), so a code branch can run the check before
 // a merge that decision 8 states: `lenny-test gate --tier
 // static,unit,component,contract --cover`, then `lenny-test coverage
 // --diff main --threshold 0.80` on that profile. The gate on `main` uses

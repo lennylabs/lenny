@@ -51,7 +51,7 @@ func originalRun(id, commit, hash string) *verdict {
 		Gate: &gateRecord{
 			Base: "main", MergeBase: "b", IntegrationMergeBase: "b", Environment: "lenny-gate:test",
 			RdepsDepth: premergeRdepsDepth, RestrictedTo: []string{tierStatic, tierUnit, tierComponent, tierContract},
-			Cover: true, CoverProfile: coverProfileFile, CoverProfileSHA256: hash, PackageFailuresRecorded: true,
+			Cover: true, CoverProfile: coverProfileFile, CoverProfileSHA256: hash, CoverTiers: []string{tierUnit, tierComponent, tierContract}, PackageFailuresRecorded: true,
 		},
 	}
 }
@@ -144,8 +144,8 @@ func TestRerunPlansRerunTheFailedTopLevelTests(t *testing.T) {
 // refusal: a run that passed or did not fail, a dirty run, a run with a
 // reason under gate.unverified, a run of an earlier lenny-test, a failed
 // static or documentation tier, a tier with a package that failed outside
-// a test, a tier whose failures are not all recorded, and a failure
-// outside the module.
+// a test, a tier whose coverage could not be merged, a tier whose failures
+// are not all recorded, and a failure outside the module.
 func TestRerunPlansRefuseARunWhoseFailuresAreNotIndividualTests(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -173,6 +173,11 @@ func TestRerunPlansRefuseARunWhoseFailuresAreNotIndividualTests(t *testing.T) {
 			c.PackageFailures = []string{rerunPkg}
 			v.Tiers[tierComponent] = c
 		}, "failed outside a test"},
+		{"coverage error", func(v *verdict) {
+			c := failedComponentTier()
+			c.CoverageError = "merge the component coverage profile: its mode is set"
+			v.Tiers[tierComponent] = c
+		}, "could not merge its coverage"},
 		{"unrecorded failure", func(v *verdict) {
 			c := failedComponentTier()
 			c.Failed = 3
@@ -324,8 +329,8 @@ func TestRerunFailedPassesWhenEveryRunPasses(t *testing.T) {
 	if want := []gateRerunTest{{Tier: tierComponent, Package: rerunPkg, Test: "TestPropagation", Runs: 3, Passed: 3}}; !reflect.DeepEqual(r.Tests, want) {
 		t.Errorf("tests = %+v, want %+v", r.Tests, want)
 	}
-	if !reflect.DeepEqual(v.Gate.RestrictedTo, orig.Gate.RestrictedTo) || v.Gate.CoverProfileSHA256 != "h1" || !v.Gate.Cover || v.Gate.RdepsDepth != premergeRdepsDepth {
-		t.Errorf("gate record = %+v, want the original's tiers, depth, and profile", v.Gate)
+	if !reflect.DeepEqual(v.Gate.RestrictedTo, orig.Gate.RestrictedTo) || !reflect.DeepEqual(v.Gate.CoverTiers, orig.Gate.CoverTiers) || v.Gate.CoverProfileSHA256 != "h1" || !v.Gate.Cover || v.Gate.RdepsDepth != premergeRdepsDepth {
+		t.Errorf("gate record = %+v, want the original's tiers, coverage tiers, depth, and profile", v.Gate)
 	}
 	if got := v.Tiers[tierUnit]; got.Status != verdictstatus.Pass || got.Detail != "passed in gate run o1" {
 		t.Errorf("unit tier = %+v, want the original's pass", got)

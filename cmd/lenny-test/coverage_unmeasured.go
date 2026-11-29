@@ -16,8 +16,10 @@ import (
 // This file holds the part of `lenny-test coverage --diff` that counts a
 // changed file the coverage profile does not hold (change 0172, decision
 // 8). The profile names the coverable lines of the files the unit run
-// measured, so a changed file outside it would otherwise add no line to
-// the check, and a diff whose changed code no unit test ran would pass
+// measured, and of the changed packages the component and contract runs
+// of a gate run with --cover measured, so a changed file outside it would
+// otherwise add no line to the check, and a diff whose changed code no
+// test ran would pass
 // with 0 of 0 lines. The harness is contributor tooling, so this file
 // carries no specification annotation.
 

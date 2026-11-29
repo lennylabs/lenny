@@ -34,8 +34,8 @@ FT-3, as decision 1 settles it, in `tests/testinfra/containers`. The next runs o
 EM-1, as decision 3 settles it: the check moves to the static tier with its host skip, `gateDocsFiles` drops it, and `TESTING.md` names it. The diff touches `cmd/lenny-test/` or `tests/static/`, so it is reviewed with the `review` skill before it merges.
 
 ### 0181.S4 Coverage of the component and contract tiers
-- status: Planned
-- ruled-ready: 2026-11-27, the owner approved the build order whose last item is GATE-I14; the issue asks for the measurement before adoption, which open decision O3 then settles
+- status: Building
+- ruled-ready: 2026-11-27, the owner approved the build order whose last item is GATE-I14; the issue asks for the measurement before adoption, which open decision O3 then settles, and decision 4 adopted the step on 2026-11-27
 - lanes: [code, documentation]
 - depends-on: []
 - closes: [GATE-I14]
