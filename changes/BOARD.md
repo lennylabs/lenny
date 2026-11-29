@@ -8,7 +8,7 @@ A step is ready when every step it depends on has landed and its change is not `
 
 | State | Steps |
 | :-- | --: |
-| Building | 3 |
+| Building | 4 |
 | Ready | 10 |
 | Waiting on decisions | 32 |
 | Blocked | 165 |
