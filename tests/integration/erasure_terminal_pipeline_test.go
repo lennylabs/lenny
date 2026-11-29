@@ -22,10 +22,14 @@ import (
 // pipelineTestSealSeconds and pipelineTestReleaseAllowance set the gateway's
 // terminal pipeline budget for the test to their sum. The seal window stays
 // above the default usage quiescence timeout, which the gateway requires.
+// pipelineTestWaitMargin is the pipeline wait margin: the gateway refuses to
+// start with a margin above the budget, so the 30 s default does not fit
+// the test's 10 s budget.
 const (
 	pipelineTestSealSeconds      = 8
 	pipelineTestReleaseAllowance = 2 * time.Second
 	pipelineTestBudget           = pipelineTestSealSeconds*time.Second + pipelineTestReleaseAllowance
+	pipelineTestWaitMargin       = 2 * time.Second
 )
 
 // spec: §12.8 (Lifecycle fence and drain), §12.8 (Compliance Interfaces),
@@ -44,7 +48,8 @@ func TestErasureLeavesNoRawUserIDInTheBillingEventsOfDrainedSessions(t *testing.
 	pg := sharedDatabase(t)
 	gw := gateway.StartWith(t, "--no-environment-policy", "allow-all", "--dev-mode",
 		"--postgres-dsn="+pg.DSN, "--postgres-billing-audit-ddl-dsn="+pg.DSN, "--tenant-deletion-interval=1s",
-		"--workspace-seal-max-duration-seconds=8", "--stream-failure-report-timeout=2s")
+		"--workspace-seal-max-duration-seconds=8", "--stream-failure-report-timeout=2s",
+		"--terminal-pipeline-wait-margin="+pipelineTestWaitMargin.String())
 	base := gw.BaseURL()
 
 	const alice, bob = "alice@acme.com", "bob@acme.com"

@@ -170,20 +170,24 @@ var ErrPipelineBudgetUnset = errors.New("terminal pipeline budget is not set")
 const DefaultPipelineWaitMargin = 30 * time.Second
 
 // ErrPipelineWaitMarginInvalid is returned by TerminalPipelinesPending when
-// it is given a negative pipeline wait margin, or one so large that the
-// budget plus the margin overflows. A negative margin would end the wait
-// before the budget that bounds the pipeline's writes, and an overflowed sum
-// is negative, which the predicates read as no wait at all, so the gate lists
-// nothing and fails closed, as an unset budget does.
+// it is given a negative pipeline wait margin, one greater than the budget,
+// or one so large that the budget plus the margin overflows. A negative
+// margin would end the wait before the budget that bounds the pipeline's
+// writes. A margin above the budget is refused because the gateway does not
+// start with one: a value in the wrong unit, such as 720h, would hold every
+// erasure that drained a session without a pipeline mark for that long, past
+// the erasure deadline. An overflowed sum is negative, which the predicates
+// read as no wait at all. The gate lists nothing and fails closed, as an
+// unset budget does.
 // spec: §12.8 (Lifecycle fence and drain)
-var ErrPipelineWaitMarginInvalid = errors.New("terminal pipeline wait margin is negative or overflows the budget")
+var ErrPipelineWaitMarginInvalid = errors.New("terminal pipeline wait margin is negative, greater than the budget, or overflows the budget")
 
 // PipelineWaitMarginValid reports whether margin is a pipeline wait margin
-// TerminalPipelinesPending accepts with budget: not negative, and small
-// enough that budget plus margin does not overflow.
+// TerminalPipelinesPending accepts with budget: not negative, not greater
+// than budget, and small enough that budget plus margin does not overflow.
 // spec: §12.8 (Lifecycle fence and drain)
 func PipelineWaitMarginValid(budget, margin time.Duration) bool {
-	return margin >= 0 && budget+margin >= budget
+	return margin >= 0 && margin <= budget && budget+margin >= budget
 }
 
 // TerminalPipelinesPending returns the identifiers of the sessions of one

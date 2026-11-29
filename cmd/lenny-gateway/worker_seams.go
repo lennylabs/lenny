@@ -159,7 +159,7 @@ func (l billingSessionLister) ListActiveSessions(ctx context.Context) ([]billing
 			if session.IsTerminal(s.State) {
 				continue
 			}
-			out = append(out, billingcheckpoint.Session{TenantID: tenantID, SessionID: s.ID, UserID: s.UserID})
+			out = append(out, billingcheckpoint.Session{TenantID: tenantID, SessionID: s.ID})
 		}
 	}
 	return out, nil

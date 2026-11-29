@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,22 +39,38 @@ func TestPipelineWaitMarginFlagDefaultsToThirtySecondsAndLeavesTheBudgetAlone(t 
 	}
 }
 
-// TestValidatePipelineWaitMarginRefusesANegativeOrOverflowingMargin pins the
-// startup check: a negative --terminal-pipeline-wait-margin, and one whose sum
-// with the budget overflows, are refused, and zero and a positive margin are
-// accepted.
+// TestValidatePipelineWaitMarginRefusesANegativeOrOverBudgetMargin pins the
+// startup check: a negative --terminal-pipeline-wait-margin, one greater than
+// the terminal pipeline budget (a value in the wrong unit, such as 720h,
+// included), and one whose sum with the budget overflows, are refused, and
+// zero, a positive margin, and a margin equal to the budget are accepted. The
+// default margin is refused with a budget shorter than it, and the refusal
+// names the budget and the flags that set it.
 //
 // spec: §12.8 (Lifecycle fence and drain)
-func TestValidatePipelineWaitMarginRefusesANegativeOrOverflowingMargin(t *testing.T) {
+func TestValidatePipelineWaitMarginRefusesANegativeOrOverBudgetMargin(t *testing.T) {
 	const budget = 330 * time.Second
-	for _, d := range []time.Duration{-time.Nanosecond, time.Duration(math.MaxInt64)} {
+	for _, d := range []time.Duration{-time.Nanosecond, budget + time.Nanosecond, 720 * time.Hour, time.Duration(math.MaxInt64)} {
 		if err := validatePipelineWaitMargin(d, budget); err == nil {
 			t.Errorf("validatePipelineWaitMargin(%v) = nil, want an error", d)
 		}
 	}
-	for _, d := range []time.Duration{0, 30 * time.Second, time.Duration(math.MaxInt64) - budget} {
+	for _, d := range []time.Duration{0, 30 * time.Second, budget} {
 		if err := validatePipelineWaitMargin(d, budget); err != nil {
 			t.Errorf("validatePipelineWaitMargin(%v) = %v, want nil", d, err)
+		}
+	}
+	huge := time.Duration(math.MaxInt64/2) + time.Second
+	if err := validatePipelineWaitMargin(huge, huge); err == nil {
+		t.Errorf("validatePipelineWaitMargin(%v, %v) = nil, want the overflow refused", huge, huge)
+	}
+	err := validatePipelineWaitMargin(admin.DefaultPipelineWaitMargin, 10*time.Second)
+	if err == nil {
+		t.Fatal("the default margin with a 10s budget = nil, want an error")
+	}
+	for _, want := range []string{"10s", "--workspace-seal-max-duration-seconds", "--stream-failure-report-timeout", "30s"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q does not name %q", err, want)
 		}
 	}
 }

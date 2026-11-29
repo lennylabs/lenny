@@ -1,10 +1,12 @@
 ---
 id: ERASE-I9
-status: planned
+status: closed
 kind: question
 severity: low
 requirements: []
 change: 0176.S3
+closed: fixed
+closed-by: 0176.S3
 ---
 
 # The pipeline wait margin has no upper bound

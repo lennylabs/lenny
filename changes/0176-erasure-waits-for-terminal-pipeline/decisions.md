@@ -2,7 +2,14 @@
 
 ## Open decisions
 
-None.
+**O8. The quota fence after the erasure job completes (ERASE-I12).** Raised by the general and the security review of step 0176.S3 on 2026-11-28. The fence of decision 8 reads `processing_restricted` when the periodic pass writes. The completion transaction clears the flag, and the pass reads every counter before it writes, with no bound on the gap. A pass that read the user's counter before the job's `QuotaStore` step and writes after the job completed therefore writes a per-user row keyed to the raw user id after the receipt, and the verification, which checks billing events alone, does not find it. Options:
+
+- (a) The pass records the time it started, before it lists its subjects, and passes it to `WriteUnlessRestricted`. Under the same `FOR SHARE` read, the transaction also skips a user who has an erasure job whose `completed_at` is at or after that time. `Complete` locks the user row `FOR UPDATE`, so the read serializes after the completion commits. A skip drops at most one checkpoint of a user whose quota data was just erased. Recommended, because it closes the window under every timing with one more read in the existing transaction.
+- (b) A deadline on the pass shorter than the time from the job's `QuotaStore` step to its completion. This orders nothing reliably, because the completion can follow the quota step within seconds.
+- (c) The verification also counts the user's per-user quota checkpoint rows, and the job deletes them again before it verifies. This narrows the window to the time between the verification and the completion and leaves it open.
+- (d) Keep the fence as built and state the residue in §12.8 **Lifecycle fence and drain.**
+
+Step 0176.S3 builds decision 8 as decided, and §12.8 and the security page state that the fence holds while the restriction is set. The option the owner chooses becomes a new step of this change.
 
 ## Decisions
 

@@ -15,6 +15,7 @@ package pgstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -49,21 +50,93 @@ func (s *Store) Write(ctx context.Context, rows []quotacheckpoint.Row) error {
 	for tenantID, trows := range byTenant {
 		if err := pgtenant.InTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 			for _, r := range trows {
-				if _, err := tx.Exec(ctx,
-					`INSERT INTO token_usage_checkpoint
-					     (tenant_id, scope, subject_id, period, window_label, token_total, checkpoint_at)
-					 VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())
-					 ON CONFLICT (tenant_id, scope, subject_id, period, window_label)
-					 DO UPDATE SET token_total = EXCLUDED.token_total,
-					               checkpoint_at = clock_timestamp()`,
-					r.TenantID, r.Scope, r.SubjectID, r.Period, r.WindowLabel, r.TokenTotal); err != nil {
-					return fmt.Errorf("quotacheckpoint/pgstore: upsert %s/%s tenant %q: %w", r.Scope, r.SubjectID, r.TenantID, err)
+				if err := upsertRow(ctx, tx, r); err != nil {
+					return err
 				}
 			}
 			return nil
 		}); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// readUserRestrictedSQL reads the processing-restriction marker of one user
+// row FOR SHARE, the lock the session creation fence takes: it conflicts
+// with the FOR UPDATE that setting and clearing the marker take, so the
+// read and a marker write serialize.
+const readUserRestrictedSQL = `SELECT processing_restricted FROM users WHERE tenant_id = $1 AND subject = $2 FOR SHARE`
+
+// WriteUnlessRestricted upserts each checkpoint row as Write does, and skips
+// each per-user row whose user row has processing_restricted set. Each
+// tenant's rows run in one RLS transaction on the pool, the Postgres
+// primary, which reads a per-user row's user row FOR SHARE before it writes
+// that row. A user with no user row carries no marker and is written. A
+// failed marker read fails the tenant's transaction and is returned, so no
+// row of that tenant is written. The per-tenant rollup row names no user and
+// is written as before.
+//
+// spec: §12.8 (Lifecycle fence and drain); §11.2.
+func (s *Store) WriteUnlessRestricted(ctx context.Context, rows []quotacheckpoint.Row) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	byTenant := make(map[string][]quotacheckpoint.Row)
+	for _, r := range rows {
+		byTenant[r.TenantID] = append(byTenant[r.TenantID], r)
+	}
+	for tenantID, trows := range byTenant {
+		if err := pgtenant.InTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+			for _, r := range trows {
+				if r.Scope == quotacheckpoint.ScopeUser {
+					restricted, err := userRestricted(ctx, tx, r.TenantID, r.SubjectID)
+					if err != nil {
+						return err
+					}
+					if restricted {
+						continue
+					}
+				}
+				if err := upsertRow(ctx, tx, r); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// userRestricted reports whether the user row of (tenantID, userID) has
+// processing_restricted set, read FOR SHARE on tx. A missing row reports
+// false. spec: §12.8 (Lifecycle fence and drain).
+func userRestricted(ctx context.Context, tx pgx.Tx, tenantID, userID string) (bool, error) {
+	var restricted bool
+	err := tx.QueryRow(ctx, readUserRestrictedSQL, tenantID, userID).Scan(&restricted)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("quotacheckpoint/pgstore: read the processing restriction of user %q tenant %q: %w", userID, tenantID, err)
+	}
+	return restricted, nil
+}
+
+// upsertRow writes one checkpoint row, replacing token_total and
+// checkpoint_at on conflict.
+func upsertRow(ctx context.Context, tx pgx.Tx, r quotacheckpoint.Row) error {
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO token_usage_checkpoint
+		     (tenant_id, scope, subject_id, period, window_label, token_total, checkpoint_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())
+		 ON CONFLICT (tenant_id, scope, subject_id, period, window_label)
+		 DO UPDATE SET token_total = EXCLUDED.token_total,
+		               checkpoint_at = clock_timestamp()`,
+		r.TenantID, r.Scope, r.SubjectID, r.Period, r.WindowLabel, r.TokenTotal); err != nil {
+		return fmt.Errorf("quotacheckpoint/pgstore: upsert %s/%s tenant %q: %w", r.Scope, r.SubjectID, r.TenantID, err)
 	}
 	return nil
 }
