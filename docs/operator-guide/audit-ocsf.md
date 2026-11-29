@@ -59,6 +59,8 @@ Lenny computes the `prev_hash` chain over the **canonical Postgres tuple** (not 
 
 Chain integrity status is surfaced on every response envelope as `chainIntegrityReport` (`verified`, `broken`, `gap_suspected`, `rechained_post_outage`, `redacted_gdpr`) plus per-record `unmapped.lenny_chain.integrity`.
 
+The verifiers check the `prev_hash` links of a tenant's chain from the tenant's first row that is not a `gdpr.*` row. The retention sweep deletes rows only below that row, and it keeps `gdpr.*` rows for `audit.gdprRetentionDays`, so a kept `gdpr.*` row before it can sit beside rows the sweep removed. Such a row is checked alone, its content and its redaction receipt. The first row checked carries the genesis sentinel only when its `sequence_number` is 1; otherwise its own link is not checked. Every row after it must link to the row before it. An external verifier that recomputes the chain applies the same start.
+
 ---
 
 ## Verifying redaction receipts
