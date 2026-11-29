@@ -1,6 +1,6 @@
 # A formal model of the upload-token keys and consumed state
 
-Status: `In progress`, revision 2, 2026-11-27.
+Status: `In progress`, revision 3, 2026-11-28.
 
 ## Problem
 
@@ -45,12 +45,14 @@ None. The change adds a model and tests of the specification and changes no requ
 
 ## Current state
 
-The model was read against two commits:
+Step 0179.S1 read the model of the signing keys against two commits:
 
 - `main` at `256e036b7`, with steps 0177.S1 and 0177.S2 merged: §7.1 **`uploadToken` format and security properties**; `pkg/signingkeys` (`Ring`, `Open`, `Refresh`, `rotateIfDue`, `reload`, `SigningKey`, `VerificationKeys`, `UploadTokenPolicy`, `UploadTokenVerificationTime`, `MemoryStore`) and `pkg/signingkeys/pgstore`; `pkg/uploadtoken` (`Issuer`, `Verifier`, `NewSharedKeys`); `cmd/lenny-gateway/token_signing.go` (`openUploadTokenKeyRing`, the stale bound set to the overlap window); and the session server's create, finalize, and upload paths, as the digests `digests/0177.S1.md` and `digests/0177.S2.md` of change 0177 name them.
 - `change/0177.S3-S4-audit-tail-and-key-incidents` at `8785d86e9`, which builds decision 11 of change 0177 and had not merged: §7.1 as that branch edits it (the issued-token binding, the create-and-start consumed mark, a retired key never signs, a key write never moves the replaced key's instants later, and the forced rotation); `Ring.RotateNow` and the retired-key rules in `pkg/signingkeys/ring.go`; `Insert` keeping an earlier `retire_after` and `delete_after` in `pkg/signingkeys/store.go` and `pgstore.go`; the digest comparison in `verifyUploadTokenValue` (`pkg/gateway/core/session/sessionserver/upload_seam.go`); `consumeAtStart` (`create_and_start.go`); and `POST /v1/admin/upload-token-keys/rotate` (`pkg/gateway/api/admin/upload_token_keys.go`).
 
-At those commits the defaults are a refresh interval of 30 seconds (`--signing-key-refresh-interval`), a publish lead of 2 minutes (`--signing-key-publish-lead`), an overlap window and stale bound of 5 minutes (`uploadtoken.DefaultOverlapWindow`, a constant, [UPLOAD-I3](../../issues/UPLOAD/UPLOAD-I3-upload-token-overlap-window-has-no-setting.md)), a token lifetime of 300 seconds (`maxCreatedStateTimeoutSeconds`), a rotation interval of 24 hours, and a verification time of a replaced key of the overlap window plus the longer of the overlap window and the token lifetime, 10 minutes.
+Step 0179.S2 read the reduced model against `main` at `a20cf2e73`, with step 0182.S1 merged: §7.1 **`uploadToken` format and security properties** and §7.4 **Upload authorization:**; §12.3 **Upload token columns.**; migration `0208_sessions_upload_phase` (the `upload_phase` column and the partial unique index `idx_sessions_upload_token_digest_live`); in `pkg/gateway/core/session/sessionserver`, `verifyUploadTokenValue` and `checkUploadToken` (`upload_seam.go`), `requireUploadDigest` and `openUploadPhase` (`upload_digest.go`), the create, create-and-start, derive, and replay paths, and `handleFinalize` with `transitionFinalizing` and `transitionReady` (`finalize_handler.go`); `admitUpload` in `pkg/gateway/uploadhandler/upload.go`; and the digest rule of `pgstore.Create` and `memstore.uploadDigestInUseLocked` in `pkg/session/sessionstore`. Step 0182.S2, which removes the signing keys, had not landed; the ring still runs and signs no upload token, and the verification reads none of its keys.
+
+At the commits of step 0179.S1 the defaults are a refresh interval of 30 seconds (`--signing-key-refresh-interval`), a publish lead of 2 minutes (`--signing-key-publish-lead`), an overlap window and stale bound of 5 minutes (`uploadtoken.DefaultOverlapWindow`, a constant, [UPLOAD-I3](../../issues/UPLOAD/UPLOAD-I3-upload-token-overlap-window-has-no-setting.md)), a token lifetime of 300 seconds (`maxCreatedStateTimeoutSeconds`), a rotation interval of 24 hours, and a verification time of a replaced key of the overlap window plus the longer of the overlap window and the token lifetime, 10 minutes.
 
 ## Detailed design
 
@@ -95,6 +97,17 @@ Change [0182](../0182-client-chosen-upload-secret/decisions.md) replaces the upl
 
 The step removes the key table, the rings, the reloads, the rotations, the sweep, the link cuts to the KMS, and properties U1, U2, U4, U5, U6, and U7 with their configurations; it keeps U3 and the concurrent finalizes, adds the row-bound acceptance, the marker, and the per-user uniqueness of the digest under concurrent creates, reruns every configuration, and records the results in "Model results" and the README. A secret is modelled as unguessable, as a signature is today. The model reads §7.1 as step 0182.S1 edits it.
 
+The reduced model states the properties of FV-2 as P1 to P4, each split where the code distinguishes cases; `tests/formal/uploadtokens/README.md` states each formula in plain words and maps each action to the code.
+
+| Property | Invariants or formulas | FV-2 property |
+| :-- | :-- | :-- |
+| P1 | `FinalizeOnce`, `ConsumedOnlyByFinalizeOrStart`, `ConsumedMarkKept`, `SecretConsumedOncePerUser` | A secret is consumed at most once, read per session and per user and value. |
+| P2 | `AcceptOnlyRecordedDigest`, `FinalizingOnlyAfterValidCheck` | A secret is accepted only for the session whose row records its digest, and only until the row's expiry. |
+| P3 | `NoPhaseAcceptsNothing`, `NoPhaseNeverFinalized` | A session whose row records no upload phase accepts no secret. |
+| P4 | `LiveDigestUnique` | Two live sessions of one user never record one digest. |
+
+The configurations are `r2_consumed` and `r3_consumed` (concurrent finalizes on two and three replicas, with create-and-start, a Postgres cut, and a restart), `r2_digest` (two users and two secrets over three sessions, under concurrent creates, finalizes, and terminates), `r2_nophase` (a session with an upload phase beside a create-and-start session and a delegated child, with every user presenting every secret), and `r2_expiry` (finalizes before, at, and after the expiry). The model has one tenant, and the token check, the compare-and-swap, and the `ready` write of a finalize are separate steps.
+
 ## Specification and non-specification changes
 
 None to the specification. The model and its runner are non-specification files under `tests/formal/`. A confirmed counterexample becomes an open decision of this change, and its fix lands in change 0177 or another change.
@@ -109,9 +122,38 @@ The model's checks are the tests. Their results are recorded in this file per co
 
 ## Model results
 
+### Reduced model (step 0179.S2)
+
+Step 0179.S2 ran every configuration of the reduced model on 2026-11-28 and 2026-11-29 with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on the host's Java 21, 8 workers, and a 12 GB heap per run, one run at a time under the workstation lock, against the commit "Current state" names. Every run finished. The run of `r2_digest` with every listed check stopped at the violation of `SecretConsumedOncePerUser` after 15,282 distinct states, and a second run with the other checks explored the whole state space.
+
+| Property | Result |
+| :-- | :-- |
+| P1 A secret is consumed at most once | Holds per session: `FinalizeOnce`, `ConsumedOnlyByFinalizeOrStart`, and `ConsumedMarkKept` hold across replicas, concurrent finalizes, a Postgres cut, and a restart. `SecretConsumedOncePerUser` fails (R4). |
+| P2 Accepted only for the row that records the digest, until its expiry | Holds. A finalize whose check passed at the expiry instant can commit `finalizing` after it, because the compare-and-swap re-checks only the state; the check itself never passes after the expiry. |
+| P3 No upload phase, no secret | Holds, also for a delegated child whose row is in `created`. |
+| P4 No two live sessions of one user record one digest | Holds under concurrent creates, finalizes, and terminates. |
+
+| Configuration | Bounds | Distinct states | Time | Violated |
+| :-- | :-- | --: | --: | :-- |
+| `r2_consumed` | 2 replicas finalizing, 1 user, 1 secret, a create session and a create-and-start session, lifetime 2, last instant 4, one Postgres cut, one restart | 42,054 | under 1 s | None |
+| `r3_consumed` | 3 replicas finalizing, 1 user, 1 secret, 1 session, lifetime 2, last instant 3 | 2,218 | under 1 s | None |
+| `r2_digest` | 2 replicas creating, 1 finalizing, 2 users, 2 secrets, 3 sessions, lifetime 2, last instant 1 | 348,391 | 3 s | `SecretConsumedOncePerUser` (R4) |
+| `r2_nophase` | 2 replicas, 2 users, 2 secrets, a session with an upload phase, a create-and-start session, and a delegated child, lifetime 2, last instant 3, one Postgres cut | 681,776 | 10 s | None |
+| `r2_expiry` | 2 replicas finalizing, 1 user, 1 secret, 1 session, lifetime 1, last instant 4, one Postgres cut, one restart | 5,790 | under 1 s | None |
+
+A first version of `r2_digest`, with both replicas finalizing and last instant 2, was stopped by hand after 31 minutes of a run with every check but `SecretConsumedOncePerUser`, at 157,924,860 distinct states with 73,220,543 on the queue. It is listed for the owner as a configuration to run on another machine. Scratch checks of the same module, which are not committed, confirmed that the properties are not vacuous within the bounds; the README lists them.
+
+#### Counterexample
+
+- **R4. A token reused for a later session of the same user is accepted (P1, confirmed gap).** In `r2_digest`, user u1 creates s1 with secret x1, finalizes it to `ready`, and creates s2 with x1. The partial unique index of migration 0208 holds a digest only while its row is in `created` or `finalizing`, so the insert of s2 succeeds, and a finalize of s2 with x1 is accepted and reaches `ready`. The text and the code were checked: §7.1 **Single-use invalidation:** states that any later use of the token returns `410 UPLOAD_TOKEN_CONSUMED`, while **Digest in use:** and `checkUploadToken` refuse the token only on the session that consumed it, and **Format:** leaves the reuse to the client's duty to use a new token for each session. Open decision O4 and [UPLOAD-I24](../../issues/UPLOAD/UPLOAD-I24-a-reused-upload-token-is-accepted-on-a-later-session.md).
+
+### Model of the signing keys (step 0179.S1)
+
+The sections that follow, through "Differences between the code and the text", record the runs of the model of the signing keys, which step 0179.S2 replaced with the reduced model. Step 0179.S2 removed those configurations, and it rewrote `r2_consumed` and `r3_consumed` for the reduced model; `git show a20cf2e73:tests/formal/uploadtokens/README.md` prints the model's README as it stood.
+
 Step 0179.S1 ran every configuration of `tests/formal/uploadtokens/` on 2026-11-27 with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`), 2 workers per run, in the `eclipse-temurin:21-jdk` container the runner starts, against the commits "Current state" names. Every run finished. TLC stops at the first violation, so each run that found one was repeated with the configuration's other checks until a run explored the whole state space.
 
-### Results by property
+#### Results by property
 
 | Property | Result |
 | :-- | :-- |
@@ -123,7 +165,7 @@ Step 0179.S1 ran every configuration of `tests/formal/uploadtokens/` on 2026-11-
 | U6 A replica that cannot reload | It keeps verifying every unexpired token whose key it holds (`StaleReplicaVerifiesHeldKeys` holds), and it does not verify a token signed with a key published after its last successful reload (R1). |
 | U7 Key-row rules | Hold, also under row deletion. |
 
-### Runs
+#### Runs
 
 The distinct states and time are those of the last run of each configuration, which explored the whole state space.
 
@@ -142,12 +184,12 @@ The distinct states and time are those of the last run of each configuration, wh
 
 Every key configuration also allows one cut of a replica's link to Postgres or to the KMS, which may heal, one forced rotation, and three key writes. Scratch checks of the same module, which are not committed, confirmed that the properties are not vacuous within these bounds: a replica mints with a second key, a stale replica mints after a key's retirement instant, a key's deletion instant passes and the sweep deletes its row, a finalize reaches `ready`, and a second concurrent finalize is refused.
 
-### Counterexamples
+#### Counterexamples
 
 - **R1. A replica whose reload fails refuses a valid token (U1, U6, confirmed gap).** In `r2_default`, replica r1's link to the KMS is cut at instant 0, while its link to Postgres works. Replica r2 forces a rotation at instant 0, which writes key 2 active from instant 4 (2 minutes later). Every reload of r1 fails, because `Ring.reload` cannot unwrap key 2 and fails as a whole. At instant 4, r2 mints s1's token with key 2. r1 can read s1's row, but `Verifier.Verify` finds no key for the token and r1 answers `401 UPLOAD_TOKEN_INVALID`, for as long as the KMS link is cut; from instant 10 r1 also stops minting, as decision 4 of change 0177 designs. In `r2_consumed` the same refusal follows a cut of r1's link to Postgres that spans the write and the activation of key 2: the link returns at instant 5 after r1's refresh at 5 failed, and r2 mints with key 2 at 6, before r1's next refresh. The text and the code were checked: §7.1 **Shared signing keys** states that a token minted on one replica verifies on any other, and **Key refresh failure** covers only a replica that cannot reach Postgres, where the row read fails too. Open decision O3, which decision 3 records as moot, and [UPLOAD-I14](../../issues/closed/UPLOAD/UPLOAD-I14-replica-whose-key-reload-fails-refuses-valid-tokens.md).
 - **R2. A publish lead not longer than the refresh interval (U1, expected).** In `r2_lead_not_longer`, with a lead equal to the refresh interval, r1 forces a rotation that activates key 2 at the next instant, and r1 mints with key 2 before r2's refresh at that instant has run, so the healthy replica r2 refuses the token. The gateway refuses to start with such a setting (`signingkeys.Open`); the configuration shows why the check exists.
 - **R3. A key row deleted by hand (U1, U5, expected).** In `r2_rowdelete`, the operator deletes the row of the key that signed an unexpired token, so every replica stops verifying the token at its next reload, and deleting the only row leaves a forced rotation's key as the only key until it becomes active, so no replica can mint for one publish lead. `docs/operator-guide/security.md`, as step 0177.S4 edits it, states both effects and tells operators to rotate rather than delete rows. Under row deletion U2, U4, U6, and U7 hold. The model does not reach UPLOAD-I13, filed on branch `change/0177.S3-S4-audit-tail-and-key-incidents` (a first key written after every row is deleted skips the publish lead), separately, because the deletion of a signing key's row breaks U1 first.
 
-### Differences between the code and the text
+#### Differences between the code and the text
 
 - **G1. A replica that has not loaded a key's retirement instant signs after it.** §7.1 **Rotation with a publish lead**, as step 0177.S4 edits it, states that "a replica never signs with a key after its retirement instant", and the same paragraph states that a replica whose last reload is as old as the stale bound can still sign with the replaced key. The code skips a key only after the retirement instant the replica's snapshot holds. The model shows that the first holds for the loaded instant (`MintNeverAfterHeldRetirement`) and that the second is bounded (`StaleMintBounded`); every such token still expires before its key's deletion instant. The sentence needs a wording fix in 0177.S4's specification edit, which [UPLOAD-I15](../../issues/closed/UPLOAD/UPLOAD-I15-retired-key-sentence-overstates-what-a-stale-replica-does.md) records. It raises no decision.

@@ -8,10 +8,10 @@ A step is ready when every step it depends on has landed and its change is not `
 
 | State | Steps |
 | :-- | --: |
-| Ready | 8 |
+| Ready | 7 |
 | Waiting on decisions | 33 |
 | Blocked | 164 |
-| Landed | 34 |
+| Landed | 35 |
 | Cancelled | 6 |
 
 ## Program v1
@@ -57,7 +57,6 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0137.S4](0137-pod-lifecycle-controller/steps.md#0137s4-pool-and-runtime-name-rule) | Pool and runtime name rule | Ready |  |
 | [0156.S1](0156-store-conformance-and-router-contracts/steps.md#0156s1-conformance-suite-pattern-and-router-contracts) | Conformance suite pattern and router contracts | Ready |  |
 | [0176.S4](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s4-the-quota-fence-after-the-erasure-job-completes) | The quota fence after the erasure job completes | Ready |  |
-| [0179.S2](0179-upload-token-model/steps.md#0179s2-the-reduced-model-of-the-client-chosen-upload-secret) | The reduced model of the client-chosen upload secret | Ready |  |
 | [0180.S2](0180-audit-chain-model/steps.md#0180s2-the-verifiers-after-a-retention-sweep-and-a-redaction-and-the-receipt-key-rotation) | The verifiers after a retention sweep and a redaction, and the receipt key rotation | Ready |  |
 | [0182.S2](0182-client-chosen-upload-secret/steps.md#0182s2-retirement-of-the-restore-and-the-upload-token-key-ring) | Retirement of the restore and the upload-token key ring | Ready |  |
 | [0119.S1](0119-agent-runtimes-only/steps.md#0119s1-removal-of-type-mcp) | Removal of type: mcp | Waiting on decisions | 0119 is `Draft` |
@@ -271,6 +270,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0178.S3](0178-idempotency-keys-by-principal/steps.md#0178s3-the-idempotency-scope-by-subject-source-session-and-route) | The idempotency scope by subject, source, session, and route | Landed |  |
 | [0178.S4](0178-idempotency-keys-by-principal/steps.md#0178s4-replay-admission-by-the-routes-authorization-checks-the-stored-routes-and-the-refusals-not-stored) | Replay admission by the route's authorization checks, the stored routes, and the refusals not stored | Landed |  |
 | [0179.S1](0179-upload-token-model/steps.md#0179s1-model-of-the-upload-token-keys-and-consumed-state) | Model of the upload-token keys and consumed state | Landed |  |
+| [0179.S2](0179-upload-token-model/steps.md#0179s2-the-reduced-model-of-the-client-chosen-upload-secret) | The reduced model of the client-chosen upload secret | Landed |  |
 | [0180.S1](0180-audit-chain-model/steps.md#0180s1-model-of-the-audit-chain-and-redaction-receipts) | Model of the audit chain and redaction receipts | Landed |  |
 | [0181.S1](0181-flaky-tests-and-gate-coverage/steps.md#0181s1-the-secret-probe-grant-and-the-stack-tests-ports) | The secret-probe grant and the stack tests' ports | Landed |  |
 | [0181.S2](0181-flaky-tests-and-gate-coverage/steps.md#0181s2-the-postgres-start-timeout) | The Postgres start timeout | Landed |  |
@@ -333,7 +333,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0176](0176-erasure-waits-for-terminal-pipeline/change.md) | Erasure waits for the terminal pipeline | `In progress` | 3 of 4 | 0 |
 | [0177](0177-shared-upload-token-keys/change.md) | Shared signing keys for upload tokens and redaction receipts | `Implemented` | 4 of 5 | 0 |
 | [0178](0178-idempotency-keys-by-principal/change.md) | Idempotency keys scoped by principal | `Implemented` | 4 of 6 | 0 |
-| [0179](0179-upload-token-model/change.md) | A formal model of the upload-token keys and consumed state | `In progress` | 1 of 2 | 0 |
+| [0179](0179-upload-token-model/change.md) | A formal model of the upload-token keys and consumed state | `In progress` | 2 of 2 | 1 |
 | [0180](0180-audit-chain-model/change.md) | A formal model of the audit chain and redaction receipts | `In progress` | 1 of 3 | 0 |
 | [0181](0181-flaky-tests-and-gate-coverage/change.md) | Flaky test fixes and gate coverage across tiers | `Implemented` | 5 of 5 | 0 |
 | [0182](0182-client-chosen-upload-secret/change.md) | Client-chosen upload secret | `In progress` | 1 of 2 | 0 |
