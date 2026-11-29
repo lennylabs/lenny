@@ -48,7 +48,7 @@ Read the `chainIntegrityReport.summary` counts and the per-row `chainIntegrity` 
 - **`redacted_gdpr`** — a row was rewritten in place by the §12.8 `DeleteByUser` PII redaction step under GDPR Article 17. This is authorized only when the corresponding signed `RedactionReceipt` is present and its signature verifies; the verifier raises `broken` otherwise.
 - **`broken`** — a mismatch not attributable to a known outage or a receipted redaction. Treat this as a potential tamper event and escalate.
 
-The verifiers check links from the tenant's first row that is not a `gdpr.*` row. A retention sweep deletes only rows before that row, so the oldest rows the sweep removed, and a `gdpr.*` row it kept among them, produce no verdict of `broken`. A removal of rows before that row, by the sweep or by a database role that holds `DELETE`, is not detectable in the chain; compare with the SIEM copy when one is configured.
+The verifiers check links from the tenant's first row that is not a `gdpr.*` row. A retention sweep deletes only rows before that row, so the first row after the rows the sweep removed, and a `gdpr.*` row it kept among them, read as `verified`. A removal of rows before that row, by the sweep or by a database role that holds `DELETE`, is not detectable in the chain; compare with the SIEM copy when one is configured.
 
 ### Step 2 — Confirm the outage boundary for a gap or rechain verdict
 
