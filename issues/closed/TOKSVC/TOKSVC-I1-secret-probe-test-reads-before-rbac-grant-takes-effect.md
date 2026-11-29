@@ -1,10 +1,12 @@
 ---
 id: TOKSVC-I1
-status: planned
+status: closed
 kind: test-gap
 severity: low
 requirements: []
 change: 0181.S1
+closed: fixed
+closed-by: 0181.S1
 ---
 
 # The Token Service secret-probe component test reads a secret before its RBAC grant takes effect

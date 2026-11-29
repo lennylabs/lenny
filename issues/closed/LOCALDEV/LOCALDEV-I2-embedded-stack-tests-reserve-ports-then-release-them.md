@@ -1,10 +1,12 @@
 ---
 id: LOCALDEV-I2
-status: planned
+status: closed
 kind: test-gap
 severity: low
 requirements: []
 change: 0181.S1
+closed: fixed
+closed-by: 0181.S1
 ---
 
 # The embedded stack's bring-up tests release the ports they reserve before the stack binds them
