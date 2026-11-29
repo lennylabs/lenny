@@ -1,9 +1,10 @@
 ---
 id: UPLOAD-I22
-status: open
+status: planned
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0149.S3
 ---
 
 # A pod runtime reaches the edge MCP client tools as the session owner
@@ -27,3 +28,7 @@ The edge client tools do not refuse an agent caller, so a runtime acts on its ow
 ## Suggested resolution
 
 Refuse callers of type `agent` on the edge client tools, or keep the client tools out of the catalog the pod tool bridge serves. Change 0138 removes the edge client tools; until then the owner decides whether pods may reach them.
+
+## Resolution
+
+The owner answered in chat on 2026-11-28, "UPLOAD-I22: (a) plan into 0149.S3": step 0149.S3, whose allow-list of the intra-pod tool surface (F-9.1.13) keeps the client lifecycle tools off a runtime's surface, closes this issue, with no interim fix. Change 0138 removes the edge client tools later.
