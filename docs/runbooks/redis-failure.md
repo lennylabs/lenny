@@ -123,7 +123,7 @@ POST /v1/admin/quota/reconcile
 {"scope": "all-tenants"}
 ```
 
-This rebuilds Redis counters from authoritative Postgres state, closing any gap from the fail-open window.
+This rebuilds Redis counters from authoritative Postgres state, closing any gap from the fail-open window. The rebuild leaves out the in-memory fail-open usage of a user whose erasure is running, or whose erasure completed after the usage window started ([GDPR erasure](../operator-guide/security.md#gdpr-erasure), "Quota checkpoints").
 
 ### Step 4 — Memory pressure
 
