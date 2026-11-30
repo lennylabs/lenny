@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I16
-status: planned
+status: closed
 kind: question
 severity: low
 requirements: []
 change: 0182.S2
+closed: obsolete
+closed-by: 0182.S2
 ---
 
 # A row planted with forced set and a far-future activation instant refuses every forced rotation

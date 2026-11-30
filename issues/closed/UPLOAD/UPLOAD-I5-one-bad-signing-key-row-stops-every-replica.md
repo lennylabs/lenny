@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I5
-status: planned
+status: closed
 kind: question
 severity: low
 requirements: []
 change: 0182.S2
+closed: obsolete
+closed-by: 0182.S2
 ---
 
 # One unreadable row of platform_signing_keys stops every replica's key reload, and the application role may delete every row

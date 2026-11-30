@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I18
-status: planned
+status: closed
 kind: build-gap
 severity: low
 requirements: []
 change: 0182.S2
+closed: obsolete
+closed-by: 0182.S2
 ---
 
 # The key before a row planted with a plain INSERT is never retired or deleted

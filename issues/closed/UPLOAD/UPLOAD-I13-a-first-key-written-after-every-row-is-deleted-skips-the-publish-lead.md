@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I13
-status: planned
+status: closed
 kind: build-gap
 severity: low
 requirements: []
 change: 0182.S2
+closed: obsolete
+closed-by: 0182.S2
 ---
 
 # A first upload-token key written after every row was deleted is active at once, so peers refuse its tokens until they reload

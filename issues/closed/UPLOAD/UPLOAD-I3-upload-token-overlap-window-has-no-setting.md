@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I3
-status: planned
+status: closed
 kind: build-gap
 severity: low
 requirements: []
 change: 0182.S2
+closed: obsolete
+closed-by: 0182.S2
 ---
 
 # The upload-token overlap window has no gateway setting
