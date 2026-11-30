@@ -117,18 +117,20 @@ jobs:
           set -euo pipefail
           # The runtime supervisor's fuzz driver (supervisor/Makefile, the fuzz
           # target) is built with AddressSanitizer by the gate image's GCC 12,
-          # whose sanitizer runtime fails to start, printing only
-          # "AddressSanitizer:DEADLYSIGNAL", when the kernel places mappings
-          # with more than 28 bits of randomness. The runner image writes
-          # vm.mmap_rnd_bits=28 to /etc/sysctl.conf, which Ubuntu 26.04 no
-          # longer applies at boot (actions/runner-images#15108), so the kernel
-          # keeps its larger default (GATE-I33). The setting applies to the
-          # runner's kernel only for this job.
+          # whose sanitizer runtime can fail to start, printing only
+          # "AddressSanitizer:DEADLYSIGNAL", on an x86-64 kernel that places
+          # mappings with more than 28 bits of randomness. The runner image
+          # writes vm.mmap_rnd_bits=28 to /etc/sysctl.conf, which Ubuntu 26.04
+          # no longer applies at boot (actions/runner-images#15108), so the
+          # kernel keeps its larger default (GATE-I33). Only root can read the
+          # setting. It applies to the runner's kernel only for this job.
           if [ -e /proc/sys/vm/mmap_rnd_bits ]; then
-            sysctl vm.mmap_rnd_bits
-            if [ "$(cat /proc/sys/vm/mmap_rnd_bits)" -gt 28 ]; then
+            bits="$(sudo cat /proc/sys/vm/mmap_rnd_bits)"
+            echo "vm.mmap_rnd_bits = ${bits}"
+            if [ "${bits}" -gt 28 ]; then
               sudo sysctl -w vm.mmap_rnd_bits=28
             fi
+            echo "vm.mmap_rnd_bits = $(sudo cat /proc/sys/vm/mmap_rnd_bits) for the gate"
           else
             echo "vm.mmap_rnd_bits is absent; nothing to change"
           fi
