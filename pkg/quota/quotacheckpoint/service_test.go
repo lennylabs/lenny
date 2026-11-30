@@ -29,9 +29,15 @@ type counterKey struct {
 
 // fakeCounter is an in-memory WindowReader + CounterRestorer; reads and
 // restores share state so a reconcile's MAX rule and InMemoryValue are
-// observable.
+// observable. When store is set, each per-user restore appends a
+// "restore:tenant|user" event to the store's events and records the pair in
+// outside when the store is not running that pair's fence transaction.
+// failUser fails the per-user restores of the tenant|user pairs it holds.
 type fakeCounter struct {
-	m map[counterKey]int64
+	m        map[counterKey]int64
+	store    *fakeStore
+	outside  []string
+	failUser map[string]error
 }
 
 func newFakeCounter() *fakeCounter { return &fakeCounter{m: map[counterKey]int64{}} }
@@ -45,6 +51,16 @@ func (f *fakeCounter) TenantRollupUsage(_ context.Context, tenant string, period
 }
 
 func (f *fakeCounter) RestoreUserWindow(_ context.Context, tenant, user string, period quota.ResetPeriod, _ time.Time, v int64) (int64, error) {
+	pair := tenant + "|" + user
+	if f.store != nil {
+		f.store.events = append(f.store.events, "restore:"+pair)
+		if f.store.inFence != pair {
+			f.outside = append(f.outside, pair)
+		}
+	}
+	if err := f.failUser[pair]; err != nil {
+		return 0, err
+	}
 	k := counterKey{tenant, user, period}
 	if v > f.m[k] {
 		f.m[k] = v
@@ -65,23 +81,30 @@ func (f *fakeCounter) RestoreTenantRollupWindow(_ context.Context, tenant string
 // which WriteUnlessRestricted skips; writes and fencedWrites count the calls
 // of each write path, and completedSince records the completed-erasure
 // cutoff of the last fenced write. completed holds the completion time of
-// each tenant|user pair's completed erasure job, which RestoreFenced reads
-// with restricted; fenceErr fails every RestoreFenced call, fenceFailN
-// fails that many calls first, and fenceReads records each call's
-// tenant|user pair and cutoff.
+// each tenant|user pair's completed erasure job, which RestoreUnlessFenced
+// reads with restricted; fenceErr fails every RestoreUnlessFenced read,
+// fenceFailN fails that many reads first, commitErr fails each commit after
+// a restore, and fenceReads records each call's tenant|user pair and cutoff.
+// inFence names the pair whose restore is running inside the fence
+// transaction, and events records "begin:", "commit:", and "rollback:" for
+// each pair's transaction, between which a fakeCounter with this store
+// records its "restore:" events.
 type fakeStore struct {
 	rows           map[string]quotacheckpoint.Row
 	restricted     map[string]bool
 	completed      map[string]time.Time
 	fenceErr       error
 	fenceFailN     int
+	commitErr      error
 	fenceReads     []fenceRead
+	inFence        string
+	events         []string
 	writes         int
 	fencedWrites   int
 	completedSince time.Time
 }
 
-// fenceRead is one RestoreFenced call.
+// fenceRead is one RestoreUnlessFenced call.
 type fenceRead struct {
 	subject        string
 	completedSince time.Time
@@ -95,21 +118,37 @@ func newFakeStore() *fakeStore {
 	}
 }
 
-func (s *fakeStore) RestoreFenced(_ context.Context, tenantID, userID string, completedSince time.Time) (bool, error) {
+func (s *fakeStore) RestoreUnlessFenced(ctx context.Context, tenantID, userID string, completedSince time.Time, restore func(context.Context) error) (bool, error) {
 	k := tenantID + "|" + userID
 	s.fenceReads = append(s.fenceReads, fenceRead{subject: k, completedSince: completedSince})
+	s.events = append(s.events, "begin:"+k)
+	fail := func(err error) (bool, error) {
+		s.events = append(s.events, "rollback:"+k)
+		return false, err
+	}
 	if s.fenceErr != nil {
-		return false, s.fenceErr
+		return fail(s.fenceErr)
 	}
 	if s.fenceFailN > 0 {
 		s.fenceFailN--
-		return false, errors.New("primary unreachable")
+		return fail(errors.New("primary unreachable"))
 	}
-	if s.restricted[k] {
+	at, done := s.completed[k]
+	if s.restricted[k] || (done && !at.Before(completedSince)) {
+		s.events = append(s.events, "commit:"+k)
 		return true, nil
 	}
-	at, ok := s.completed[k]
-	return ok && !at.Before(completedSince), nil
+	s.inFence = k
+	err := restore(ctx)
+	s.inFence = ""
+	if err != nil {
+		return fail(err)
+	}
+	if s.commitErr != nil {
+		return fail(s.commitErr)
+	}
+	s.events = append(s.events, "commit:"+k)
+	return false, nil
 }
 
 func pk(r quotacheckpoint.Row) string {
