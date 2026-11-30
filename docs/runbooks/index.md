@@ -102,6 +102,7 @@ Every alert listed in [Metrics Reference §Alert rules](../reference/metrics.htm
 | `EventBusPublishDropped` | [audit-pipeline-degraded](audit-pipeline-degraded.html) | `audit` |
 | `AuditChainGap` | [audit-chain-gap](audit-chain-gap.html) | `audit` |
 | `AuditSIEMNotConfigured` | [audit-pipeline-degraded](audit-pipeline-degraded.html) | `audit` |
+| `AuditRetentionHeld` | [audit-retention-held](audit-retention-held.html) | `audit` |
 | `GatewayRateLimitStorm` | [gateway-rate-limit-storm](gateway-rate-limit-storm.html) | `gateway` |
 | `GatewayClockDrift` | [gateway-clock-drift](gateway-clock-drift.html) | `gateway` |
 | `OpsClockSkewExceeded` | [ops-clock-skew](ops-clock-skew.html) | `ops`, `postgres`, `redis` |
@@ -148,7 +149,7 @@ When the health API (`GET /v1/admin/health`) returns `degraded` or `unhealthy` f
 | `tokenService` | [token-service-outage](token-service-outage.html), [token-store-unavailable](token-store-unavailable.html) |
 | `controllers` | [stuck-finalizer](stuck-finalizer.html), [controller-leader-election](controller-leader-election.html) |
 | `admission` | [admission-webhook-outage](admission-webhook-outage.html) |
-| `audit` | [audit-pipeline-degraded](audit-pipeline-degraded.html), [audit-grant-drift](audit-grant-drift.html) |
+| `audit` | [audit-pipeline-degraded](audit-pipeline-degraded.html), [audit-grant-drift](audit-grant-drift.html), [audit-retention-held](audit-retention-held.html) |
 | `billing` | [billing-stream-backlog](billing-stream-backlog.html) |
 | `compliance` | [erasure-job-failed](erasure-job-failed.html), [tenant-deletion-overdue](tenant-deletion-overdue.html), [data-residency-violation](data-residency-violation.html), [legal-hold-quota-pressure](legal-hold-quota-pressure.html) |
 | `controlPlane` | [etcd-operations](etcd-operations.html), [etcd-key-rotation](etcd-key-rotation.html) |
@@ -310,6 +311,7 @@ Prefer the alert → runbook map above at page-time; this section exists to brow
 **Audit, billing, compliance**
 - [audit-grant-drift](audit-grant-drift.html)
 - [audit-pipeline-degraded](audit-pipeline-degraded.html)
+- [audit-retention-held](audit-retention-held.html)
 - [billing-stream-backlog](billing-stream-backlog.html)
 - [data-residency-violation](data-residency-violation.html)
 - [erasure-job-failed](erasure-job-failed.html)
