@@ -1,10 +1,12 @@
 ---
 id: ERASE-I13
-status: planned
+status: closed
 kind: build-gap
 severity: low
 requirements: []
 change: 0176.S6
+closed: fixed
+closed-by: 0176.S6
 ---
 
 # The quota reconcile can restore an erased user's Redis counter between the erasure's Redis and Postgres deletes

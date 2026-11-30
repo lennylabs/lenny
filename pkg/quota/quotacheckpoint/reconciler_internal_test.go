@@ -49,8 +49,8 @@ func (s *recStore) WriteUnlessRestricted(context.Context, []Row, time.Time) erro
 	return nil
 }
 
-func (s *recStore) RestoreFenced(context.Context, string, string, time.Time) (bool, error) {
-	return false, nil
+func (s *recStore) RestoreUnlessFenced(ctx context.Context, _, _ string, _ time.Time, restore func(context.Context) error) (bool, error) {
+	return false, restore(ctx)
 }
 func (s *recStore) ListActive(context.Context) ([]Row, error)                 { return s.rows, nil }
 func (s *recStore) ListByTenant(context.Context, string) ([]Row, error)       { return s.rows, nil }

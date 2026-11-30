@@ -22,11 +22,13 @@ var hourStart = time.Date(2026, 6, 2, 14, 0, 0, 0, time.UTC)
 
 // fenceService returns a Service over store and cnt whose accumulator holds
 // a 700-token hourly window for alice and for bob of tenant acme, so the
-// tenant rollup window holds 1400.
+// tenant rollup window holds 1400. cnt records its per-user restores in the
+// events of store.
 func fenceService(store *fakeStore, cnt *fakeCounter, logs *[]string) (*quotacheckpoint.Service, *quotafailopen.Accumulator) {
 	acc := quotafailopen.New()
 	acc.Record("acme", "alice@acme.com", quota.ResetHourly, fixedNow, 700)
 	acc.Record("acme", "bob@acme.com", quota.ResetHourly, fixedNow, 700)
+	cnt.store = store
 	svc := &quotacheckpoint.Service{
 		Store: store, Reader: cnt, Restorer: cnt, FailOpen: acc, Now: clock,
 		PipelineWaitMargin: fenceMargin,

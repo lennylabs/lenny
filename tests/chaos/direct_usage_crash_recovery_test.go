@@ -138,9 +138,10 @@ func (s *recoveryStore) WriteUnlessRestricted(ctx context.Context, rows []quotac
 	return s.Write(ctx, rows)
 }
 
-// RestoreFenced fences no user: the crash-recovery test erases no user.
-func (s *recoveryStore) RestoreFenced(context.Context, string, string, time.Time) (bool, error) {
-	return false, nil
+// RestoreUnlessFenced fences no user and runs every restore: the
+// crash-recovery test erases no user.
+func (s *recoveryStore) RestoreUnlessFenced(ctx context.Context, _, _ string, _ time.Time, restore func(context.Context) error) (bool, error) {
+	return false, restore(ctx)
 }
 
 func (s *recoveryStore) ListActive(_ context.Context) ([]quotacheckpoint.Row, error) {

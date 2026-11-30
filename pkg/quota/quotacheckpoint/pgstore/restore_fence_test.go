@@ -176,12 +176,17 @@ func TestRestoreFenceReadsTheRestrictionAndTheCompletedErasureJobs(t *testing.T)
 	// for it, then reads the committed job, and reports judy fenced.
 	assertRestoreFenceWaitsForTheCompletion(t, ctx, pool, store, "acme", "judy", windowStart.Add(5*time.Minute), windowStart.Add(-margin))
 
-	// A failed job read returns an error and no verdict.
+	// A failed job read returns an error and no verdict, and runs no restore.
 	if _, err := pool.Exec(ctx, `DROP TABLE erasure_jobs`); err != nil {
 		t.Fatalf("drop erasure_jobs: %v", err)
 	}
-	if fenced, err := store.RestoreFenced(ctx, "acme", "trent", windowStart.Add(-margin)); err == nil || fenced {
-		t.Errorf("RestoreFenced with a failing job read = (%v, %v), want (false, an error)", fenced, err)
+	ran := false
+	fenced, err := store.RestoreUnlessFenced(ctx, "acme", "trent", windowStart.Add(-margin), func(context.Context) error {
+		ran = true
+		return nil
+	})
+	if err == nil || fenced || ran {
+		t.Errorf("RestoreUnlessFenced with a failing job read = (%v, %v), restore ran %v, want (false, an error) and no restore", fenced, err, ran)
 	}
 }
 
@@ -189,10 +194,10 @@ func TestRestoreFenceReadsTheRestrictionAndTheCompletedErasureJobs(t *testing.T)
 // in-progress erasure job, then opens a transaction that records the job
 // completed at completedAt and clears the restriction, in the order
 // erasurejob/pgstore.Store.Complete uses (the job row, then the user row
-// FOR UPDATE). While that transaction is open it starts a RestoreFenced of
-// subject with the cutoff since, waits until Postgres reports a backend
-// waiting on a lock, commits, and requires the read to report subject
-// fenced.
+// FOR UPDATE). While that transaction is open it starts a
+// RestoreUnlessFenced of subject with the cutoff since, waits until Postgres
+// reports a backend waiting on a lock, commits, and requires the call to
+// report subject fenced without running its restore.
 func assertRestoreFenceWaitsForTheCompletion(t *testing.T, ctx context.Context, pool *pgxpool.Pool, store *pgstore.Store, tenantID, subject string, completedAt, since time.Time) {
 	t.Helper()
 	jobID := "job-" + subject
@@ -230,19 +235,24 @@ func assertRestoreFenceWaitsForTheCompletion(t *testing.T, ctx context.Context, 
 
 	type verdict struct {
 		fenced bool
+		ran    bool
 		err    error
 	}
 	done := make(chan verdict, 1)
 	go func() {
-		fenced, err := store.RestoreFenced(ctx, tenantID, subject, since)
-		done <- verdict{fenced, err}
+		ran := false
+		fenced, err := store.RestoreUnlessFenced(ctx, tenantID, subject, since, func(context.Context) error {
+			ran = true
+			return nil
+		})
+		done <- verdict{fenced, ran, err}
 	}()
 
 	waitDeadline := time.Now().Add(20 * time.Second)
 	for {
 		select {
 		case v := <-done:
-			t.Fatalf("RestoreFenced returned (%v, %v) while the completion transaction held the user row, want it to wait", v.fenced, v.err)
+			t.Fatalf("RestoreUnlessFenced returned (%v, %v) while the completion transaction held the user row, want it to wait", v.fenced, v.err)
 		default:
 		}
 		var waiting int
@@ -263,10 +273,10 @@ func assertRestoreFenceWaitsForTheCompletion(t *testing.T, ctx context.Context, 
 	}
 	select {
 	case v := <-done:
-		if v.err != nil || !v.fenced {
-			t.Fatalf("RestoreFenced after the completion committed = (%v, %v), want (true, nil)", v.fenced, v.err)
+		if v.err != nil || !v.fenced || v.ran {
+			t.Fatalf("RestoreUnlessFenced after the completion committed = (%v, %v), restore ran %v, want (true, nil) and no restore", v.fenced, v.err, v.ran)
 		}
 	case <-time.After(20 * time.Second):
-		t.Fatal("RestoreFenced did not return after the completion committed")
+		t.Fatal("RestoreUnlessFenced did not return after the completion committed")
 	}
 }

@@ -107,18 +107,23 @@ type Store interface {
 	//
 	// spec: §12.8 (Lifecycle fence and drain)
 	WriteUnlessRestricted(ctx context.Context, rows []Row, completedSince time.Time) error
-	// RestoreFenced reports whether Reconcile must skip a user-scope
-	// window of (tenantID, userID): true when the users table marks the
-	// user processing_restricted, or when erasure_jobs holds a completed job
-	// of the user with completed_at no earlier than completedSince. It takes
-	// the same reads, in the same order and transaction, as the per-user
-	// branch of WriteUnlessRestricted, so a completion that is committing
-	// is waited for. With no users row the marker reads false and the job
-	// lookup decides. On an error the caller writes nothing for the window.
-	// Reconcile passes the window's start minus the pipeline wait margin.
+	// RestoreUnlessFenced runs restore, the Redis write of one user-scope
+	// window of (tenantID, userID), unless the user is fenced, and reports
+	// whether the user was fenced. The user is fenced when the users table
+	// marks the user processing_restricted, or when erasure_jobs holds a
+	// completed job of the user with completed_at no earlier than
+	// completedSince. It takes the reads of the per-user branch of
+	// WriteUnlessRestricted, in the same order, and calls restore after them
+	// in the same transaction, before that transaction commits, so a
+	// transaction that takes the user row FOR UPDATE waits until restore
+	// returns. With no users row the marker reads false and the job lookup
+	// decides. A fenced user, or a failed read, runs no restore. An error that
+	// restore returns ends the transaction and is returned unwrapped, so the
+	// caller can tell a failed write from a failed read. Reconcile passes the
+	// window's start minus the pipeline wait margin.
 	//
 	// spec: §12.8 (Lifecycle fence and drain)
-	RestoreFenced(ctx context.Context, tenantID, userID string, completedSince time.Time) (bool, error)
+	RestoreUnlessFenced(ctx context.Context, tenantID, userID string, completedSince time.Time, restore func(context.Context) error) (bool, error)
 	// ListActive returns every checkpoint row across all tenants for the
 	// platform-wide recovery reconstruction.
 	ListActive(ctx context.Context) ([]Row, error)
