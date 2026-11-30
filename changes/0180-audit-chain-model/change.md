@@ -1,6 +1,6 @@
 # A formal model of the audit chain and redaction receipts
 
-Status: `In progress`, revision 6, 2026-11-29.
+Status: `In progress`, revision 7, 2026-11-29.
 
 ## Problem
 
@@ -319,3 +319,51 @@ After the owner settled O8 to O10 on 2026-11-28, every configuration but `redact
 | `app` | trigger, newest row kept | `RedactedOnlyTranslatorDeadLetters` (R9) | 9,377 |
 
 "Trigger" is `TriggerMode = "receiptAware"` with `TriggerSeqCheck = TRUE`; "newest row kept" is `SweepGuard = "keepTail"`. The rows of `retention_erasure` and `retention_erasure_trigger` are the reruns after the ghost change; the other configurations have no adversary and a sweep together, so the change does not touch them.
+
+### Step 0180.S3
+
+Step 0180.S3 extended the model on 2026-11-29, before it wrote the code, with the stored hash of decision 7 and the bound on `created_at` of decision 12 (a). The model gained these constants, which every configuration sets: `StoredHash` (each row carries the `row_hash` its INSERT wrote, which a payload rewrite leaves unchanged; rows link through it, the append path reads no receipt, the query verifier, the window check, and the receipt scan compare each row's hash with it, and a superuser rewrites it with `ASetHash`), `TriggerTsCheck` and `Skew` (the trigger refuses a `created_at` more than `Skew` clock steps ahead of the clock at the INSERT), `AdvAhead` (an adversary's INSERT may set `created_at` that far ahead), and `WriterAhead` (a replica's clock, and its `created_at`, may run that far ahead of the database's). Each row records the clock at its INSERT, which the new property `SweepHeldWithinSkew` reads: a row older than a cutoff that the sweep keeps, other than the newest row, has a holder inserted no earlier than the cutoff less the skew. The window check of the model compares only a row whose content differs from its `row_hash`, or that carries the marker, with a receipt, as the code does; a receipt of an unmarked row whose content matches is the receipt scan's check. The configurations of step 0180.S3 (`bypass_trigger`, `redaction_trigger`, `retention_trigger`, and `retention_erasure_trigger`) set `StoredHash`, `TriggerTsCheck`, and `Skew = 1`, `retention_trigger` also `WriterAhead = 1` and `SweepHeldWithinSkew`, and the step added `erasure_stored` and `retention_future`. Every other configuration sets the new constants to their defaults (`FALSE` and 0).
+
+The runs used TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on the host's Java 21, 8 workers and a 12 GB heap per run, one at a time under the workstation lock, with `-deadlock`; each finished in under 10 seconds. "S3 design" replaces `TriggerMode = "receiptAware"`, `TriggerSeqCheck = TRUE`, `SweepGuard = "keepTail"`, `StoredHash = TRUE`, `TriggerTsCheck = TRUE`, and `Skew = 1`.
+
+| Configuration | Replaced | Left out | Distinct states | Violated |
+| :-- | :-- | :-- | --: | :-- |
+| `appends` | | | 2,959 | None |
+| `redaction` | | `NoJobFailsOnRedactedRow` (R10) | 61,187 | None |
+| `redaction_naive_trigger` | | `NoRefusedAppend` (R11) | 81 | None |
+| `retention` | | | 943 | None |
+| `retention_nogdpr` | | | 943 | None |
+| `retention_lag` | | | 687 | None |
+| `retention_jitter` | | | 105,787 | None |
+| `retention_erasure` | | `TamperDetected`, `PlainRewriteDetected`, `TamperDetectedExceptPlainRewrite` | 105,420 | None |
+| `app` | | `RedactedOnlyTranslatorDeadLetters` (R9) | 92,768 | None |
+| `erasure` | | `TamperDetected`, `PlainRewriteDetected`, `TamperDetectedExceptPlainRewrite` | 12,122 | None |
+| `dba` | | | 42,488 | None |
+| `rotation_verifyfirst` | | | 33,881 | None |
+| `bypass_trigger` | | | 53 | None |
+| `redaction_trigger` | | | 90 | None |
+| `retention_trigger` | | | 433,233 | None |
+| `retention_erasure_trigger` | | | 47,482 | None (R4, R15) |
+| `retention_erasure_trigger` | `Adversary = "app"` | | 25,710 | None |
+| `erasure_stored` | | | 5,558 | None (R4) |
+| `retention_future` | | | 158,524 | None |
+| `retention_future` | `TriggerTsCheck = FALSE` | only `SweepHeldWithinSkew` | (stops at 237,289) | `SweepHeldWithinSkew` (R17) |
+| `retention_future` | `Adversary = "dba"` | only `SweepHeldWithinSkew` | (stops at 573,603) | `SweepHeldWithinSkew` (limit L5) |
+| `retention_trigger` | `WriterAhead = 2` | only `NoRefusedAppend` | (stops at 200) | `NoRefusedAppend` (limit L8) |
+| `erasure` | `StoredHash = TRUE` | only `PlainRewriteDetected` | 28,668 | None (R4) |
+| `erasure_three` | S3 design | | 85,228 | None |
+| `erasure_guard` | S3 design | | 2,928 | None |
+| `signer` | S3 design | | 2,928 | None |
+| `app` | S3 design | `RedactedOnlyTranslatorDeadLetters` (R9) | 21,508 | None |
+| `dba` | S3 design | | 169,612 | None |
+| `redaction` | S3 design | `NoJobFailsOnRedactedRow` (R10) | 61,187 | None |
+| `appends` | S3 design | | 2,959 | None |
+| `retention` | S3 design | | 775 | None |
+| `retention_lag` | S3 design | | 563 | None |
+| `rotation_verifyfirst` | `StoredHash = TRUE` | | 33,881 | None |
+
+The first twelve rows set the new constants to their defaults and reach the distinct states of the runs of step 0180.S2, so the edit leaves the earlier design unchanged. A first run of `retention_future` with two appends and five sequence numbers less (48,172 distinct states) held, and so did its runs without the bound (79,244) and with a superuser (180,299), because the replica's appends ran out before a row followed the held row; the configuration was widened to three appends and five sequence numbers, and the rows above are the runs after the change. No run of the decided design found a counterexample, so the step raised no open decision from the model.
+
+- **R17. A future `created_at` holds the sweep (P6, AUDIT-I22, `retention_future` without the bound).** The application role inserts row 2 at clock 0 with `created_at` 2, a replica appends rows 3 and 4 at clock 1 with `created_at` 1, and at clock 2 a sweep at cutoff 2 keeps row 3 after row 2, which the database admitted two steps earlier, more than the skew of one step. The trigger's bound of decision 12 refuses the INSERT of row 2.
+- **L8. The skew covers the replica clocks (`retention_trigger` with `WriterAhead = 2`).** A replica whose clock runs further ahead of the database's than the skew has its append refused. §11.7 states that the skew covers that difference, and the operator keeps the clocks within it.
+

@@ -2,9 +2,19 @@
 
 ## Open decisions
 
-Each decision below comes from a counterexample of the model ("Model results" in `change.md`). Steps 0180.S2 and 0180.S3 of this change build the fixes that decisions 3 to 7 settle. Step 0180.S2 raised O8, O9, and O10 on 2026-11-28 when it updated the model to decisions 3 and 7; the owner settled them as decisions 8, 9, and 10. Its security review raised O11, which amends the wording of decision 6, and its review of decisions 3 and 8 raised O12 and O13; the owner settled them as decisions 11, 12, and 13.
+Each decision below comes from a counterexample of the model ("Model results" in `change.md`). Steps 0180.S2 and 0180.S3 of this change build the fixes that decisions 3 to 7 settle. Step 0180.S2 raised O8, O9, and O10 on 2026-11-28 when it updated the model to decisions 3 and 7; the owner settled them as decisions 8, 9, and 10. Its security review raised O11, which amends the wording of decision 6, and its review of decisions 3 and 8 raised O12 and O13; the owner settled them as decisions 11, 12, and 13. Step 0180.S3 raised O14 and O15 on 2026-11-29 while building decisions 7 and 12; they come from the code rather than from a counterexample.
 
-None.
+- **O14. How the migration fills `row_hash` for rows written before it (decision 7).** The stored hash is the SHA-256 of the canonical tuple, whose payload is the RFC 8785 canonical form that `pkg/audit/jcs` computes in Go, so SQL cannot recompute it, and the successor's `prev_hash` is not a sound source either: a `gdpr.*` row the sweep kept before the start of the link checks has a successor that links to a deleted row, and the tenant's newest row has no successor. Options:
+  - (a) Migration 0211 adds `row_hash` `NOT NULL` and refuses to run on an `audit_log` that holds rows, with a message that names the cause. Lenny has no deployments outside the project ("No compatibility machinery" in `.claude/rules/design-principles.md`), and the databases it reaches are test databases. The shared `lenny-e2e` Kind cluster's database holds audit rows, so `tests/testinfra/kind/install.sh` stops at migration 0211 until that database is reset under the procedure in `tests/testinfra/README.md`, "Shared Kind cluster database", which needs the owner's approval.
+  - (b) `lenny-migrate up` runs a one-time backfill in Go after migration 0211 adds the column nullable: it recomputes each existing row's hash from its columns, takes the receipt's `original_hash` for a redaction-marked row with a receipt, and then sets the column `NOT NULL`. A row whose payload was rewritten before the backfill is stored with its rewritten hash and reads intact.
+  - (c) The column stays nullable, and a verifier treats a `NULL` `row_hash` as the recomputed hash, as the code did before the step. This is a dual mode that `code-best-practices.md` ("Configuration and compatibility") rules out.
+
+  Recommendation: (a). The branch builds (a) as the form every option shares for an empty `audit_log`; (b) adds a backfill before the `NOT NULL`, and (c) drops it. Before the branch merges, the owner decides whether the shared Kind database is reset or option (b) is built.
+- **O15. The threshold of the `AuditRetentionHeld` alert (decision 12 (b)).** `change.md` proposed the gateway setting `audit.retentionHeldAlertAfter`, default `24h`. The bundled alert rules are rendered from `pkg/alerting/rules` into the chart, which already lets an operator replace any field of a bundled rule, its `for` duration included, through `monitoring.alertOverrides`, and no other bundled rule has a gateway setting for its `for` duration. Options:
+  - (a) Add `audit.retentionHeldAlertAfter` as a chart value that the chart renders into the rule's `for`, and document it.
+  - (b) Bundle the rule with `for: 24h`, and document `monitoring.alertOverrides.AuditRetentionHeld.for` as the way to change it.
+
+  Recommendation: (b), because it reuses the existing override path and adds no setting. The branch builds the rule with `for: 24h`, which both options share, and adds no setting; (a) adds the chart value.
 
 ## Decisions
 

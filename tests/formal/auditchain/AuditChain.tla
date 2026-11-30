@@ -52,7 +52,12 @@ CONSTANTS
   VerifierLag,      \* steps by which the verifiers' retention cutoff lags the clock
   QuerySnapshot,    \* TRUE: the audit query reads rows and receipts in one snapshot (decision 4)
   TriggerSeqCheck,  \* TRUE: the INSERT trigger also refuses a sequence number not above the tail's
-  SweepGuard        \* "none"; "lock": the sweep takes the tenant's advisory lock; "keepTail": it keeps the newest row
+  SweepGuard,       \* "none"; "lock": the sweep takes the tenant's advisory lock; "keepTail": it keeps the newest row
+  StoredHash,       \* TRUE: each row stores its own hash, written at INSERT (decision 7 of change 0180)
+  TriggerTsCheck,   \* TRUE: the INSERT trigger refuses a created_at more than Skew ahead of now() (decision 12)
+  Skew,             \* the trigger's bound on created_at ahead of the database's clock, in clock steps
+  AdvAhead,         \* clock steps ahead of now() an adversary's INSERT may set created_at
+  WriterAhead       \* clock steps ahead of now() a replica's clock, and so its created_at, may run
 
 ASSUME Variant \in {"S3", "Main"}
 ASSUME TriggerMode \in {"none", "naive", "receiptAware"}
@@ -64,6 +69,8 @@ ASSUME SweepPrefix \in BOOLEAN /\ TsJitter \in BOOLEAN /\ QuerySnapshot \in BOOL
 ASSUME VerifierLag \in Nat
 ASSUME TriggerSeqCheck \in BOOLEAN
 ASSUME SweepGuard \in {"none", "lock", "keepTail"}
+ASSUME StoredHash \in BOOLEAN /\ TriggerTsCheck \in BOOLEAN
+ASSUME Skew \in Nat /\ AdvAhead \in Nat /\ WriterAhead \in Nat
 
 Genesis == <<"genesis">>
 NoKey == "none"
@@ -91,19 +98,36 @@ Merge(f, g) == [x \in DOMAIN f \cup DOMAIN g |-> IF x \in DOMAIN g THEN g[x] ELS
 (* marker m), the event type (g: a gdpr.* row), and created_at (ts). The    *)
 (* sequence number is the row's key. dl is ocsf_translation_state =        *)
 (* 'dead_lettered', which is not hashed.                                   *)
+(*                                                                         *)
+(* sh is the row_hash column of decision 7: the row's own hash, written at *)
+(* INSERT and outside every role's UPDATE grant, so a payload rewrite      *)
+(* leaves it unchanged. it is the database's clock at the INSERT, a ghost  *)
+(* the hold property reads. Neither is hashed. Without StoredHash, sh is   *)
+(* the constant NoSH; it is 0 unless a configuration bounds or moves       *)
+(* created_at ahead of the clock, so other configurations keep their state *)
+(* spaces.                                                                 *)
 (***************************************************************************)
-Row(prev, c, m, g, dl, ts) == [prev |-> prev, c |-> c, m |-> m, g |-> g, dl |-> dl, ts |-> ts]
+NoSH == <<"nosh">>
+Bogus == <<"bogus">>
+Row(prev, c, m, g, dl, ts) ==
+  [prev |-> prev, c |-> c, m |-> m, g |-> g, dl |-> dl, ts |-> ts, sh |-> NoSH, it |-> 0]
 NoneRow == Row(Genesis, <<"none">>, FALSE, FALSE, FALSE, 0)
 H(s, r) == <<s, r.prev, r.c, r.m, r.g, r.ts>>
 Redacted(r, j) == [r EXCEPT !.c = <<"r", j>>, !.m = TRUE]
+TrackIt == TriggerTsCheck \/ AdvAhead > 0 \/ WriterAhead > 0
+\* The row as its INSERT writes it at sequence number s, at clock t: the
+\* stored hash is the hash of its columns, unless the inserter, an
+\* adversary, writes another value h.
+SealAs(s, r, t, h) == [r EXCEPT !.sh = IF StoredHash THEN h ELSE NoSH, !.it = IF TrackIt THEN t ELSE 0]
+Seal(s, r, t) == SealAs(s, r, t, H(s, r))
 
 RECURSIVE ChainUpTo(_)
 ChainUpTo(n) ==
   IF n = 0 THEN EmptyF
   ELSE LET f == ChainUpTo(n - 1)
-       IN Put(f, n, Row(IF n = 1 THEN Genesis ELSE H(n - 1, f[n - 1]),
-                        IF n \in InitGdpr THEN <<"g">> ELSE <<"e">>,
-                        FALSE, n \in InitGdpr, n \in InitDL, 0))
+       IN Put(f, n, Seal(n, Row(IF n = 1 THEN Genesis ELSE H(n - 1, f[n - 1]),
+                                IF n \in InitGdpr THEN <<"g">> ELSE <<"e">>,
+                                FALSE, n \in InitGdpr, n \in InitDL, 0), 0))
 
 InitChain == ChainUpTo(InitRows)
 InitLog == [s \in DOMAIN InitChain |->
@@ -146,24 +170,27 @@ NextKey(k) == KeyOrder[KeyIndex(k) + 1]
 (* verifiers and, under S3, the append path compute it: a row that carries *)
 (* the redaction marker and has a receipt links through the receipt's      *)
 (* original_hash (applyReceipts, markRedacted); any other row links        *)
-(* through the hash of its current columns.                                *)
+(* through the hash of its current columns. With StoredHash every row      *)
+(* links through its stored hash, which a redaction leaves unchanged, and  *)
+(* the verifiers check the row's content against it separately.           *)
 (***************************************************************************)
-VLink(f, rc, s) == IF f[s].m /\ s \in DOMAIN rc THEN rc[s].orig ELSE H(s, f[s])
+VLink(f, rc, s) ==
+  IF StoredHash THEN f[s].sh
+  ELSE IF f[s].m /\ s \in DOMAIN rc THEN rc[s].orig ELSE H(s, f[s])
 Below(f, s) == {x \in DOMAIN f : x < s}
 Above(f, s) == {x \in DOMAIN f : x > s}
-
-\* The prev_hash a row appended after tail row s of f carries.
-AppendLink(f, rc, s) ==
-  IF Variant = "S3" /\ f[s].m /\ s \in DOMAIN rc THEN rc[s].orig ELSE H(s, f[s])
 
 \* The prev_hash the INSERT trigger expects of the next row, per TriggerMode.
 TrigLink(f, rc) ==
   IF DOMAIN f = {} THEN Genesis
   ELSE IF TriggerMode = "naive" THEN H(Max(DOMAIN f), f[Max(DOMAIN f)])
   ELSE VLink(f, rc, Max(DOMAIN f))
-TriggerAdmits(f, rc, s, prev) ==
+\* With TriggerTsCheck the trigger also refuses a created_at more than Skew
+\* ahead of the database's clock at the INSERT (decision 12).
+TriggerAdmits(f, rc, s, prev, ts) ==
   /\ TriggerMode = "none" \/ prev = TrigLink(f, rc)
   /\ TriggerSeqCheck => \A x \in DOMAIN f : x < s
+  /\ TriggerTsCheck => ts <= clock + Skew
 
 (***************************************************************************)
 (* The verifiers, as functions of the rows and receipts they read.         *)
@@ -216,22 +243,36 @@ QBroken(f, rcA, rcB, T, cut) == \E s \in DOMAIN f : QRowBroken(f, rcA, rcB, T, c
 (* The window check reads the start in the statement that reads the rows; *)
 (* under "first" the start is the first row of the table, which keeps the  *)
 (* check as built: the sentinel at sequence number 1, links from Min(W).   *)
+(* With StoredHash the window check also compares each row of the window  *)
+(* with its stored hash, before the start too: a row whose content differs *)
+(* or that carries the marker must carry the marker and a receipt whose    *)
+(* original_hash is the stored hash and whose new_hash is the content. The *)
+(* receipt's signature, and a receipt of an unmarked row whose content is  *)
+(* its stored hash, are the receipt scan's checks.                         *)
 WindowOf(f) == {s \in DOMAIN f : Cardinality(Above(f, s)) < WindowN}
 WLink(f, rc, s) == IF Variant = "S3" THEN VLink(f, rc, s) ELSE H(s, f[s])
+WContentBad(f, rc, s) ==
+  /\ StoredHash
+  /\ H(s, f[s]) # f[s].sh \/ f[s].m
+  /\ ~(f[s].m /\ s \in DOMAIN rc /\ rc[s].orig = f[s].sh /\ rc[s].new = H(s, f[s]))
 WBrokenSt(f, rc, st) ==
   LET W == DOMAIN f IN
   /\ W # {}
   /\ \/ (st = 1 /\ 1 \in W /\ f[1].prev # Genesis)
      \/ \E s \in W \ {Min(W)} : s > st /\ f[s].prev # WLink(f, rc, Max({x \in W : x < s}))
+     \/ \E s \in W : WContentBad(f, rc, s)
 WBroken(f, rc) == WBrokenSt([s \in WindowOf(f) |-> f[s]], rc, Start(f, VCut))
 
 (* Missing is CheckRedactionReceipts, the periodic receipt scan: rows that  *)
 (* carry the marker or have a receipt, whose receipt is absent, does not   *)
 (* match the row's content hash (new_hash), or does not verify under a     *)
 (* trusted key. Its non-empty result fires AuditRedactionReceiptMissing.   *)
+(* With StoredHash the receipt's original_hash must also be the row's      *)
+(* stored hash.                                                            *)
 Missing(f, rc, T) ==
   {s \in DOMAIN f : (f[s].m \/ s \in DOMAIN rc) /\
-                    ~(s \in DOMAIN rc /\ rc[s].new = H(s, f[s]) /\ rc[s].signed /\ rc[s].key \in T)}
+                    ~(/\ s \in DOMAIN rc /\ rc[s].new = H(s, f[s]) /\ rc[s].signed /\ rc[s].key \in T
+                      /\ StoredHash => rc[s].orig = f[s].sh)}
 
 Detected(T) == QBroken(log, rcpt, rcpt, T, VCut) \/ WBroken(log, rcpt) \/ Missing(log, rcpt, T) # {}
 
@@ -310,11 +351,13 @@ WReadTail(p) ==
   /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail>>
 
 \* scanTail, second statement under S3 (tailReceiptHash) for a
-\* redaction-marked tail, then LinkHash.
+\* redaction-marked tail, then LinkHash. With StoredHash the append links
+\* to the tail's stored hash, read with the tail, and reads no receipt.
 WReadTailReceipt(p) ==
   /\ wpc[p] = "tail"
   /\ wlink' = [wlink EXCEPT ![p] =
                  IF ~wtail[p].has THEN Genesis
+                 ELSE IF StoredHash THEN wtail[p].row.sh
                  ELSE IF Variant = "S3" /\ wtail[p].row.m /\ wtail[p].s \in DOMAIN rcpt
                       THEN rcpt[wtail[p].s].orig
                       ELSE H(wtail[p].s, wtail[p].row)]
@@ -344,10 +387,10 @@ WInsert(p) ==
   /\ wpc[p] = "seq"
   /\ TriggerMode # "none" => lockH \in {0, p}
   /\ \E dl \in (IF p \in JobIds \/ NJobs = 0 THEN {FALSE} ELSE BOOLEAN),
-        ts \in (IF TsJitter /\ clock > 0 THEN {clock - 1, clock} ELSE {clock}) :
-       LET r == Row(wlink[p], IF p \in JobIds THEN <<"g">> ELSE <<"e">>,
-                    FALSE, p \in JobIds, dl, ts)
-           ok == wseq[p] \notin DOMAIN log /\ TriggerAdmits(View(p), rcpt, wseq[p], r.prev)
+        ts \in (IF TsJitter /\ clock > 0 THEN {clock - 1} ELSE {}) \cup clock..(clock + WriterAhead) :
+       LET r == Seal(wseq[p], Row(wlink[p], IF p \in JobIds THEN <<"g">> ELSE <<"e">>,
+                                  FALSE, p \in JobIds, dl, ts), clock)
+           ok == wseq[p] \notin DOMAIN log /\ TriggerAdmits(View(p), rcpt, wseq[p], r.prev, ts)
        IN IF ok
           THEN /\ wbuf' = [wbuf EXCEPT ![p] = Put(wbuf[p], wseq[p], r)]
                /\ IF wbatch[p] > 1
@@ -601,6 +644,7 @@ IsDBA == Adversary = "dba"
 Pending == UNION {DOMAIN wbuf[p] : p \in Procs}
 
 CandPrev == {Genesis} \cup {H(x, log[x]) : x \in DOMAIN log} \cup {rcpt[x].orig : x \in DOMAIN rcpt}
+            \cup (IF StoredHash THEN {log[x].sh : x \in DOMAIN log} ELSE {})
 Contents == {<<"e">>, <<"f">>}
 
 TamperStep == tamper < MaxTamper /\ tamper' = tamper + 1
@@ -610,9 +654,11 @@ AInsert ==
   /\ CanInsertAny \/ CanInsertGdpr
   /\ TamperStep
   /\ \E s \in Seqs \ (DOMAIN log \cup Pending), prev \in CandPrev, m \in BOOLEAN,
-        g \in (IF CanInsertAny THEN BOOLEAN ELSE {TRUE}), ts \in 0..clock :
-       /\ IsDBA \/ TriggerAdmits(log, rcpt, s, prev)
-       /\ log' = Put(log, s, Row(prev, IF g THEN <<"g">> ELSE <<"f">>, m, g, FALSE, ts))
+        g \in (IF CanInsertAny THEN BOOLEAN ELSE {TRUE}), ts \in 0..(clock + AdvAhead),
+        honest \in (IF StoredHash THEN BOOLEAN ELSE {TRUE}) :
+       LET r == Row(prev, IF g THEN <<"g">> ELSE <<"f">>, m, g, FALSE, ts) IN
+       /\ IsDBA \/ TriggerAdmits(log, rcpt, s, prev, ts)
+       /\ log' = Put(log, s, SealAs(s, r, clock, IF honest THEN H(s, r) ELSE Bogus))
        /\ advTail' = IF /\ \A x \in DOMAIN log : x < s
                         /\ prev = IF DOMAIN log = {} THEN Genesis ELSE VLink(log, rcpt, Max(DOMAIN log))
                      THEN advTail \cup {s} ELSE advTail \ {s}
@@ -636,6 +682,17 @@ ARelink ==
        /\ advTail' = advTail \ {s}
   /\ UNCHANGED rcpt /\ AdvUnchanged
 
+\* A superuser rewrites a row's stored hash, to the hash of its current
+\* columns or to another hash it has read.
+ASetHash ==
+  /\ IsDBA /\ StoredHash
+  /\ TamperStep
+  /\ \E s \in DOMAIN log : \E h \in CandPrev \cup {H(s, log[s])} :
+       /\ h # log[s].sh
+       /\ log' = Put(log, s, [log[s] EXCEPT !.sh = h])
+       /\ advTail' = advTail \ {s}
+  /\ UNCHANGED rcpt /\ AdvUnchanged
+
 ADelete ==
   /\ CanDelete
   /\ TamperStep
@@ -650,7 +707,8 @@ AInsertRcpt ==
   /\ CanInsertRcpt
   /\ TamperStep
   /\ \E s \in DOMAIN log \ DOMAIN rcpt :
-       \E orig \in {H(s, log[s])} \cup {log[x].prev : x \in Above(log, s)},
+       \E orig \in {H(s, log[s])} \cup {log[x].prev : x \in Above(log, s)}
+                    \cup (IF StoredHash THEN {log[s].sh} ELSE {}),
           kc \in {<<AdvKey, TRUE>>, <<rcfg[1].sign, Adversary = "signer">>} :
          rcpt' = Put(rcpt, s, [orig |-> orig, new |-> H(s, log[s]), key |-> kc[1], signed |-> kc[2]])
   /\ UNCHANGED <<log, advTail>> /\ AdvUnchanged
@@ -669,7 +727,7 @@ AMarkDL ==
        /\ log' = Put(log, s, [log[s] EXCEPT !.dl = TRUE])
   /\ UNCHANGED <<rcpt, advTail>> /\ AdvUnchanged
 
-Adv == AInsert \/ AUpdate \/ ARelink \/ ADelete \/ AInsertRcpt \/ ADeleteRcpt \/ AMarkDL
+Adv == AInsert \/ AUpdate \/ ARelink \/ ASetHash \/ ADelete \/ AInsertRcpt \/ ADeleteRcpt \/ AMarkDL
 
 Next ==
   \/ \E p \in Procs : WLock(p) \/ WReadTail(p) \/ WReadTailReceipt(p) \/ WNextVal(p)
@@ -776,7 +834,7 @@ ReceiptKeysTrusted ==
 (* property requires that while any other effect is present, one of the   *)
 (* verifiers reports it.                                                   *)
 (***************************************************************************)
-HashedEq(a, b) == a.prev = b.prev /\ a.c = b.c /\ a.m = b.m /\ a.g = b.g /\ a.ts = b.ts
+HashedEq(a, b) == a.prev = b.prev /\ a.c = b.c /\ a.m = b.m /\ a.g = b.g /\ a.ts = b.ts /\ a.sh = b.sh
 Xs == DOMAIN log \ DOMAIN gLog
 Ms == DOMAIN gLog \ DOMAIN log
 Cs == {s \in DOMAIN log \cap DOMAIN gLog : ~HashedEq(log[s], gLog[s])}
@@ -786,7 +844,8 @@ RcptDiff == {s \in DOMAIN log :
 \* Changed rows whose prev_hash, event type, and created_at are the ghost's:
 \* only the payload changed. Any other change at a sequence number is a row
 \* removed and another inserted in its place, and is classified as an insert.
-PayloadOnly == {s \in Cs : log[s].prev = gLog[s].prev /\ log[s].g = gLog[s].g /\ log[s].ts = gLog[s].ts}
+PayloadOnly == {s \in Cs : log[s].prev = gLog[s].prev /\ log[s].g = gLog[s].g /\ log[s].ts = gLog[s].ts
+                          /\ log[s].sh = gLog[s].sh}
 St == Start(log, VCut)
 LinkedIn(s) == QLinkChecked(log, rcpt, St, s)
 LinkedOut(s) == Above(log, s) = {} \/ log[Min(Above(log, s))].prev = VLink(log, rcpt, s)
@@ -838,6 +897,18 @@ AnchoredByReceipt ==
     LET bad == {s \in Cs \cup Xs : St <= s /\ s <= a}
                \cup {s \in Ms : s < a /\ {x \in DOMAIN log : St <= x /\ x < s} # {}}
     IN bad # {} => Detected(Trusted(1))
+
+\* The sweep is held no longer than the skew (decision 12). A row older
+\* than cutoff c that the sweep keeps, other than the newest row it keeps
+\* under SweepGuard = "keepTail", is held by a younger row before it that
+\* is not gdpr.*. Some such holder was inserted no earlier than c less
+\* Skew, so the hold ends at most Skew after it would end were every
+\* created_at the database's clock at its INSERT.
+HeldAt(f, c) == {x \in DOMAIN f : Old(f, c, x) /\ Kept(f, c, x)
+                                  /\ ~(SweepGuard = "keepTail" /\ x = Max(DOMAIN f))}
+Holders(f, c, x) == {y \in DOMAIN f : y < x /\ ~f[y].g /\ ~Old(f, c, y)}
+SweepHeldWithinSkew ==
+  \A c \in 1..clock : \A x \in HeldAt(log, c) : \E y \in Holders(log, c, x) : c <= log[y].it + Skew
 
 \* Every redaction with a legitimate receipt rewrote a row that the
 \* translator dead-lettered.
