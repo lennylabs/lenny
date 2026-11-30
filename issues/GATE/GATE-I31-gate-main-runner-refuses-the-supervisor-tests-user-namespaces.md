@@ -15,9 +15,9 @@ requirements: []
 ## Evidence
 
 - gate-main workflow run 46369379177, a selected run on `1df5c5bcc` (the merge of step 0180.S3) with base `8ee1fd354`, failed in the contract tier on eight tests of `tests/contract/adapter_supervise`, each with `unshare: write failed /proc/self/uid_map: Operation not permitted` and then `AwaitSupervisor: await supervisor: no connection ... context deadline exceeded`: `TestStalledSweepWorkerAnswersSweepFailedAndTheScrubRunsCleanup_spec_4_7_10`, `TestSupervisorAndAdapterClientAgreeOnEveryMessage_spec_28_5_3`, `TestSupervisorDialAndConnectionLifetime_spec_28_5_3` and its three subtests, `TestSupervisorReportsTheRuntimeExit_spec_4_7_10`, and `TestSupervisorStartsFromTheArgvThePodBuilderRenders_spec_4_7_10`. Every other tier passed, the integration tier included.
-- Step 0180.S3 changed no code those tests reach; its changes to widely imported packages, such as the metric catalog, brought the package into the selection.
+- Step 0180.S3 changed `pkg/observability/metrics`, which the package imports, and nothing on the failing path (the `unshare` invocation and the supervisor build). The change brought the package into the selection; no earlier gate-main run had selected it.
 - The same tests pass in the local gate on the owner's workstation, whose Docker Desktop VM sets no AppArmor restriction on user namespaces.
-- The runner (`ubuntu-latest`, Ubuntu 24.04) sets `kernel.apparmor_restrict_unprivileged_userns=1`. Under that setting a process without an AppArmor profile can create a user namespace but holds no capability in it, so writing `uid_map` fails with `EPERM`. The tests run `unshare` as the worktree's owner, a non-root user, in a container that runs without an AppArmor profile.
+- The runner is `ubuntu-latest`, which runs the `ubuntu-26.04` image (the run's "Set up job" log). Ubuntu sets `kernel.apparmor_restrict_unprivileged_userns=1` by default since 24.04; the run log does not print the value, so it is inferred, and the fix logs it before changing it. Under that setting an unprivileged process without an AppArmor profile can create a user namespace but holds no capability in it, so writing `uid_map` fails with `EPERM`. The tests run `unshare` as the worktree's owner, a non-root user, in a container that runs without an AppArmor profile.
 
 ## Gap
 
