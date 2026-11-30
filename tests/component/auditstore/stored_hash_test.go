@@ -429,3 +429,135 @@ func TestTheTriggerRefusesAnUpdateOfTheStoredHash(t *testing.T) {
 		}
 	}
 }
+
+// TestATemporaryTableCannotStandInForTheTailTheTriggerReads pins that the
+// lenny_audit_immutability trigger reads public.audit_log and the bound
+// through schema-qualified names with pg_temp searched last: lenny_app
+// creates temporary audit_log and audit_integrity_settings tables holding a
+// fake tail and a bound of a century, and an INSERT linked to the fake tail
+// with a created_at a year ahead is still refused.
+//
+// spec: §11.7 (Audit Logging)
+// diagnosis: the trigger function or the settings function resolves an
+// unqualified name through a search_path that searches pg_temp first, so a
+// session's temporary table replaces the tail or the bound the checks read.
+func TestATemporaryTableCannotStandInForTheTailTheTriggerReads(t *testing.T) {
+	t.Parallel()
+	pg := startPG(t)
+	store := auditstore.New(pg.Router(t))
+	ctx := context.Background()
+	seedTenant(t, ctx, pg, "acme")
+	mustAppend(t, ctx, store, "acme", "session.created", time.Now().UTC())
+	realSeq, realHash := tailHash(t, ctx, pg, "acme")
+	fake := make([]byte, 32)
+	fake[0] = 0x77
+
+	for _, c := range []struct {
+		name      string
+		seq       int64
+		prev      []byte
+		createdAt time.Time
+		want      string
+	}{
+		{"a prev_hash linked to the fake tail", 101, fake, time.Now().UTC(), "does not link"},
+		{"a created_at a year ahead under the fake bound", realSeq + 1, realHash, time.Now().UTC().Add(365 * 24 * time.Hour), "seconds ahead of the database clock"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tx, err := pg.Pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			for _, stmt := range []string{
+				"SET LOCAL ROLE lenny_app",
+				"SELECT set_config('app.current_tenant', 'acme', true)",
+				"CREATE TEMP TABLE audit_log (tenant_id text, sequence_number bigint, row_hash bytea) ON COMMIT DROP",
+				"CREATE TEMP TABLE audit_integrity_settings (name text, value bigint) ON COMMIT DROP",
+				"INSERT INTO pg_temp.audit_integrity_settings VALUES ('max_created_at_skew_seconds', 3000000000)",
+				"GRANT SELECT ON pg_temp.audit_integrity_settings TO PUBLIC",
+			} {
+				if _, err := tx.Exec(ctx, stmt); err != nil {
+					t.Fatalf("%s: %v", stmt, err)
+				}
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO pg_temp.audit_log VALUES ('acme', 100, $1)`, fake); err != nil {
+				t.Fatal(err)
+			}
+			_, err = tx.Exec(ctx, `INSERT INTO public.audit_log (
+				tenant_id, sequence_number, prev_hash, event_type, payload, payload_canonical_json, created_at, row_hash
+			) VALUES ('acme', $1, $2, 'session.created', '{}'::jsonb, '{}'::jsonb, $3, $2)`, c.seq, c.prev, c.createdAt)
+			wantRefused(t, err, c.want)
+		})
+	}
+}
+
+// TestTheTriggerRefusesAnInsertOutsideReadCommittedOrWithAnInfiniteCreatedAt
+// pins the two remaining INSERT checks: a transaction that is not READ
+// COMMITTED is refused, because its snapshot would hide rows committed while
+// it waited for the lock, and so is a created_at of -infinity, which the
+// gateway could not read back as its tail.
+//
+// spec: §11.7 (Audit Logging)
+// diagnosis: the trigger read the tail through a snapshot older than the
+// lock, or admitted a created_at that is not finite.
+func TestTheTriggerRefusesAnInsertOutsideReadCommittedOrWithAnInfiniteCreatedAt(t *testing.T) {
+	t.Parallel()
+	pg := startPG(t)
+	store := auditstore.New(pg.Router(t))
+	ctx := context.Background()
+	seedTenant(t, ctx, pg, "acme")
+	mustAppend(t, ctx, store, "acme", "session.created", time.Now().UTC())
+	tailSeq, tail := tailHash(t, ctx, pg, "acme")
+
+	for _, iso := range []pgx.TxIsoLevel{pgx.RepeatableRead, pgx.Serializable} {
+		tx, err := pg.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: iso})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := pgtenant.SetLocal(ctx, tx, "acme"); err != nil {
+			t.Fatal(err)
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO audit_log (
+			tenant_id, sequence_number, prev_hash, event_type, payload, payload_canonical_json, created_at, row_hash
+		) VALUES ('acme', $1, $2, 'session.created', '{}'::jsonb, '{}'::jsonb, now(), $2)`, tailSeq+1, tail)
+		_ = tx.Rollback(ctx)
+		wantRefused(t, err, "not READ COMMITTED")
+	}
+
+	err := pgtenant.InTx(ctx, pg.Pool, "acme", func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO audit_log (
+			tenant_id, sequence_number, prev_hash, event_type, payload, payload_canonical_json, created_at, row_hash
+		) VALUES ('acme', $1, $2, 'session.created', '{}'::jsonb, '{}'::jsonb, '-infinity', $2)`, tailSeq+1, tail)
+		return err
+	})
+	wantRefused(t, err, "is not finite")
+}
+
+// TestTheIntegrityCheckPassesOnTheMigratedTrigger pins that the startup and
+// periodic integrity check accepts the lenny_audit_immutability trigger and
+// function that migration 0211 installs, and fails once the trigger no
+// longer fires on INSERT.
+//
+// spec: §11.7 (Audit Logging)
+// diagnosis: VerifyAuditInsertChecks reads pg_trigger or pg_proc in a form
+// that does not match the migrated trigger, so the gateway would refuse to
+// start, or it does not see a trigger re-created without INSERT.
+func TestTheIntegrityCheckPassesOnTheMigratedTrigger(t *testing.T) {
+	t.Parallel()
+	pg := startPG(t)
+	ctx := context.Background()
+	if err := integrity.VerifyAuditInsertChecks(ctx, pg.Pool); err != nil {
+		t.Fatalf("VerifyAuditInsertChecks on the migrated schema: %v", err)
+	}
+	for _, stmt := range []string{
+		"DROP TRIGGER lenny_audit_immutability ON audit_log",
+		"CREATE TRIGGER lenny_audit_immutability BEFORE UPDATE OR DELETE ON audit_log FOR EACH ROW EXECUTE FUNCTION lenny_audit_immutability()",
+	} {
+		if _, err := pg.Pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := integrity.VerifyAuditInsertChecks(ctx, pg.Pool); err == nil || !strings.Contains(err.Error(), "does not fire on INSERT") {
+		t.Fatalf("VerifyAuditInsertChecks after dropping INSERT = %v, want the INSERT error", err)
+	}
+}

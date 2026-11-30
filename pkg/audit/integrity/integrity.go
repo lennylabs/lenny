@@ -290,6 +290,53 @@ func VerifyErasureGuard(ctx context.Context, db Querier) error {
 	return nil
 }
 
+// auditInsertCheckMarkers are the clauses of lenny_audit_immutability's
+// INSERT branch the startup and periodic checks require: the branch itself,
+// the comparison with the tail's stored row_hash, and the bound on
+// created_at.
+var auditInsertCheckMarkers = []string{"TG_OP = 'INSERT'", "row_hash", "lenny_audit_max_created_at_skew_seconds"}
+
+// VerifyAuditInsertChecks reports an error when the lenny_audit_immutability
+// trigger no longer checks an INSERT into audit_log: the trigger is not on
+// audit_log, does not fire on INSERT, its function has lost the INSERT
+// branch's clauses, or the function's search_path no longer puts pg_temp
+// last, which would let a session's temporary table stand in for the tail
+// the checks read. A function owner who replaces the function, or a
+// superuser who re-creates the trigger without INSERT, leaves the trigger
+// enabled, so VerifyTriggersEnabled alone does not see it.
+//
+// spec: §11.7 (Audit Logging)
+func VerifyAuditInsertChecks(ctx context.Context, db Querier) error {
+	var (
+		onInsert bool
+		src, cfg string
+	)
+	err := db.QueryRow(ctx, `
+		SELECT (t.tgtype & 4) <> 0, p.prosrc, COALESCE(array_to_string(p.proconfig, ';'), '')
+		FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+		WHERE t.tgname = 'lenny_audit_immutability'
+		  AND t.tgrelid = 'public.audit_log'::regclass
+		  AND NOT t.tgisinternal`).Scan(&onInsert, &src, &cfg)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("integrity: trigger lenny_audit_immutability is absent from audit_log")
+	}
+	if err != nil {
+		return fmt.Errorf("integrity: read lenny_audit_immutability: %w", err)
+	}
+	if !onInsert {
+		return fmt.Errorf("integrity: trigger lenny_audit_immutability does not fire on INSERT into audit_log (§11.7 item 3)")
+	}
+	for _, m := range auditInsertCheckMarkers {
+		if !strings.Contains(src, m) {
+			return fmt.Errorf("integrity: trigger function lenny_audit_immutability has lost its INSERT check %q (§11.7 item 3)", m)
+		}
+	}
+	if !strings.Contains(cfg, "search_path=") || !strings.HasSuffix(strings.TrimSpace(cfg), "pg_temp") {
+		return fmt.Errorf("integrity: trigger function lenny_audit_immutability runs with search_path %q, which does not put pg_temp last (§11.7 item 3)", cfg)
+	}
+	return nil
+}
+
 // VerifyErasureRoleScope reports an error when the lenny_erasure role
 // holds a table grant outside the closed erasure table set. §11.7 item 7
 // mandates that lenny_erasure have "no grants on non-erasure tables";
@@ -341,5 +388,6 @@ func Verify(ctx context.Context, db Querier) error {
 		VerifyTriggersEnabled(ctx, db),
 		VerifyErasureGuard(ctx, db),
 		VerifyErasureRoleScope(ctx, db),
+		VerifyAuditInsertChecks(ctx, db),
 	)
 }

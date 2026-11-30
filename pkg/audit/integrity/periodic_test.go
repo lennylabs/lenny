@@ -181,6 +181,30 @@ type scriptQuerier struct {
 	chainRows    [][]any // loadRecentChainRows (seq, type, payload, created, prev_hash, id, schema_version[, row_hash])
 	redaction    [][]any // CheckRedactionReceipts (tenant_id, missing count)
 	queryErr     error   // when set, every Query returns it
+	// insertCheck answers VerifyAuditInsertChecks; nil answers with an
+	// intact trigger.
+	insertCheck *insertCheckRow
+}
+
+// defaultInsertCheckSrc carries every INSERT-branch clause
+// VerifyAuditInsertChecks requires.
+const defaultInsertCheckSrc = "IF TG_OP = 'INSERT' THEN ... a.row_hash ... public.lenny_audit_max_created_at_skew_seconds() ... lenny.erasure_mode"
+
+// insertCheckRow is the row VerifyAuditInsertChecks reads.
+type insertCheckRow struct {
+	onInsert bool
+	src, cfg string
+	err      error
+}
+
+func (r insertCheckRow) Scan(dest ...any) error {
+	if r.err != nil {
+		return r.err
+	}
+	*dest[0].(*bool) = r.onInsert
+	*dest[1].(*string) = r.src
+	*dest[2].(*string) = r.cfg
+	return nil
 }
 
 func (q *scriptQuerier) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
@@ -220,6 +244,12 @@ func (q *scriptQuerier) Query(ctx context.Context, sql string, args ...any) (pgx
 }
 
 func (q *scriptQuerier) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if strings.Contains(sql, "tgtype") {
+		if q.insertCheck != nil {
+			return *q.insertCheck
+		}
+		return insertCheckRow{onInsert: true, src: defaultInsertCheckSrc, cfg: "search_path=pg_catalog, public, pg_temp"}
+	}
 	src := q.erasureSrc
 	if src == "" {
 		src = "BEGIN ... current_setting('lenny.erasure_mode', true) ... END"

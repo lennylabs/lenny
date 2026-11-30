@@ -10,8 +10,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/lennylabs/lenny/pkg/audit"
 )
@@ -261,5 +264,38 @@ func TestPeriodicCheckRedactionReceiptClean(t *testing.T) {
 	}
 	if fired {
 		t.Fatal("OnRedactionReceiptMissing fired on a clean cycle")
+	}
+}
+
+// TestVerifyAuditInsertChecksRefusesAWeakenedTrigger pins that the startup
+// and periodic integrity check fails when the lenny_audit_immutability
+// trigger is absent from audit_log, no longer fires on INSERT, has lost a
+// clause of its INSERT branch, or runs with a search_path that does not put
+// pg_temp last, and passes on the trigger migration 0211 installs.
+//
+// spec: §11.7 (Audit Logging)
+func TestVerifyAuditInsertChecksRefusesAWeakenedTrigger(t *testing.T) {
+	good := "search_path=pg_catalog, public, pg_temp"
+	for _, c := range []struct {
+		name string
+		row  *insertCheckRow
+		want string
+	}{
+		{"the trigger installed by migration 0211", nil, ""},
+		{"the trigger absent", &insertCheckRow{err: pgx.ErrNoRows}, "absent"},
+		{"the trigger off INSERT", &insertCheckRow{src: defaultInsertCheckSrc, cfg: good}, "does not fire on INSERT"},
+		{"the INSERT branch removed", &insertCheckRow{onInsert: true, src: "lenny.erasure_mode", cfg: good}, "lost its INSERT check"},
+		{"no search_path", &insertCheckRow{onInsert: true, src: defaultInsertCheckSrc}, "pg_temp last"},
+		{"pg_temp first", &insertCheckRow{onInsert: true, src: defaultInsertCheckSrc, cfg: "search_path=pg_temp, public"}, "pg_temp last"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := VerifyAuditInsertChecks(context.Background(), &scriptQuerier{insertCheck: c.row})
+			switch {
+			case c.want == "" && err != nil:
+				t.Fatalf("VerifyAuditInsertChecks = %v, want nil", err)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+				t.Fatalf("VerifyAuditInsertChecks = %v, want an error naming %q", err, c.want)
+			}
+		})
 	}
 }

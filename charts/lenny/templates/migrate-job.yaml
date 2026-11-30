@@ -62,7 +62,7 @@ spec:
           args:
             # §11.7: the bound the lenny_audit_immutability trigger applies
             # to an audit row's created_at ahead of the database clock.
-            - --audit-max-created-at-skew-seconds={{ .Values.audit.maxCreatedAtSkewSeconds | default 300 | int64 }}
+            - --audit-max-created-at-skew-seconds={{ .Values.audit.maxCreatedAtSkewSeconds | int64 }}
             - up
           env:
             - name: LENNY_POSTGRES_DSN

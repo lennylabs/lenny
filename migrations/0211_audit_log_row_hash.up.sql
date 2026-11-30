@@ -47,10 +47,12 @@ INSERT INTO audit_integrity_settings (name, value) VALUES ('max_created_at_skew_
 REVOKE ALL ON audit_integrity_settings FROM PUBLIC;
 
 -- lenny_audit_max_created_at_skew_seconds returns the bound, or NULL when
--- the row is missing, which the trigger refuses.
-CREATE FUNCTION lenny_audit_max_created_at_skew_seconds() RETURNS BIGINT
-    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-    SELECT value FROM audit_integrity_settings WHERE name = 'max_created_at_skew_seconds'
+-- the row is missing, which the trigger refuses. Every name is
+-- schema-qualified and pg_temp is searched last, so a temporary table a
+-- session creates cannot stand in for the settings table.
+CREATE FUNCTION public.lenny_audit_max_created_at_skew_seconds() RETURNS BIGINT
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT s.value FROM public.audit_integrity_settings s WHERE s.name = 'max_created_at_skew_seconds'
 $$;
 
 -- lenny_audit_immutability now also fires on INSERT. The INSERT checks run
@@ -63,18 +65,33 @@ $$;
 -- DELETE path is retained verbatim (the gateway startup check in
 -- pkg/audit/integrity inspects pg_proc.prosrc for it); an UPDATE that
 -- changes row_hash is refused in every mode.
-CREATE OR REPLACE FUNCTION lenny_audit_immutability() RETURNS trigger AS $$
+--
+-- The function runs with the writer's privileges, so every table and
+-- function it names is schema-qualified and its search_path puts pg_temp
+-- last: a temporary audit_log or audit_integrity_settings that a session
+-- creates, or a function a role with CREATE on public adds, cannot stand in
+-- for the ones the checks read. The INSERT checks also refuse a transaction
+-- that is not READ COMMITTED, whose snapshot would hide rows committed while
+-- it waited for the advisory lock, and a created_at that is not finite,
+-- which the gateway cannot read back.
+CREATE OR REPLACE FUNCTION public.lenny_audit_immutability() RETURNS trigger
+    SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     tail_seq  BIGINT;
     tail_hash BYTEA;
     skew      BIGINT;
 BEGIN
     IF TG_OP = 'INSERT' THEN
-        PERFORM pg_advisory_xact_lock(hashtext('audit:' || NEW.tenant_id));
-        SELECT sequence_number, row_hash INTO tail_seq, tail_hash
-            FROM audit_log
-            WHERE tenant_id = NEW.tenant_id
-            ORDER BY sequence_number DESC
+        IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+            RAISE EXCEPTION
+                'lenny_audit_immutability: INSERT rejected; the transaction is not READ COMMITTED'
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+        PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('audit:' || NEW.tenant_id));
+        SELECT a.sequence_number, a.row_hash INTO tail_seq, tail_hash
+            FROM public.audit_log a
+            WHERE a.tenant_id = NEW.tenant_id
+            ORDER BY a.sequence_number DESC
             LIMIT 1;
         IF NOT FOUND THEN
             IF NEW.prev_hash IS DISTINCT FROM '\x0000000000000000000000000000000000000000000000000000000000000000'::bytea THEN
@@ -94,13 +111,18 @@ BEGIN
                     USING ERRCODE = 'integrity_constraint_violation';
             END IF;
         END IF;
-        skew := lenny_audit_max_created_at_skew_seconds();
+        skew := public.lenny_audit_max_created_at_skew_seconds();
         IF skew IS NULL THEN
             RAISE EXCEPTION
                 'lenny_audit_immutability: INSERT rejected; audit_integrity_settings holds no max_created_at_skew_seconds'
                 USING ERRCODE = 'integrity_constraint_violation';
         END IF;
-        IF NEW.created_at > clock_timestamp() + make_interval(secs => skew) THEN
+        IF NOT pg_catalog.isfinite(NEW.created_at) THEN
+            RAISE EXCEPTION
+                'lenny_audit_immutability: INSERT rejected; created_at % is not finite', NEW.created_at
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+        IF NEW.created_at > pg_catalog.clock_timestamp() + pg_catalog.make_interval(secs => skew) THEN
             RAISE EXCEPTION
                 'lenny_audit_immutability: INSERT rejected; created_at % is more than % seconds ahead of the database clock', NEW.created_at, skew
                 USING ERRCODE = 'integrity_constraint_violation';
@@ -112,7 +134,7 @@ BEGIN
             'lenny_audit_immutability: audit_log is append-only; UPDATE of row_hash rejected'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
-    IF current_setting('lenny.erasure_mode', true) = 'true' THEN
+    IF pg_catalog.current_setting('lenny.erasure_mode', true) = 'true' THEN
         IF TG_OP = 'DELETE' THEN
             RETURN OLD;
         END IF;
@@ -146,7 +168,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-DROP TRIGGER lenny_audit_immutability ON audit_log;
+DROP TRIGGER lenny_audit_immutability ON public.audit_log;
 CREATE TRIGGER lenny_audit_immutability
-    BEFORE INSERT OR UPDATE OR DELETE ON audit_log
-    FOR EACH ROW EXECUTE FUNCTION lenny_audit_immutability();
+    BEFORE INSERT OR UPDATE OR DELETE ON public.audit_log
+    FOR EACH ROW EXECUTE FUNCTION public.lenny_audit_immutability();
