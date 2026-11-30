@@ -234,6 +234,7 @@ func (p *Pruner) Tick(ctx context.Context, now time.Time) (int, error) {
 		p.refreshPartitionBlocked(ctx, tenant, general)
 		p.refreshRetentionHeld(ctx, tenant, general)
 	}
+	p.clearUnlistedRetentionHeld(tenants)
 	p.addPruned(pruned)
 	p.incRun("success")
 	return pruned, nil
@@ -302,6 +303,32 @@ func (p *Pruner) refreshRetentionHeld(ctx context.Context, tenantID string, cuto
 	case p.held[tenantID]:
 		delete(p.held, tenantID)
 		p.metrics.SetAuditRetentionHeldRows(tenantID, 0)
+	}
+}
+
+// clearUnlistedRetentionHeld sets to zero, once, the held-rows gauge of each
+// tenant that carried a non-zero value and that the sweep no longer lists,
+// such as a tenant past teardown, so its last value does not keep
+// AuditRetentionHeld firing. Only the leader's sweep sets the gauge; the
+// forced drop, which runs on the replica that serves the request, leaves it
+// to the next sweep.
+//
+// spec: §16.4 (Logging)
+func (p *Pruner) clearUnlistedRetentionHeld(listed []string) {
+	if p.metrics == nil {
+		return
+	}
+	in := make(map[string]bool, len(listed))
+	for _, t := range listed {
+		in[t] = true
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for t := range p.held {
+		if !in[t] {
+			delete(p.held, t)
+			p.metrics.SetAuditRetentionHeldRows(t, 0)
+		}
 	}
 }
 
@@ -382,7 +409,6 @@ func (p *Pruner) ForceDrop(ctx context.Context, tenantID, requesterSub string, n
 		return ForceDropResult{}, fmt.Errorf("auditretention: forced prune of %s: %w", tenantID, err)
 	}
 	p.addPruned(deleted)
-	p.refreshRetentionHeld(ctx, tenantID, general)
 	// The recorded events_lost_count is the pre-delete window count; the
 	// actual deleted count can differ if rows landed between the stats
 	// read and the delete. Report the actual deletion in the result.

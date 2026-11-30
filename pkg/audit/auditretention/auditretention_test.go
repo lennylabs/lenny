@@ -482,19 +482,34 @@ func TestTickHeldRowsCountErrorLeavesTheGaugeUntouched(t *testing.T) {
 	}
 }
 
-// TestForceDropRefreshesTheRetentionHeldRowsGauge pins that the forced drop,
-// which is a sweep of the tenant, refreshes the held-rows gauge too.
+// TestTickClearsTheHeldRowsGaugeOfATenantNoLongerListed pins that a tenant
+// whose sweep held rows and that the sweep no longer lists, such as one past
+// teardown, is set to zero once, and that the forced drop, which runs on any
+// replica, does not set the gauge.
 //
 // spec: §16.4 (Logging)
-func TestForceDropRefreshesTheRetentionHeldRowsGauge(t *testing.T) {
-	store := &fakeStore{retained: map[string]int{"acme": 4}}
+func TestTickClearsTheHeldRowsGaugeOfATenantNoLongerListed(t *testing.T) {
+	store := &fakeStore{retained: map[string]int{"acme": 3}}
 	m := newMetrics()
 	emit := func(context.Context, string, string, json.RawMessage, time.Time) error { return nil }
 	p := New(store, staticTenants{"acme"}, emit, Options{RetentionDays: 30, Metrics: m})
 	if _, err := p.ForceDrop(context.Background(), "acme", "alice", now); err != nil {
 		t.Fatal(err)
 	}
-	if len(m.heldSets) != 1 || m.heldSets[0] != (heldSet{"acme", 4}) {
-		t.Fatalf("held-rows gauge sets = %v, want [{acme 4}]", m.heldSets)
+	if len(m.heldSets) != 0 {
+		t.Fatalf("the forced drop set the held-rows gauge: %v", m.heldSets)
+	}
+	if _, err := p.Tick(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	p.tenants = staticTenants{}
+	for i := 0; i < 2; i++ {
+		if _, err := p.Tick(context.Background(), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []heldSet{{"acme", 3}, {"acme", 0}}
+	if len(m.heldSets) != len(want) || m.heldSets[0] != want[0] || m.heldSets[1] != want[1] {
+		t.Fatalf("held-rows gauge sets = %v, want %v", m.heldSets, want)
 	}
 }
