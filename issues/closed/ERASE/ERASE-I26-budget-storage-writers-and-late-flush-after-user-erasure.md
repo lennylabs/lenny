@@ -1,9 +1,11 @@
 ---
 id: ERASE-I26
-status: open
+status: closed
 kind: question
 severity: medium
 requirements: []
+closed: fixed
+closed-by: 0170
 ---
 
 # The storage writers of change 0170 and a late regular flush can write an erased user's budget partition after the `QuotaStore` step
@@ -32,3 +34,5 @@ The counter then stays until its period closes, the close records it in `budget_
 ## Suggested resolution
 
 The owner decides, and a records step writes the answer into 0170 (steps 0170.S1 and 0170.S4) and names the §12.8 statements it changes. Options: (a) the release of bytes and the accrual pass skip a partition that names a user whose processing is restricted, the accrual pass taking the fence of decision 87 with its pass start, and the late flush is stated as a limit in §12.8 *Periodic writers.* (recommended); (b) the job runs the budget part of the `QuotaStore` step after step 7 and one `budgets.storage.accrualIntervalSeconds`, which orders the release and the accrual before the deletion, and the late flush is stated as a limit; (c) state all three as limits in §12.8.
+
+The owner chose that resolution on 2026-11-29 (EW-18, option (a), "EW-17 to EW-19: (a)"). Decision 91 of change 0170 records it, "BG-9" **User erasure.** (**The release of stored bytes.** and **The storage accrual.**), BGR-15, and BGR-19 of 0170's design state it, step 0170.S4 builds the release and the accrual, and step 0170.S1 writes the limit of the late regular flush in §12.8 *Periodic writers.*

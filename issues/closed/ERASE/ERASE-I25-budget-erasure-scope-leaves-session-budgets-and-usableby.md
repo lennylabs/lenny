@@ -1,9 +1,11 @@
 ---
 id: ERASE-I25
-status: open
+status: closed
 kind: question
 severity: medium
 requirements: []
+closed: fixed
+closed-by: 0170
 ---
 
 # Decision 88 of change 0170 names no erasure rule for the session budgets of a user's trees, `budget_leaves`, or `usableBy`
@@ -29,3 +31,5 @@ After a user's erasure completes, the session budgets of the user's trees keep t
 ## Suggested resolution
 
 The owner decides, and a records step writes the answer into 0170 and names the §12.8 statements it changes. Options: (a) step 16 is restated for the session budgets of the user's trees, which the job deletes with their Redis hash, checkpoints, and records, together with the `budget_leaves` rows of the user's sessions, and the job removes the user from every `usableBy` and checks each in the verification, built by 0170.S1 (recommended); (b) the session budgets are left to the leader sweep, the delay is stated in §12.8, and the job removes the user from `usableBy`; (c) state that these records are kept and why.
+
+The owner chose that resolution on 2026-11-29 (EW-17, option (a), "EW-17 to EW-19: (a)"). Decision 90 of change 0170 records it, "BG-9" **User erasure.** (**The session budgets of the user's trees.**, **`usableBy`.**, and **Verification.**) and BGR-18 of 0170's design state it, and step 0170.S1 builds it. The writers that can recreate a session budget after step 16 are issue ERASE-I27, a budget selector's `principals` naming the user is issue ERASE-I28, and the tree budget key that step 16 names after 0166.S2 is issue ERASE-I29.
