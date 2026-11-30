@@ -134,6 +134,35 @@ func (s *Store) WriteUnlessRestricted(ctx context.Context, rows []quotacheckpoin
 	return nil
 }
 
+// RestoreFenced reports whether the user row of (tenantID, userID) has
+// processing_restricted set, or the user has an erasure job with status
+// completed and completed_at at or after completedSince. It runs in one RLS
+// transaction of the tenant on the pool, the Postgres primary, which reads
+// the user row FOR SHARE and then the user's completed erasure jobs, the
+// reads WriteUnlessRestricted makes before it writes a per-user row. A user
+// with no user row carries no marker, and the job read still applies to it.
+// A failed read is returned with false.
+//
+// spec: §12.8 (Lifecycle fence and drain); §12.4.
+func (s *Store) RestoreFenced(ctx context.Context, tenantID, userID string, completedSince time.Time) (bool, error) {
+	var fenced bool
+	if err := pgtenant.InTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		restricted, err := userRestricted(ctx, tx, tenantID, userID)
+		if err != nil {
+			return err
+		}
+		if restricted {
+			fenced = true
+			return nil
+		}
+		fenced, err = completedErasureSince(ctx, tx, tenantID, userID, completedSince)
+		return err
+	}); err != nil {
+		return false, err
+	}
+	return fenced, nil
+}
+
 // userRestricted reports whether the user row of (tenantID, userID) has
 // processing_restricted set, read FOR SHARE on tx. A missing row reports
 // false. spec: §12.8 (Lifecycle fence and drain).

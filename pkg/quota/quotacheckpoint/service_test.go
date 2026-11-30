@@ -64,17 +64,46 @@ func (f *fakeCounter) RestoreTenantRollupWindow(_ context.Context, tenant string
 // restricted holds the tenant|user pairs whose processing is restricted,
 // which WriteUnlessRestricted skips; writes and fencedWrites count the calls
 // of each write path, and completedSince records the completed-erasure
-// cutoff of the last fenced write.
+// cutoff of the last fenced write. completed holds the completion time of
+// each tenant|user pair's completed erasure job, which RestoreFenced reads
+// with restricted; fenceErr fails every RestoreFenced call, and fenceReads
+// records each call's tenant|user pair and cutoff.
 type fakeStore struct {
 	rows           map[string]quotacheckpoint.Row
 	restricted     map[string]bool
+	completed      map[string]time.Time
+	fenceErr       error
+	fenceReads     []fenceRead
 	writes         int
 	fencedWrites   int
 	completedSince time.Time
 }
 
+// fenceRead is one RestoreFenced call.
+type fenceRead struct {
+	subject        string
+	completedSince time.Time
+}
+
 func newFakeStore() *fakeStore {
-	return &fakeStore{rows: map[string]quotacheckpoint.Row{}, restricted: map[string]bool{}}
+	return &fakeStore{
+		rows:       map[string]quotacheckpoint.Row{},
+		restricted: map[string]bool{},
+		completed:  map[string]time.Time{},
+	}
+}
+
+func (s *fakeStore) RestoreFenced(_ context.Context, tenantID, userID string, completedSince time.Time) (bool, error) {
+	k := tenantID + "|" + userID
+	s.fenceReads = append(s.fenceReads, fenceRead{subject: k, completedSince: completedSince})
+	if s.fenceErr != nil {
+		return false, s.fenceErr
+	}
+	if s.restricted[k] {
+		return true, nil
+	}
+	at, ok := s.completed[k]
+	return ok && !at.Before(completedSince), nil
 }
 
 func pk(r quotacheckpoint.Row) string {

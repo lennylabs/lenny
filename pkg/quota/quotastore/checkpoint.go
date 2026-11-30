@@ -33,6 +33,27 @@ func WindowLength(period quota.ResetPeriod, at time.Time) (time.Duration, error)
 	return length, err
 }
 
+// WindowStart returns the start, in UTC, of the fixed-interval window of
+// period containing at: the start of its hour, day, or month. The restore
+// from the fail-open accumulator compares it with a user's erasure
+// completion, because the accumulator's counter for a window holds only
+// usage recorded in that window. The rolling period returns an error.
+// spec: §12.8 (Lifecycle fence and drain).
+func WindowStart(period quota.ResetPeriod, at time.Time) (time.Time, error) {
+	if _, _, err := window(period, at); err != nil {
+		return time.Time{}, err
+	}
+	at = at.UTC()
+	switch period {
+	case quota.ResetHourly:
+		return time.Date(at.Year(), at.Month(), at.Day(), at.Hour(), 0, 0, 0, time.UTC), nil
+	case quota.ResetDaily:
+		return time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, time.UTC), nil
+	default: // quota.ResetMonthly; window refused every other period.
+		return time.Date(at.Year(), at.Month(), 1, 0, 0, 0, 0, time.UTC), nil
+	}
+}
+
 // TenantRollupUsage returns the §11.2 per-tenant rollup window total for
 // the fixed-interval window of period containing at. It reads the same
 // reserved tenant-rollup slot AddHierarchical advances, so the checkpoint

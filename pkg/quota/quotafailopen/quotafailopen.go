@@ -243,6 +243,32 @@ func (a *Accumulator) DeleteByUser(_ context.Context, tenantID, userID string) (
 	return removed, nil
 }
 
+// DropUserWindow removes the per-user window of (tenantID, userID, period)
+// when it is the window of period containing at, and reports whether it
+// removed one. An entry for another window, the per-tenant rollup, and
+// every other user and period are left as they are. The recovery reconcile
+// calls it for a user whose erasure fences the restore, so the next
+// reconcile on this replica does not offer the window again. An empty
+// tenant or user id removes nothing. spec: §12.8 (Lifecycle fence and drain).
+func (a *Accumulator) DropUserWindow(tenantID, userID string, period quota.ResetPeriod, at time.Time) bool {
+	if a == nil || tenantID == "" || userID == "" {
+		return false
+	}
+	label, err := quotastore.WindowLabel(period, at)
+	if err != nil {
+		return false
+	}
+	k := key(tenantID, userID, period)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	e := a.entries[k]
+	if e == nil || e.windowLabel != label {
+		return false
+	}
+	delete(a.entries, k)
+	return true
+}
+
 // DeleteByTenant drops every accumulated window for tenantID, including the
 // per-tenant rollup. It is the §12.8 Phase-4 tenant-deletion erasure of the
 // in-memory fail-open budget source. An empty tenant id is rejected (never
