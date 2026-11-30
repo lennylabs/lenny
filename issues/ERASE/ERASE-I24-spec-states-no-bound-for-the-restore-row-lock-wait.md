@@ -27,3 +27,5 @@ An operator cannot learn from the specification or the documentation how long an
 ## Suggested resolution
 
 State in §12.4 the Redis client's timeouts and retries that the gateway applies, or a per-restore deadline that the gateway enforces with a context the client honors, and the effect of the URL parameters; then document them on the security and configuration pages.
+
+Under decision 14 of change 0176 (2026-11-29), step 0176.S6 states in §12.8 and on the security page the Redis client's read timeout, 3 seconds by default, and the URL's `read_timeout` parameter that changes it, as the timeout of the limit ERASE-I22 records. The dial and write timeouts, the pool wait, the retries, the two commands of the restore script, and a `read_timeout` that removes the deadline remain unstated.
