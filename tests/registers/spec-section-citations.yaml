@@ -780,7 +780,7 @@ packages:
     - package: pkg/quota/quotabudget
       count: 16
     - package: pkg/quota/quotacheckpoint
-      count: 51
+      count: 52
     - package: pkg/quota/quotacheckpoint/pgstore
       count: 16
     - package: pkg/quota/quotaerasure
