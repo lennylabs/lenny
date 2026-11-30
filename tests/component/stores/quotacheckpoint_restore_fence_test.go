@@ -55,7 +55,7 @@ func (c sharedQuotaCounter) RestoreTenantRollupWindow(_ context.Context, _ strin
 // whose accumulator holds alice's usage of a window that starts more than
 // one pipeline wait margin after the completion restores it.
 //
-// spec: §12.8 (Lifecycle fence and drain), §12.4
+// spec: §12.8 (Lifecycle fence and drain)
 // diagnosis: a failure means a replica's fail-open accumulator recreated
 // the Redis counter of a user whose erasure was running or had completed
 // after the window started, which the periodic checkpoint then makes a

@@ -61,7 +61,7 @@ func (c restoreCounter) RestoreTenantRollupWindow(_ context.Context, _ string, _
 // orders it, holds the user row waits for it and then reports the user
 // fenced. A failed job read returns an error.
 //
-// spec: §12.8 (Lifecycle fence and drain), §12.4
+// spec: §12.8 (Lifecycle fence and drain)
 func TestRestoreFenceReadsTheRestrictionAndTheCompletedErasureJobs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("blocked: precondition not met: the test downloads the PostgreSQL bundle, which -short excludes")

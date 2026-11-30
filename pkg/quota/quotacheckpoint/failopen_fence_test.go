@@ -48,7 +48,7 @@ func fenceService(store *fakeStore, cnt *fakeCounter, logs *[]string) (*quotache
 // read with the window's start minus the margin, and only for the users
 // whose window the accumulator holds.
 //
-// spec: §12.8 (Lifecycle fence and drain), §12.4
+// spec: §12.8 (Lifecycle fence and drain)
 func TestReconcileLeavesOutTheFailOpenWindowOfAUserWhoseErasureFencesIt(t *testing.T) {
 	t.Parallel()
 	store := newFakeStore()
@@ -115,7 +115,7 @@ func TestReconcileLeavesOutTheFailOpenWindowOfAUserWhoseErasureFencesIt(t *testi
 // pins the restriction half of the fence: a user whose erasure is running
 // has no fail-open window restored, and the window is dropped.
 //
-// spec: §12.8 (Lifecycle fence and drain), §12.4
+// spec: §12.8 (Lifecycle fence and drain)
 func TestReconcileLeavesOutTheFailOpenWindowOfAUserWhoseProcessingIsRestricted(t *testing.T) {
 	t.Parallel()
 	store := newFakeStore()
@@ -143,7 +143,7 @@ func TestReconcileLeavesOutTheFailOpenWindowOfAUserWhoseProcessingIsRestricted(t
 // counter holds only usage recorded after the completion; a job that
 // completed exactly one margin before the window started fences the window.
 //
-// spec: §12.8 (Lifecycle fence and drain), §12.4
+// spec: §12.8 (Lifecycle fence and drain)
 func TestReconcileRestoresTheFailOpenWindowOfAUserWhoseErasureCompletedBeforeTheWindow(t *testing.T) {
 	t.Parallel()
 	store := newFakeStore()
@@ -171,7 +171,7 @@ func TestReconcileRestoresTheFailOpenWindowOfAUserWhoseErasureCompletedBeforeThe
 // the window in the accumulator, and the next reconcile, whose read
 // succeeds, restores it. The tenant rollup is restored on the first pass.
 //
-// spec: §12.8 (Lifecycle fence and drain), §12.4
+// spec: §12.8 (Lifecycle fence and drain)
 func TestReconcileKeepsTheFailOpenWindowWhenTheFenceReadFails(t *testing.T) {
 	t.Parallel()
 	store := newFakeStore()
@@ -217,7 +217,7 @@ func TestReconcileKeepsTheFailOpenWindowWhenTheFenceReadFails(t *testing.T) {
 // total and no checkpoint row is restored to that total. A failed fence
 // read on a window with a checkpoint row restores nothing of it.
 //
-// spec: §12.8 (Lifecycle fence and drain), §12.4, §11.2
+// spec: §12.8 (Lifecycle fence and drain)
 func TestReconcileRestoresAFencedUsersWindowFromItsOtherSources(t *testing.T) {
 	t.Parallel()
 	hourly := label(t, quota.ResetHourly)
@@ -278,7 +278,7 @@ func TestReconcileRestoresAFencedUsersWindowFromItsOtherSources(t *testing.T) {
 // reconcile whose accumulator holds no per-user window reads no fence: the
 // checkpoint-row pass and the pod-reported windows restore as before.
 //
-// spec: §12.8 (Lifecycle fence and drain), §11.2
+// spec: §12.8 (Lifecycle fence and drain)
 func TestReconcileReadsNoFenceForAWindowWithoutFailOpenUsage(t *testing.T) {
 	t.Parallel()
 	hourly := label(t, quota.ResetHourly)
