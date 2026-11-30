@@ -57,7 +57,8 @@ CONSTANTS
   TriggerTsCheck,   \* TRUE: the INSERT trigger refuses a created_at more than Skew ahead of now() (decision 12)
   Skew,             \* the trigger's bound on created_at ahead of the database's clock, in clock steps
   AdvAhead,         \* clock steps ahead of now() an adversary's INSERT may set created_at
-  WriterAhead       \* clock steps ahead of now() a replica's clock, and so its created_at, may run
+  WriterAhead,      \* clock steps ahead of now() a replica's clock, and so its created_at, may run
+  TriggerSeqUpper   \* TRUE: the INSERT trigger also refuses a sequence number above the tenant sequence's last value (decision 18)
 
 ASSUME Variant \in {"S3", "Main"}
 ASSUME TriggerMode \in {"none", "naive", "receiptAware"}
@@ -71,6 +72,7 @@ ASSUME TriggerSeqCheck \in BOOLEAN
 ASSUME SweepGuard \in {"none", "lock", "keepTail"}
 ASSUME StoredHash \in BOOLEAN /\ TriggerTsCheck \in BOOLEAN
 ASSUME Skew \in Nat /\ AdvAhead \in Nat /\ WriterAhead \in Nat
+ASSUME TriggerSeqUpper \in BOOLEAN
 
 Genesis == <<"genesis">>
 NoKey == "none"
@@ -186,10 +188,13 @@ TrigLink(f, rc) ==
   ELSE IF TriggerMode = "naive" THEN H(Max(DOMAIN f), f[Max(DOMAIN f)])
   ELSE VLink(f, rc, Max(DOMAIN f))
 \* With TriggerTsCheck the trigger also refuses a created_at more than Skew
-\* ahead of the database's clock at the INSERT (decision 12).
-TriggerAdmits(f, rc, s, prev, ts) ==
+\* ahead of the database's clock at the INSERT (decision 12). With
+\* TriggerSeqUpper it refuses a sequence number above last, the last value
+\* the tenant's sequence has handed out, nseq - 1 (decision 18).
+TriggerAdmits(f, rc, s, prev, ts, last) ==
   /\ TriggerMode = "none" \/ prev = TrigLink(f, rc)
   /\ TriggerSeqCheck => \A x \in DOMAIN f : x < s
+  /\ TriggerSeqUpper => s <= last
   /\ TriggerTsCheck => ts <= clock + Skew
 
 (***************************************************************************)
@@ -393,7 +398,7 @@ WInsert(p) ==
         ts \in (IF TsJitter /\ clock > 0 THEN {clock - 1} ELSE {}) \cup clock..(clock + WriterAhead) :
        LET r == Seal(wseq[p], Row(wlink[p], IF p \in JobIds THEN <<"g">> ELSE <<"e">>,
                                   FALSE, p \in JobIds, dl, ts), clock)
-           ok == wseq[p] \notin DOMAIN log /\ TriggerAdmits(View(p), rcpt, wseq[p], r.prev, ts)
+           ok == wseq[p] \notin DOMAIN log /\ TriggerAdmits(View(p), rcpt, wseq[p], r.prev, ts, nseq - 1)
        IN IF ok
           THEN /\ wbuf' = [wbuf EXCEPT ![p] = Put(wbuf[p], wseq[p], r)]
                /\ IF wbatch[p] > 1
@@ -653,19 +658,26 @@ Contents == {<<"e">>, <<"f">>}
 TamperStep == tamper < MaxTamper /\ tamper' = tamper + 1
 AdvUnchanged == UNCHANGED <<gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars, vvars, kvars>>
 
+\* With TriggerSeqUpper the adversary, which holds USAGE on the tenant's
+\* sequence, may draw nextval in its own transaction (draw) and insert at the
+\* value it drew; without it, it inserts at any free sequence number.
 AInsert ==
   /\ CanInsertAny \/ CanInsertGdpr
   /\ TamperStep
-  /\ \E s \in Seqs \ (DOMAIN log \cup Pending), prev \in CandPrev, m \in BOOLEAN,
+  /\ \E draw \in (IF TriggerSeqUpper THEN BOOLEAN ELSE {FALSE}),
+        s \in Seqs \ (DOMAIN log \cup Pending), prev \in CandPrev, m \in BOOLEAN,
         g \in (IF CanInsertAny THEN BOOLEAN ELSE {TRUE}), ts \in 0..(clock + AdvAhead),
         honest \in (IF StoredHash THEN BOOLEAN ELSE {TRUE}) :
        LET r == Row(prev, IF g THEN <<"g">> ELSE <<"f">>, m, g, FALSE, ts) IN
-       /\ IsDBA \/ TriggerAdmits(log, rcpt, s, prev, ts)
+       /\ draw => (s = nseq /\ nseq <= MaxSeq)
+       /\ nseq' = IF draw THEN nseq + 1 ELSE nseq
+       /\ IsDBA \/ TriggerAdmits(log, rcpt, s, prev, ts, IF draw THEN nseq ELSE nseq - 1)
        /\ log' = Put(log, s, SealAs(s, r, clock, IF honest THEN H(s, r) ELSE Bogus))
        /\ advTail' = IF /\ \A x \in DOMAIN log : x < s
                         /\ prev = IF DOMAIN log = {} THEN Genesis ELSE VLink(log, rcpt, Max(DOMAIN log))
                      THEN advTail \cup {s} ELSE advTail \ {s}
-  /\ UNCHANGED rcpt /\ AdvUnchanged
+  /\ UNCHANGED rcpt
+  /\ UNCHANGED <<gLog, gRcpt, lockH, clock, sweeps, wvars, jvars, vvars, kvars>>
 
 AUpdate ==
   /\ CanUpdatePayload
@@ -912,6 +924,11 @@ HeldAt(f, c) == {x \in DOMAIN f : Old(f, c, x) /\ Kept(f, c, x)
 Holders(f, c, x) == {y \in DOMAIN f : y < x /\ ~f[y].g /\ ~Old(f, c, y)}
 SweepHeldWithinSkew ==
   \A c \in 1..clock : \A x \in HeldAt(log, c) : \E y \in Holders(log, c, x) : c <= log[y].it + Skew
+
+\* No row carries a sequence number the tenant's sequence has not handed
+\* out (decision 18), so a later nextval is always above every row and no
+\* append is refused for a row inserted ahead of the sequence.
+NoRowAheadOfSequence == \A x \in DOMAIN log : x < nseq
 
 \* Every redaction with a legitimate receipt rewrote a row that the
 \* translator dead-lettered.

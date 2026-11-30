@@ -41,7 +41,7 @@ One tenant's chain is modelled. A row holds the hashed columns of §11.7 item 3 
 | `WReadTail` | `scanTail`, the `SELECT ... ORDER BY sequence_number DESC LIMIT 1`, which sees the transaction's own earlier rows in `AppendBatch`. |
 | `WReadTailReceipt` | `scanTail` under S3: `tailReceiptHash` for a redaction-marked tail, then `markRedacted` and `audit.LinkHash`. Under `Main`, `LinkHash` of the tail's recomputed hash. With `StoredHash`, the code since step 0180.S3: `scanTail` reads the tail's `row_hash` with the tail and reads no receipt. |
 | `WNextVal` | `SELECT nextval(audit_seq_...)` in `sealAndInsert`. |
-| `WInsert` | The `INSERT INTO audit_log` of `sealAndInsert`, with the `lenny_audit_immutability` trigger. `TriggerMode = "none"` is the trigger before step 0180.S3 (AUDIT-I8); `"naive"` compares `prev_hash` with the tail's recomputed hash; `"receiptAware"` compares it with the link the append path computes, which with `StoredHash` is the tail's `row_hash`, the check migration 0211 builds. `TriggerSeqCheck` and `TriggerTsCheck` add the sequence check and the bound on `created_at` of the same migration. |
+| `WInsert` | The `INSERT INTO audit_log` of `sealAndInsert`, with the `lenny_audit_immutability` trigger. `TriggerMode = "none"` is the trigger before step 0180.S3 (AUDIT-I8); `"naive"` compares `prev_hash` with the tail's recomputed hash; `"receiptAware"` compares it with the link the append path computes, which with `StoredHash` is the tail's `row_hash`, the check migration 0211 builds. `TriggerSeqCheck` and `TriggerTsCheck` add the sequence check and the bound on `created_at` of the same migration, and `TriggerSeqUpper` the bound of decision 18, a sequence number at most the last value `nseq - 1` the tenant's sequence has handed out. |
 | `WCommit`, `WAbort` | `COMMIT` and `ROLLBACK` of `pgtenant.InTx` in `Append`, `AppendInTx`, and `AppendBatch` (`BatchSize = 2`). |
 | `JSelect` | `DeadLetteredForUser`: a dead-lettered row without the marker, its hash taken as `original_hash`. |
 | `JSign` | `redactRow` and `signReceipt` in `pkg/storage/deadletterredaction`: `new_hash` over the redacted tuple, signed inside the KMS under the key `platform:audit-signing` names on the job's replica. |
@@ -67,7 +67,7 @@ The verifiers are also state functions of the committed tables: `QBroken` is `Ch
 
 | Role | Statements | Source |
 | :-- | :-- | :-- |
-| `app` (`lenny_app`) | `INSERT` of any `audit_log` row at any free sequence number with any `prev_hash` the trigger admits, `UPDATE` of `ocsf_translation_state`, and `SELECT` on the receipts. No `UPDATE` of the payload or `DELETE`, and no receipt `INSERT`. | Migrations 0002, 0041, and 0160; §11.7 item 1. |
+| `app` (`lenny_app`) | `INSERT` of any `audit_log` row at any free sequence number with any `prev_hash` the trigger admits, with `TriggerSeqUpper` after drawing `nextval` itself if it wants (it holds `USAGE` on the sequence), `UPDATE` of `ocsf_translation_state`, and `SELECT` on the receipts. No `UPDATE` of the payload or `DELETE`, and no receipt `INSERT`. | Migrations 0002, 0041, and 0160; §11.7 item 1. |
 | `erasure` (`lenny_erasure`) | `UPDATE (payload, payload_canonical_json)` of any row, `DELETE` of any row, `INSERT` of `gdpr.*` rows (`lenny_erasure_insert_guard`), and `INSERT` of receipts, each under `SET LOCAL lenny.erasure_mode = 'true'`, which the role sets itself. No `UPDATE` of `prev_hash`, the identity columns, or receipts, and no KMS grant. | Migrations 0002, 0160, and 0165; §11.7 item 7; §12.8 step 14. |
 | `signer` | The erasure grants and the KMS `Sign` grant on the key `platform:audit-signing` names: the erasure job's own authority. | §12.8 **`RedactionReceipt` schema.** |
 | `dba` | Any statement on any column of either table, `row_hash` included (`ASetHash`), with the triggers disabled. No KMS grant. | §11.7 **Superuser bypass mitigation.** |
@@ -88,6 +88,7 @@ Each adversary action counts against `MaxTamper`, and the ghost tables `gLog` an
 | | `NoRefusedAppend` | No append by a writer that holds the advisory lock is refused by the trigger. |
 | | `NoJobFailsOnRedactedRow` | No erasure job fails because another job redacted its row first (AUDIT-I7). |
 | | `RedactedOnlyTranslatorDeadLetters` | Every legitimate redaction rewrote a row the translator dead-lettered. |
+| | `NoRowAheadOfSequence` | No row carries a sequence number the tenant's sequence has not handed out, so a later `nextval` is above every row and no append is refused for a row inserted ahead (decision 18). |
 | | `SweepHeldWithinSkew` | The retention sweep is held no longer than the skew (decision 12): a row older than a cutoff that the sweep keeps, other than the newest row it keeps, has a holder, a younger row before it that is not `gdpr.*`, that was inserted no earlier than the cutoff less `Skew`, so the hold ends at most `Skew` after it would end were every `created_at` the clock at its INSERT. |
 
 ## Stated limits
@@ -126,7 +127,7 @@ Each configuration sets every constant of the module; its first line states the 
 | `erasure_stored` | As `erasure`, with the stored hash, the `INSERT` checks of step 0180.S3, and the sweep that keeps the newest row. |
 | `retention_future` | The application role, one tamper action, inserts a row whose `created_at` runs up to three steps ahead of the clock, while a replica appends and a retention sweep runs, with the design of step 0180.S3 and a skew of one step. |
 
-Every configuration but `redaction_main` sets the design that decisions 3 and 8 settle: `ChainStart = "ordinary"` and `SweepPrefix = TRUE`. The configurations that model step 0180.S3 (`bypass_trigger`, `redaction_trigger`, `retention_trigger`, `retention_erasure_trigger`, `erasure_stored`, and `retention_future`) also set `TriggerSeqCheck = TRUE`, `SweepGuard = "keepTail"`, `StoredHash = TRUE`, `TriggerTsCheck = TRUE`, and `Skew = 1`, and `retention_trigger` sets `WriterAhead = 1`.
+Every configuration but `redaction_main` sets the design that decisions 3 and 8 settle: `ChainStart = "ordinary"` and `SweepPrefix = TRUE`. The configurations that model step 0180.S3 (`bypass_trigger`, `redaction_trigger`, `retention_trigger`, `retention_erasure_trigger`, `erasure_stored`, and `retention_future`) also set `TriggerSeqCheck = TRUE`, `SweepGuard = "keepTail"`, `StoredHash = TRUE`, `TriggerTsCheck = TRUE`, and `Skew = 1`, and `retention_trigger` sets `WriterAhead = 1`, and all of them set `TriggerSeqUpper = TRUE`.
 
 `TriggerSeqCheck` makes the trigger of `TriggerMode` also refuse an `INSERT` whose sequence number is not above every row the table holds (decision 9), and `SweepGuard` makes the sweep take the advisory lock (`"lock"`, the option not chosen) or keep the newest row (`"keepTail"`, decision 10).
 | `app` | The application role, two tamper actions, an append, and an erasure job. |

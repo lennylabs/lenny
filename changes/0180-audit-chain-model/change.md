@@ -1,6 +1,6 @@
 # A formal model of the audit chain and redaction receipts
 
-Status: `In progress`, revision 8, 2026-11-29.
+Status: `In progress`, revision 9, 2026-11-29.
 
 ## Problem
 
@@ -105,7 +105,10 @@ Step 0180.S3 builds decisions 7, 9, 10, 12, and 13 together.
 - **The gaps decision 13 leaves to this step.** The stored hash checks the content of a `gdpr.*` row before the start of the link checks (AUDIT-I9, AUDIT-I23), and the sequence check refuses an insertion before the start (AUDIT-I18, AUDIT-I23).
 
 The names and defaults marked "proposed" are the records step's proposal; the build step confirms or changes them and lists its choice among the defaults of its digest.
-- **Rows written before migration 0211, and the upgrade across it (decision 14).** Migration 0211 adds `row_hash` `NOT NULL` and refuses an `audit_log` that holds rows. The §10.5 rule that a column a migration adds is nullable or has a default exempts `audit_log.row_hash` of 0211 alone, in `TestPhase1ColumnsAreNullableOrDefaulted_spec_10_5_415` and `scripts/lint-migrations.sh`, and the upgrade across 0211 stops every gateway replica of the previous release. The down migration is one way once any row exists. The shared `lenny-e2e` Kind database holds audit rows, so `tests/testinfra/kind/install.sh` stops at 0211 until that database is reset with the owner's approval.
+- **Rows written before migration 0211, and the upgrade across it (decision 14).** Migration 0211 adds `row_hash` `NOT NULL` and refuses an `audit_log` that holds rows. The §10.5 rule that a column a migration adds is nullable or has a default exempts `audit_log.row_hash` of 0211 alone, in `TestPhase1ColumnsAreNullableOrDefaulted_spec_10_5_415` and `scripts/lint-migrations.sh`, and the upgrade across 0211 stops every gateway replica of the previous release. The down migration is one way once any row exists. A shared `lenny-e2e` Kind database that holds audit rows stops `tests/testinfra/kind/install.sh` at 0211 until it is reset; on 2026-11-29 the cluster had no Postgres, so the next install creates an empty database.
+- **The threshold of `AuditRetentionHeld` (decision 17).** The rule fires after `for: 24h`; `monitoring.alertOverrides.AuditRetentionHeld.for` changes it, and no gateway setting is added.
+- **No row ahead of the tenant's sequence (decision 18).** The trigger also refuses a `sequence_number` above the last value of the tenant's `audit_seq_` sequence, read with `pg_sequence_last_value` on the name `lenny_audit_sequence_name` derives as §10.2 does, and refuses when the sequence is missing or has handed out no value. Migration 0211 gives `lenny_erasure` `USAGE` on the sequences `lenny_ddl` creates and on the audit sequences that exist, so the erasure role's `gdpr.*` INSERT passes the read. The model gains `TriggerSeqUpper` and `NoRowAheadOfSequence`.
+- **The margin of the held-rows gauge (decision 19).** `lenny_audit_retention_held_rows` counts only rows older than the cutoff by more than `audit.maxCreatedAtSkewSeconds`, read from the database, plus the store's advisory lock acquire budget (`LockConfig.AcquireBudget`, 20,168 ms under `DefaultLockConfig`).
 - **The range of the skew (decision 15).** `audit.maxCreatedAtSkewSeconds` lies between 1 and 86,400 seconds; `lenny-migrate`, the chart's render, and the `CHECK` constraint `audit_integrity_settings_skew_range` refuse any other value.
 
 ### Step 0180.S4: the stored hash on the wire
@@ -131,6 +134,8 @@ Step 0180.S1 changed no specification. The model and its runner are non-specific
 | §16.5, the alerting rules | The held-rows alert, its threshold, and its relation to `AuditPartitionDropBlocked`. | 12 | S3 |
 | §12.8, **GDPR erasure receipt retention** | `gdpr.*` rows after a held row stay past `audit.gdprRetentionDays`, bounded by the skew for a future `created_at`. | 12 | S3 |
 | §11.7 item 3 and §12.8 | The stored hash of each row, the verifiers' comparison with it, and the external verification. | 7 | S3 |
+| §11.7 item 3, **Concurrency control for `prev_hash`** | The trigger refuses a `sequence_number` above the last value of the tenant's sequence, and an INSERT whose sequence is missing or unused. | 18 | S3 |
+| §16.4, **Rows the audit GC holds**; §16.1; §16.5 | The gauge's margin; `AuditRetentionHeld`'s duration changed through the chart's per-rule override. | 17, 19 | S3 |
 | §10.5, **Nullable columns during coexistence** | `audit_log.row_hash` of migration 0211 is exempt, and the upgrade across 0211 stops every replica of the previous release. | 14 | S3 |
 | §11.7 item 3, **Concurrency control for `prev_hash`** and **Stored row hash** | Migration 0211 refuses an `audit_log` that holds rows; the skew lies between 1 and 86,400 seconds. | 14, 15 | S3 |
 | §11.7, the OCSF wire format table and **Hash chain preservation across OCSF translation**; §25.9, the raw-canonical output | `unmapped.lenny_chain.row_hash`, and the raw-canonical `hash` field as the stored `row_hash`. | 16 | S4 |
@@ -155,6 +160,7 @@ Step 0180.S3 edits:
 - `docs/reference/metrics.md` and `docs/alerting/rules.yaml`: the held-rows gauge and its alert (decision 12).
 - A runbook for the held-rows alert under `docs/runbooks/`, which tells a hold by the prefix rule, a future `created_at`, and the SIEM delivery guard apart, and `docs/operator-guide/troubleshooting.md` and `docs/operator-guide/lenny-ctl.md` where they describe the forced drop (decisions 10 and 12).
 - `docs/runbooks/audit-chain-gap.md`: an `INSERT` refused by the trigger (decisions 7, 9, and 12).
+- The configuration reference and the runbook of `AuditRetentionHeld`: `monitoring.alertOverrides.AuditRetentionHeld.for` (decision 17) and the gauge's margin, which a larger skew widens (decision 19); the security guide and `docs/runbooks/audit-chain-gap.md`: the sequence upper bound and its refusals (decision 18).
 - `docs/operator-guide/upgrades.md`: the stop-the-world upgrade across migration 0211 and its one-way rollback (decision 14); `tests/testinfra/README.md`, "Shared Kind cluster database": `kind/install.sh` stops at 0211 on a database holding audit rows (decision 14); the range of `audit.maxCreatedAtSkewSeconds` in the configuration reference and the security guide (decision 15).
 
 Step 0180.S4 edits `docs/operator-guide/audit-ocsf.md`, the external verification procedure, and the wire-format description, which read `row_hash` from the OCSF stream and the raw-canonical output (decision 16).
@@ -163,7 +169,7 @@ The generated catalogues `spec/catalogs/metrics.md`, `alerts.md`, and `settings.
 
 ## Tests
 
-The model's checks are the design tests, and their results are recorded in this file per configuration, as 0169 records its results. Step 0180.S2 adds unit and component tests of the start of the link checks after a sweep (a kept `gdpr.*` row leaves the window check and the query verifier passing; the oldest remaining row reads intact; a row before the start is checked alone), of the sweep that deletes a prefix (a row older than the cutoff after a younger kept row stays; a sweep over `created_at` out of order leaves no hole after the first kept row), and of the one-snapshot read (a redaction committed during the read reads whole). Step 0180.S3 adds the tests its entry in `steps.md` lists: among them, for decision 12, an `INSERT` beyond the skew is refused and one within it is not (component, against the trigger), the gauge counts the rows past the cutoff the sweep keeps and creates no series for a tenant that never held one (unit and component), and the alert rule fires on a gauge above zero past its threshold (unit, the rules package; docs tier, its runbook). The model gains the checks its entry lists. For decision 14, `TestTheRowHashExemptionCoversOneColumnOfOneMigration` pins that the exemption covers one column of one migration, and `TestTheRowHashMigrationAddsTheStoredHashAndTheInsertChecks` the migration and its rollback; for decision 15, unit tests of `lenny-migrate` and `SetAuditMaxCreatedAtSkew`, a chart test, and the component test of the trigger's bound check 1, 86,400, and 86,401. Step 0180.S4 adds unit and contract tests that an OCSF record carries the row's `row_hash` on every path, and a test of the raw-canonical `hash` field (decision 16).
+The model's checks are the design tests, and their results are recorded in this file per configuration, as 0169 records its results. Step 0180.S2 adds unit and component tests of the start of the link checks after a sweep (a kept `gdpr.*` row leaves the window check and the query verifier passing; the oldest remaining row reads intact; a row before the start is checked alone), of the sweep that deletes a prefix (a row older than the cutoff after a younger kept row stays; a sweep over `created_at` out of order leaves no hole after the first kept row), and of the one-snapshot read (a redaction committed during the read reads whole). Step 0180.S3 adds the tests its entry in `steps.md` lists: among them, for decision 12, an `INSERT` beyond the skew is refused and one within it is not (component, against the trigger), the gauge counts the rows past the cutoff the sweep keeps and creates no series for a tenant that never held one (unit and component), and the alert rule fires on a gauge above zero past its threshold (unit, the rules package; docs tier, its runbook). The model gains the checks its entry lists. For decision 14, `TestTheRowHashExemptionCoversOneColumnOfOneMigration` pins that the exemption covers one column of one migration, and `TestTheRowHashMigrationAddsTheStoredHashAndTheInsertChecks` the migration and its rollback; for decision 15, unit tests of `lenny-migrate` and `SetAuditMaxCreatedAtSkew`, a chart test, and the component test of the trigger's bound check 1, 86,400, and 86,401. For decision 18, component tests refuse a row at one above the sequence's last value and at the largest bigint, admit one at exactly the last value after an extra `nextval` with the next append still admitted, refuse a missing and an unused sequence, compare `lenny_audit_sequence_name` with `seqname.AuditSequenceName` for an ordinary tenant and the platform tenant, and draw and insert as `lenny_erasure`; for decision 19, a unit test of `AcquireBudget` and a component test at the margin's boundary. Step 0180.S4 adds unit and contract tests that an OCSF record carries the row's `row_hash` on every path, and a test of the raw-canonical `hash` field (decision 16).
 
 ## Model results
 
@@ -378,4 +384,36 @@ The first twelve rows set the new constants to their defaults and reach the dist
 
 - **R17. A future `created_at` holds the sweep (P6, AUDIT-I22, `retention_future` without the bound).** The application role inserts row 2 at clock 0 with `created_at` 2, a replica appends rows 3 and 4 at clock 1 with `created_at` 1, and at clock 2 a sweep at cutoff 2 keeps row 3 after row 2, which the database admitted two steps earlier, more than the skew of one step. The trigger's bound of decision 12 refuses the INSERT of row 2.
 - **L8. The skew covers the replica clocks (`retention_trigger` with `WriterAhead = 2`).** A replica whose clock runs further ahead of the database's than the skew has its append refused. §11.7 states that the skew covers that difference, and the operator keeps the clocks within it.
+
+#### Decision 18: the sequence upper bound
+
+After the owner settled O16 as decision 18 on 2026-11-29, the model gained the constant `TriggerSeqUpper` (the trigger also refuses a sequence number above `nseq - 1`, the last value the tenant's sequence has handed out) and the invariant `NoRowAheadOfSequence`. With `TriggerSeqUpper` the adversary may draw `nextval` in its own statement and insert at the value it drew, because `lenny_app` and `lenny_erasure` hold `USAGE` on the sequence; without it, the adversary's choices are those of the runs above. The configurations of step 0180.S3 set `TriggerSeqUpper = TRUE`, and `retention_erasure_trigger`, `erasure_stored`, and `retention_future` check `NoRowAheadOfSequence`. The runs used TLC `v1.7.4` on the host's Java 21, 8 workers and a 12 GB heap, one at a time under the workstation lock, each under 6 seconds. "S3 design" now also replaces `TriggerSeqUpper = TRUE`.
+
+| Configuration | Replaced | Left out | Distinct states | Violated |
+| :-- | :-- | :-- | --: | :-- |
+| `erasure` | | `TamperDetected`, `PlainRewriteDetected`, `TamperDetectedExceptPlainRewrite` | 12,122 | None |
+| `app` | | `RedactedOnlyTranslatorDeadLetters` (R9) | 92,768 | None |
+| `dba` | | | 42,488 | None |
+| `bypass_trigger` | | | 53 | None |
+| `redaction_trigger` | | | 90 | None |
+| `retention_trigger` | | | 433,233 | None |
+| `retention_erasure_trigger` | | | 43,884 | None |
+| `retention_erasure_trigger` | `Adversary = "app"` | | 29,590 | None |
+| `erasure_stored` | | | 5,033 | None |
+| `retention_future` | | | 126,269 | None |
+| `retention_erasure_trigger` | `Adversary = "app"`, `TriggerSeqUpper = FALSE` | only `NoRowAheadOfSequence` | (stops at 20) | `NoRowAheadOfSequence` (R18) |
+| `retention_erasure_trigger` | `Adversary = "dba"` | only `NoRowAheadOfSequence` | (stops at 21) | `NoRowAheadOfSequence` (limit L5) |
+| `erasure_three` | S3 design | | 79,271 | None |
+| `erasure_guard` | S3 design | | 2,655 | None |
+| `signer` | S3 design | | 2,655 | None |
+| `app` | S3 design | `RedactedOnlyTranslatorDeadLetters` (R9) | 23,448 | None |
+| `dba` | S3 design | | 308,582 | None |
+| `redaction` | S3 design | `NoJobFailsOnRedactedRow` (R10) | 61,187 | None |
+| `appends` | S3 design | | 2,959 | None |
+| `retention` | S3 design | | 775 | None |
+| `retention_lag` | S3 design | | 563 | None |
+
+The first three rows leave `TriggerSeqUpper` off and reach the distinct states of the earlier runs. No run of the decided design found a counterexample.
+
+- **R18. A row ahead of the sequence (AUDIT-I22's companion, the step's security review F2 (a), `retention_erasure_trigger` with the application role and without the bound).** The application role inserts a row linked to the tail at a sequence number the sequence has not handed out; every later `nextval` lies below it, and the trigger's check of decision 9 refuses every later append. The bound of decision 18 refuses the insertion.
 
