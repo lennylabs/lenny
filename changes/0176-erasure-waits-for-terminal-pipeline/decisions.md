@@ -2,7 +2,12 @@
 
 ## Open decisions
 
-None.
+- **O12. The restore's row lock ends with its Postgres session while the Redis write goes on ([ERASE-I23](../../issues/ERASE/ERASE-I23-restore-row-lock-released-with-the-postgres-session.md)).** Raised on 2026-11-29 by the general and security reviews of step 0176.S6. Under decision 13 the restore holds the user's row `FOR SHARE` while it writes Redis, and `Start` and `Complete` wait for it. When the transaction's Postgres backend ends while the Redis call is in flight (a failover of the primary, `pg_terminate_backend`, an `idle_in_transaction_session_timeout`, or a PgBouncer `idle_transaction_timeout` or pod termination), Postgres releases the lock, `Start` can commit, and the job's `QuotaStore` step can delete the user's counter before the write, which the client can retry up to 3 times, reaches Redis. The gateway sees this only as a failed commit after the write, which step 0176.S6 logs with its own text. This path is separate from ERASE-I22 (EW-16), which needs a command delivered after the client's timeout. Options:
+  - (a) State the condition in §12.8 *Periodic writers.* as a limit, together with the limit that EW-16 proposes for ERASE-I22, and keep ERASE-I23 open.
+  - (b) A Redis-side per-user erasure marker that the restore script checks in the same script before it writes, set by the erasure job before its `QuotaStore` step, which closes this path and ERASE-I22.
+  - (c) After a commit that fails following a successful write, read the fence again in a new transaction and delete the user's counter when the user is then fenced. A failed second read or deletion, or a gateway exit before it, still leaves the counter until the window's TTL.
+
+  Recommendation: (c) together with the residue of (a). The failed commit is the one signal this path gives, so a compensation on that signal alone closes the common cases (a failover or a terminated session) at the cost of one read and one deletion, and the residue that remains is the one EW-16 already asks the owner to state. Option (b) closes both paths but adds an erasure marker to the Redis key layout and a step to the erasure job, which is a larger design than this step. Step 0176.S6 builds decision 13 as written and leaves this path until the owner answers.
 
 ## Decisions
 

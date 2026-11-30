@@ -24,3 +24,5 @@ A command delivered after the timeout, after `Start` commits, and after the eras
 ## Suggested resolution
 
 The owner decides whether the residue is stated as a limit in §12.8 when step 0176.S6 writes it, or closed, for example by a Redis-side guard such as a per-user erasure marker key that the restore's script checks before it writes.
+
+The reviews of step 0176.S6 (2026-11-29) note that the gateway's Redis client keeps the go-redis defaults, which retry a command that fails on the network up to 3 times, so a command can also be sent again after a timeout ended its first attempt, and that the restore script falls back from EVALSHA to EVAL when Redis has lost the script. ERASE-I23 records a second path outside the ordering, in which the Postgres session that holds the user's row ends while the write is in flight, and ERASE-I24 the missing statement of the client's bound.
