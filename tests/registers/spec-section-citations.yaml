@@ -1034,7 +1034,7 @@ packages:
     - package: tests/component/lifecycle
       count: 9
     - package: tests/component/migrations
-      count: 92
+      count: 93
     - package: tests/component/observability
       count: 17
     - package: tests/component/opsaudit
