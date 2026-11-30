@@ -1,9 +1,12 @@
 ---
 id: ADMIT-I1
-status: open
+status: closed
 kind: spec-defect
 severity: low
 requirements: []
+change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # maxParallelChildren can be exceeded without a creation, and the text does not say whether it may
@@ -24,4 +27,4 @@ The text states the count and its refusal at `session.create`, and is silent on 
 
 ## Suggested resolution
 
-Open decision O9 of change 0175: state the bound as a check at creation (recommended), add the parent's parallelism to resume admission, or count every non-terminal child.
+Settled on 2026-11-28 by decision 13 of change 0175 (the owner's answer "(c)" to LS-6, open decision O9): every non-terminal child counts toward `maxParallelChildren`, so the bound holds at every instant. Step 0175.S2 records it in 0146 revision 25 (L58, SL-10) and 0166 revision 20 (DP-3), the model's `fan3_admission` holds `ParallelismHolds` under it, and the issue closes when that step lands; 0166.S2 builds it.

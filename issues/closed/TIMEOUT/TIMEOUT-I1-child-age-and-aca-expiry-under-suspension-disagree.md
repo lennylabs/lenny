@@ -1,9 +1,12 @@
 ---
 id: TIMEOUT-I1
-status: open
+status: closed
 kind: spec-defect
 severity: low
 requirements: []
+change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # perChildMaxAge and SLR-21 disagree on a child in awaiting_client_action under a suspended ancestor
@@ -26,4 +29,4 @@ The two rules give different outcomes for the same child: the age expires it, an
 
 ## Suggested resolution
 
-Open decision O4 of change 0175: narrow SLR-21 to the `maxAwaitingClientActionSeconds` clock (recommended), or pause the age for that state.
+Settled on 2026-11-28 by decision 5 of change 0175 (the owner's answer "(b)" to LS-1, widened by "1-3: ok", open decision O4): `perChildMaxAge` and `maxAwaitingClientActionSeconds` stop while the session has a nearest paused ancestor or is itself suspended, which amends decision 13 of 0166 and rewrites SLR-21. Step 0175.S2 records it in 0146 revision 25 (L50) and 0166 revision 20, and the issue closes when that step lands; the mechanism the build owes is TIMEOUT-I2.

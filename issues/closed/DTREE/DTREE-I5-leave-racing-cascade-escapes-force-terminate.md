@@ -1,9 +1,12 @@
 ---
 id: DTREE-I5
-status: open
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # A leave that commits between a parent's end and the cascade takes the session out of a force-terminate
@@ -24,4 +27,4 @@ The text does not say whether a leave may commit after the session's parent has 
 
 ## Suggested resolution
 
-Open decision O10 of change 0175: refuse a leave from a parent that ended by a force-terminate or a tree terminate (recommended), refuse a leave from any ended parent, or state the race.
+Settled on 2026-11-28 by decision 10 of change 0175 (the owner's answer "(a)" to LS-7, open decision O10): a leave whose parent link names a terminal session is refused with `409 INVALID_STATE_TRANSITION`, whatever ended the parent. Step 0175.S2 records it in 0146 revision 25 (L54, SLR-33) and 0166 revision 20 (DPR-16), and the model's `chain3_end_leave` held L1 and L2 under it as they were then stated, over the children at each step. The review of the branch found that the parent-link check misses a grandchild: after an end of r and before the cascade closes a, a grandchild b can still leave, so the window recurs at depth two. The second round of 0175.S2 records that case under open decision O11 of change 0175 and DTREE-I6, with L2 restated over the descendants a session had when it ended, and decision 16 of change 0175 (the owner's "(a)" of 2026-11-28) settles it by refusing a leave of a session under an ended ancestor (0146 L61, SLR-34). This issue, the leave from an ended parent, closes when step 0175.S2 lands. 0166.S1 builds the refusal with `session.transfer`, `session.release`, and the root's client's leave routes, so no leave lands on `main` without it, and 0146.S4 lands the text of "SL-4" and "SL-9" on the reach over a session that left its parent (0146 revision 26).

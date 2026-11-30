@@ -1,9 +1,12 @@
 ---
 id: SUSP-I1
-status: open
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # A resume the root's client asks for is undone at the restore commit of a session without a pod
@@ -28,4 +31,4 @@ The outcome of the root's client's resume of a descendant depends on whether the
 
 ## Suggested resolution
 
-Open decision O6 of change 0175: record the requested resume on the row so a restore commit lands the session live (recommended), refuse a direct resume under a paused ancestor, or state the limit.
+Settled on 2026-11-28 by decision 4 of change 0175 (the owner's answer "(b)" to LS-3, open decision O6): the root's client cannot resume or message a session that has a nearest paused ancestor, which answers `409 ANCESTOR_PAUSED`, so no direct resume under a paused ancestor exists to be undone. Step 0175.S2 records the rule in 0146 revision 25 (L49, SL-2, SL-4, SLR-4, SLR-5), and the issue closes when that step lands; 0146.S1 builds it.
