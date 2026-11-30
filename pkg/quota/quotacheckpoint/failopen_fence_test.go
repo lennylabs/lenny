@@ -40,8 +40,7 @@ func fenceService(store *fakeStore, cnt *fakeCounter, logs *[]string) (*quotache
 }
 
 // TestReconcileLeavesOutTheFailOpenWindowOfAUserWhoseErasureFencesIt pins
-// the §12.8 fence on the restore from the fail-open accumulator for a
-// window with no checkpoint row. alice's erasure job completed after the
+// the §12.8 fence on the reconcile for a window with no checkpoint row. alice's erasure job completed after the
 // hourly window started; the reconcile restores no counter for her, removes
 // her window from the accumulator, and restores bob's window and the tenant
 // rollup, which names no user, from the accumulator as before. The fence is
@@ -210,15 +209,17 @@ func TestReconcileKeepsTheFailOpenWindowWhenTheFenceReadFails(t *testing.T) {
 	}
 }
 
-// TestReconcileRestoresAFencedUsersWindowFromItsOtherSources pins that the
-// fence leaves out the accumulator's value alone. A fenced user whose
-// window carries a Postgres checkpoint row is restored to the checkpoint
-// value, and a fenced user whose window carries a pod-reported cumulative
-// total and no checkpoint row is restored to that total. A failed fence
-// read on a window with a checkpoint row restores nothing of it.
+// TestReconcileRestoresNothingOfAFencedUsersWindow pins that the fence
+// covers every source of a user-scope window. A fenced user whose window
+// carries a Postgres checkpoint row, and a fenced user whose window carries
+// a pod-reported cumulative total and no checkpoint row, get no counter,
+// and both windows leave the accumulator. When the fence read fails on the
+// checkpoint-row pass, the no-checkpoint pass, whose read would succeed,
+// does not restore the window from its other sources, and the log line
+// names no user.
 //
 // spec: §12.8 (Lifecycle fence and drain)
-func TestReconcileRestoresAFencedUsersWindowFromItsOtherSources(t *testing.T) {
+func TestReconcileRestoresNothingOfAFencedUsersWindow(t *testing.T) {
 	t.Parallel()
 	hourly := label(t, quota.ResetHourly)
 	store := newFakeStore()
@@ -237,26 +238,20 @@ func TestReconcileRestoresAFencedUsersWindowFromItsOtherSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
-	if got := cnt.m[counterKey{"acme", "alice@acme.com", quota.ResetHourly}]; got != 200 {
-		t.Errorf("alice counter = %d, want 200 (the checkpoint, without the fenced fail-open 700)", got)
-	}
-	if got := cnt.m[counterKey{"acme", "bob@acme.com", quota.ResetHourly}]; got != 300 {
-		t.Errorf("bob counter = %d, want 300 (the pod-reported total, without the fenced fail-open 700)", got)
-	}
 	for _, u := range []string{"alice@acme.com", "bob@acme.com"} {
+		if v, ok := cnt.m[counterKey{"acme", u, quota.ResetHourly}]; ok {
+			t.Errorf("%s counter = %d, want none (the erasure fences every source of the window)", u, v)
+		}
 		if got := acc.UserWindow("acme", u, quota.ResetHourly, fixedNow); got != 0 {
 			t.Errorf("%s accumulator window = %d, want 0 (dropped)", u, got)
 		}
 	}
 	for _, c := range res.Counters {
-		if c.Scope == quotacheckpoint.ScopeUser && c.FailOpenValue != 0 {
-			t.Errorf("CounterResult %s FailOpenValue = %d, want 0", c.SubjectID, c.FailOpenValue)
+		if c.Scope == quotacheckpoint.ScopeUser {
+			t.Errorf("Counters holds a user window of a fenced user: %+v", c)
 		}
 	}
 
-	// A failed fence read on the checkpoint-row pass restores nothing of
-	// the row's window, and the no-checkpoint pass, whose fence read would
-	// succeed, does not restore the window from its pod-reported total.
 	store2 := newFakeStore()
 	_ = store2.Write(context.Background(), []quotacheckpoint.Row{
 		{TenantID: "acme", Scope: quotacheckpoint.ScopeUser, SubjectID: "alice@acme.com", Period: "hourly", WindowLabel: hourly, TokenTotal: 200},
@@ -274,32 +269,40 @@ func TestReconcileRestoresAFencedUsersWindowFromItsOtherSources(t *testing.T) {
 	if v, ok := cnt2.m[counterKey{"acme", "alice@acme.com", quota.ResetHourly}]; ok {
 		t.Errorf("alice counter restored to %d on an unread fence", v)
 	}
-	for _, r := range store2.fenceReads {
-		if r.subject == "acme|alice@acme.com" && r != store2.fenceReads[0] {
-			t.Errorf("alice's fence was read again after the failed read: %v", store2.fenceReads)
-		}
-	}
-	for _, l := range logs {
-		if strings.Contains(l, "%s/%s") {
-			t.Errorf("a fence-failure log line names the user: %q", l)
-		}
-	}
 	if got := acc2.UserWindow("acme", "alice@acme.com", quota.ResetHourly, fixedNow); got != 700 {
 		t.Errorf("alice accumulator window = %d, want 700 (kept)", got)
 	}
+	aliceReads := 0
+	for _, r := range store2.fenceReads {
+		if r.subject == "acme|alice@acme.com" {
+			aliceReads++
+		}
+	}
+	if aliceReads != 1 {
+		t.Errorf("alice's fence was read %d times, want 1 (the no-checkpoint pass skips the window)", aliceReads)
+	}
+	for _, l := range logs {
+		if strings.Contains(l, "%s/%s") {
+			t.Errorf("a fence log line names the user: %q", l)
+		}
+	}
 }
 
-// TestReconcileReadsNoFenceForAWindowWithoutFailOpenUsage pins that a
-// reconcile whose accumulator holds no per-user window reads no fence: the
-// checkpoint-row pass and the pod-reported windows restore as before.
+// TestReconcileReadsTheFenceForEveryUserWindow pins that the fence is read
+// for each user-scope window whatever source seeds it, and for no tenant
+// rollup. With an empty accumulator, a restricted user's checkpoint row and
+// another restricted user's pod-reported total are not restored, and an
+// unrestricted user's checkpoint row is.
 //
 // spec: §12.8 (Lifecycle fence and drain)
-func TestReconcileReadsNoFenceForAWindowWithoutFailOpenUsage(t *testing.T) {
+func TestReconcileReadsTheFenceForEveryUserWindow(t *testing.T) {
 	t.Parallel()
 	hourly := label(t, quota.ResetHourly)
 	store := newFakeStore()
 	_ = store.Write(context.Background(), []quotacheckpoint.Row{
 		{TenantID: "acme", Scope: quotacheckpoint.ScopeUser, SubjectID: "alice@acme.com", Period: "hourly", WindowLabel: hourly, TokenTotal: 200},
+		{TenantID: "acme", Scope: quotacheckpoint.ScopeUser, SubjectID: "carol@acme.com", Period: "hourly", WindowLabel: hourly, TokenTotal: 90},
+		{TenantID: "acme", Scope: quotacheckpoint.ScopeTenant, Period: "hourly", WindowLabel: hourly, TokenTotal: 590},
 	})
 	store.restricted["acme|alice@acme.com"] = true
 	store.restricted["acme|bob@acme.com"] = true
@@ -311,13 +314,27 @@ func TestReconcileReadsNoFenceForAWindowWithoutFailOpenUsage(t *testing.T) {
 	if _, err := svc.Reconcile(context.Background(), quotacheckpoint.ReconcileScope{AllTenants: true}); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
-	if len(store.fenceReads) != 0 {
-		t.Errorf("fence reads = %v, want none", store.fenceReads)
+	read := map[string]int{}
+	for _, r := range store.fenceReads {
+		read[r.subject]++
 	}
-	if got := cnt.m[counterKey{"acme", "alice@acme.com", quota.ResetHourly}]; got != 200 {
-		t.Errorf("alice counter = %d, want 200", got)
+	for _, u := range []string{"acme|alice@acme.com", "acme|bob@acme.com", "acme|carol@acme.com"} {
+		if read[u] != 1 {
+			t.Errorf("fence reads of %s = %d, want 1 (reads: %v)", u, read[u], store.fenceReads)
+		}
 	}
-	if got := cnt.m[counterKey{"acme", "bob@acme.com", quota.ResetHourly}]; got != 300 {
-		t.Errorf("bob counter = %d, want 300", got)
+	if read["acme|"] != 0 {
+		t.Errorf("the tenant rollup read the fence")
+	}
+	for _, u := range []string{"alice@acme.com", "bob@acme.com"} {
+		if v, ok := cnt.m[counterKey{"acme", u, quota.ResetHourly}]; ok {
+			t.Errorf("%s counter = %d, want none (restricted)", u, v)
+		}
+	}
+	if got := cnt.m[counterKey{"acme", "carol@acme.com", quota.ResetHourly}]; got != 90 {
+		t.Errorf("carol counter = %d, want 90", got)
+	}
+	if got := cnt.m[counterKey{"acme", "", quota.ResetHourly}]; got != 590 {
+		t.Errorf("tenant rollup = %d, want 590", got)
 	}
 }

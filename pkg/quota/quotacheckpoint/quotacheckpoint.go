@@ -107,18 +107,15 @@ type Store interface {
 	//
 	// spec: §12.8 (Lifecycle fence and drain)
 	WriteUnlessRestricted(ctx context.Context, rows []Row, completedSince time.Time) error
-	// RestoreFenced reports whether the restore from the fail-open
-	// accumulator must leave out the per-user window of (tenantID, userID):
-	// the user's registry row has processing_restricted set, or the user has
-	// an erasure job with status completed whose completion time is at or
-	// after completedSince. It reads the user's row under a shared row lock
-	// and then the user's completed erasure jobs, in one transaction on the
-	// Postgres primary, as WriteUnlessRestricted does. A user absent from the
-	// users table carries no marker, and the job read still applies to it.
-	// An error reading the marker or the jobs is returned, and the caller
-	// restores nothing of the user's window. Reconcile calls it with
-	// completedSince set to the start of the window minus the pipeline wait
-	// margin.
+	// RestoreFenced reports whether Reconcile must skip a user-scope
+	// window of (tenantID, userID): true when the users table marks the
+	// user processing_restricted, or when erasure_jobs holds a completed job
+	// of the user with completed_at no earlier than completedSince. It takes
+	// the same reads, in the same order and transaction, as the per-user
+	// branch of WriteUnlessRestricted, so a completion that is committing
+	// is waited for. With no users row the marker reads false and the job
+	// lookup decides. On an error the caller writes nothing for the window.
+	// Reconcile passes the window's start minus the pipeline wait margin.
 	//
 	// spec: §12.8 (Lifecycle fence and drain)
 	RestoreFenced(ctx context.Context, tenantID, userID string, completedSince time.Time) (bool, error)

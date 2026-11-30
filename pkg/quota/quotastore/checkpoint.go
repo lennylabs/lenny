@@ -33,11 +33,12 @@ func WindowLength(period quota.ResetPeriod, at time.Time) (time.Duration, error)
 	return length, err
 }
 
-// WindowStart returns the start, in UTC, of the fixed-interval window of
-// period containing at: the start of its hour, day, or month. The restore
-// from the fail-open accumulator compares it with a user's erasure
-// completion, because the accumulator's counter for a window holds only
-// usage recorded in that window. The rolling period returns an error.
+// WindowStart returns the first instant, in UTC, of the fixed-interval
+// window of period containing at: the top of the hour, midnight, or the
+// first of the month. Every instant the window covers maps to the label
+// WindowLabel returns for at, so a total keyed to that label holds nothing
+// recorded before WindowStart. The reconcile's erasure fence uses it as its
+// cutoff. The rolling period returns an error.
 // spec: §12.8 (Lifecycle fence and drain).
 func WindowStart(period quota.ResetPeriod, at time.Time) (time.Time, error) {
 	if _, _, err := window(period, at); err != nil {
