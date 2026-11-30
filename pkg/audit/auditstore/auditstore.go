@@ -225,7 +225,7 @@ func (s *Store) allShards(ctx context.Context) ([]storerouter.ShardHandle, error
 	return s.router.AllAuditShards(ctx)
 }
 
-const selectList = `sequence_number, event_type, payload, created_at, prev_hash, id::text, event_schema_version`
+const selectList = `sequence_number, event_type, payload, created_at, prev_hash, id::text, event_schema_version, row_hash`
 
 // Append commits an audit event to the tenant's chain and returns the
 // sealed row. The append runs under a per-tenant transaction advisory
@@ -298,19 +298,19 @@ func (s *Store) appendOnPool(ctx context.Context, pool *pgxpool.Pool, tenantID, 
 	return audit.Row{}, &AuditUnavailableError{TenantID: tenantID, Attempts: cfg.MaxRetries + 1, Err: lastErr}
 }
 
-// Rows returns the tenant's audit rows in sequence order. A row rewritten
-// in place by a §12.8 step-14 dead-letter redaction is flagged Redacted
-// and carries its preserved pre-redaction hash (from the RedactionReceipt)
-// so the chain stays linked and the verifier classifies the break as a
-// lawful redacted_gdpr discontinuity. The rows and the receipts come from
-// one snapshot (Snapshot).
+// Rows returns the tenant's audit rows in sequence order. Each row's Hash
+// is its stored row_hash, and a row rewritten in place by a §12.8 step-14
+// dead-letter redaction is flagged Redacted, so the verifier compares the
+// recomputed hash with the stored one and classifies a receipted
+// redaction as a lawful redacted_gdpr discontinuity. The rows and the
+// receipts come from one snapshot (Snapshot).
 func (s *Store) Rows(ctx context.Context, tenantID string) ([]audit.Row, error) {
 	rows, _, err := s.Snapshot(ctx, tenantID)
 	return rows, err
 }
 
-// Snapshot returns the tenant's audit rows in sequence order, with the
-// receipts applied as Rows applies them, and the tenant's RedactionReceipts
+// Snapshot returns the tenant's audit rows in sequence order, flagged as
+// Rows flags them, and the tenant's RedactionReceipts
 // keyed by sequence number, both read in one read-only REPEATABLE READ
 // transaction. The erasure job commits a row's payload rewrite and its
 // receipt together, so a verifier that read them in two transactions could
@@ -339,7 +339,7 @@ func (s *Store) Snapshot(ctx context.Context, tenantID string) ([]audit.Row, map
 	if err != nil {
 		return nil, nil, err
 	}
-	applyReceipts(out, receipts)
+	markRedactedRows(out)
 	return out, receipts, nil
 }
 
@@ -480,7 +480,7 @@ func AcquireLockInTx(ctx context.Context, tx pgx.Tx, tenantID string) error {
 // sequence's first nextval on the tenant's second event, and would leave
 // a post-sweep first write at 1 below the SIEM high-water mark. The
 // prev_hash linkage stays the tamper authority (GenesisPrevHash at
-// genesis, LinkHash(tail) otherwise); a nextval gap with an intact
+// genesis, LinkHash(tail), the tail's stored row_hash, otherwise); a nextval gap with an intact
 // prev_hash link is a benign gap, not a broken chain. nextval runs on
 // whichever connection the caller's transaction (tx) holds: the
 // StoreRouter.AuditShard fast path, the §13.3 write-before-issue
@@ -530,6 +530,10 @@ func sealAndInsert(ctx context.Context, tx pgx.Tx, tenantID, eventType string, p
 	if err != nil {
 		return audit.Row{}, fmt.Errorf("auditstore: encode prev_hash: %w", err)
 	}
+	rowHashBytes, err := hex.DecodeString(row.Hash)
+	if err != nil {
+		return audit.Row{}, fmt.Errorf("auditstore: encode row_hash: %w", err)
+	}
 	storedPayload := string(payload)
 	if storedPayload == "" {
 		storedPayload = "null"
@@ -538,12 +542,18 @@ func sealAndInsert(ctx context.Context, tx pgx.Tx, tenantID, eventType string, p
 	// §11.7 hash input is computed over (audit.CanonicalPayload), so an
 	// external verifier reads the exact bytes that were hashed.
 	canonical := string(audit.CanonicalPayload(payload))
+	// row_hash stores the row's own hash, which no role can UPDATE, so
+	// the successor links to it and every verifier compares the recomputed
+	// hash with it. The lenny_audit_immutability trigger refuses the INSERT
+	// when prev_hash is not the tail's row_hash, when the sequence number is
+	// not above the tail's, or when created_at runs more than
+	// audit.maxCreatedAtSkewSeconds ahead of the database clock.
 	if _, err := tx.Exec(ctx, `INSERT INTO audit_log (
 		id, tenant_id, sequence_number, prev_hash, event_type,
-		event_schema_version, payload, payload_canonical_json, created_at
-	) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9)`,
+		event_schema_version, payload, payload_canonical_json, created_at, row_hash
+	) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10)`,
 		row.ID, tenantID, int64(row.Seq), prevHashBytes, eventType,
-		row.EventSchemaVersion, storedPayload, canonical, at); err != nil {
+		row.EventSchemaVersion, storedPayload, canonical, at, rowHashBytes); err != nil {
 		return audit.Row{}, err
 	}
 	return row, nil
@@ -663,7 +673,8 @@ type PruneOptions struct {
 
 // PruneRetention deletes the tenant's audit rows that have aged past
 // the §16.4 retention window, below the first row that is not gdpr.* and
-// that the sweep keeps, and returns the count deleted. created_at is not
+// that the sweep keeps, other than the tenant's newest row, which it never
+// deletes, and returns the count deleted. created_at is not
 // monotonic in sequence_number (a writer stamps it before it waits for the
 // advisory lock, and deferred writes keep their original timestamps), so a
 // row older than the cutoff that follows a younger row the sweep keeps
@@ -713,9 +724,14 @@ func (s *Store) PruneRetention(ctx context.Context, tenantID string, opts PruneO
 		// The SIEM guard, when active, caps the highest deletable
 		// sequence at the forwarder's acknowledged high-water mark
 		// (0 when the forwarder has acked nothing, holding everything).
-		// The last clause deletes only below the first row that is not
-		// gdpr.* and that this sweep keeps, so the
-		// sweep never removes a row between two rows it keeps.
+		// The prefix clause deletes only below the first row that is not
+		// gdpr.* and that this sweep keeps, so the sweep never removes a
+		// row between two rows it keeps. The last clause never removes
+		// the row with the highest sequence number, of any age, so the
+		// tail an append read under the advisory lock is still there at
+		// its INSERT, and the lenny_audit_immutability trigger, which
+		// compares the append's prev_hash with the tail's row_hash,
+		// refuses no legitimate append.
 		tag, err := tx.Exec(
 			ctx, `
 			DELETE FROM audit_log
@@ -736,7 +752,9 @@ func (s *Store) PruneRetention(ctx context.Context, tenantID string, opts PruneO
 			                $4
 			             OR k.sequence_number <= COALESCE(
 			                  (SELECT last_acked_sequence FROM siem_delivery_state WHERE tenant_id = $1), 0)))
-			      ), 9223372036854775807)`,
+			      ), 9223372036854775807)
+			  AND sequence_number < (
+			        SELECT max(t.sequence_number) FROM audit_log t WHERE t.tenant_id = $1)`,
 			tenantID,
 			opts.GeneralCutoff.UTC(),
 			nullableTime(opts.GDPRCutoff),
@@ -780,8 +798,8 @@ type RetentionWindow struct {
 // RetentionWindowStats summarizes the tenant rows older than cutoff that a
 // forced drop deletes (excluding gdpr.* erasure receipts, which are held
 // under the separate gdprRetentionDays floor, and the rows at or after the
-// first row that is not gdpr.* and is younger than cutoff, which
-// PruneRetention keeps) and reads the tenant's SIEM delivery
+// first row that is not gdpr.* and is younger than cutoff, and the
+// tenant's newest row, which PruneRetention keeps) and reads the tenant's SIEM delivery
 // high-water mark, so the §16.4 force-drop override can record the
 // §16.7 audit.partition_drop_forced payload before it deletes the rows.
 //
@@ -809,7 +827,9 @@ func (s *Store) RetentionWindowStats(ctx context.Context, tenantID string, cutof
 			  AND sequence_number < COALESCE((
 			        SELECT min(k.sequence_number) FROM audit_log k
 			        WHERE k.tenant_id = $1 AND k.event_type NOT LIKE 'gdpr.%' AND k.created_at >= $2
-			      ), 9223372036854775807)`,
+			      ), 9223372036854775807)
+			  AND sequence_number < (
+			        SELECT max(t.sequence_number) FROM audit_log t WHERE t.tenant_id = $1)`,
 			tenantID, cutoff.UTC()).Scan(&oldest, &newest, &count); err != nil {
 			return err
 		}
@@ -890,14 +910,61 @@ func (s *Store) SIEMHeldCount(ctx context.Context, tenantID string, cutoff time.
 	return int(held), nil
 }
 
-// scanTail reads the highest-sequence row for the tenant. hasTail is
-// false when the chain is empty. When the tail row was redacted in place
-// and has a receipt, its Hash is the receipt's original_hash, the
-// preserved pre-redaction hash, so the row appended after it links as
-// the chain verifier expects. Only a redaction-marked tail costs the
-// extra receipt read.
+// RetentionHeldCount reports how many of a tenant's audit rows that are
+// not gdpr.* and are older than cutoff by more than a margin remain, other
+// than the tenant's newest row, which PruneRetention keeps whatever its age.
+// The margin is the skew the lenny_audit_immutability trigger allows, read
+// from the database, plus the store's advisory lock acquire budget
+// (LockConfig.AcquireBudget): a created_at out of order by less, as
+// concurrent writers that stamp created_at before the lock wait produce, is
+// not a hold the alert exists for, and a larger skew widens the margin. Called after a
+// sweep at cutoff, it counts the rows the sweep held: rows the prefix rule
+// keeps after a younger row that is not gdpr.*, which a created_at within
+// audit.maxCreatedAtSkewSeconds ahead of the clock or a created_at out of
+// order can be, and rows the SIEM delivery guard keeps. Its value is the
+// lenny_audit_retention_held_rows gauge, which the AuditRetentionHeld alert
+// reads.
 //
-// spec: §12.8 (Compliance Interfaces), §11.7 (Audit Logging)
+// spec: §16.4 (Logging), §16.1 (Metrics)
+func (s *Store) RetentionHeldCount(ctx context.Context, tenantID string, cutoff time.Time) (int, error) {
+	if tenantID == "" {
+		return 0, ErrEmptyScope
+	}
+	if cutoff.IsZero() {
+		return 0, fmt.Errorf("auditstore: RetentionHeldCount requires a non-zero cutoff")
+	}
+	pool, err := s.shard(ctx, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	var held int64
+	err = pgtenant.InTx(ctx, pool, tenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			SELECT COUNT(*)
+			FROM audit_log
+			WHERE tenant_id = $1
+			  AND event_type NOT LIKE 'gdpr.%'
+			  AND created_at < $2::timestamptz
+			        - COALESCE(public.lenny_audit_max_created_at_skew_seconds(), 0) * interval '1 second'
+			        - $3::bigint * interval '1 millisecond'
+			  AND sequence_number < (
+			        SELECT max(t.sequence_number) FROM audit_log t WHERE t.tenant_id = $1)`,
+			tenantID, cutoff.UTC(), s.lockCfg.AcquireBudget().Milliseconds()).Scan(&held)
+	})
+	if err != nil {
+		return 0, err
+	}
+	return int(held), nil
+}
+
+// scanTail reads the highest-sequence row for the tenant. hasTail is
+// false when the chain is empty. The tail's Hash is its stored row_hash,
+// which a redaction leaves unchanged, so the row appended after it links to
+// the tail's pre-redaction hash without reading the tail's receipt, and the
+// lenny_audit_immutability trigger, which compares prev_hash with the same
+// row_hash, admits it.
+//
+// spec: §11.7 (Audit Logging), §12.8 (Compliance Interfaces)
 func scanTail(ctx context.Context, tx pgx.Tx, tenantID string) (audit.Row, bool, error) {
 	row := tx.QueryRow(ctx,
 		`SELECT `+selectList+` FROM audit_log WHERE tenant_id = $1
@@ -909,27 +976,22 @@ func scanTail(ctx context.Context, tx pgx.Tx, tenantID string) (audit.Row, bool,
 	if err != nil {
 		return audit.Row{}, false, err
 	}
-	if audit.IsRedactedPayload(r.Payload) {
-		orig, found, err := tailReceiptHash(ctx, tx, tenantID, r.Seq)
-		if err != nil {
-			return audit.Row{}, false, err
-		}
-		markRedacted(&r, orig, found)
-	}
 	return r, true, nil
 }
 
-// scanRow reads one row in selectList order and recomputes its
-// content hash (audit_log does not store the per-row hash; it is
-// derived, exactly as the in-memory chain derives it).
+// scanRow reads one row in selectList order. Its Hash is the stored
+// row_hash, the hash the INSERT wrote, rather than a hash recomputed from
+// the columns: the verifiers recompute the content hash themselves and
+// compare it with Hash, and a successor links to Hash.
 func scanRow(row pgx.Row, tenantID string) (audit.Row, error) {
 	var (
 		r        audit.Row
 		seq      int64
 		payload  []byte
 		prevHash []byte
+		rowHash  []byte
 	)
-	if err := row.Scan(&seq, &r.EventType, &payload, &r.Timestamp, &prevHash, &r.ID, &r.EventSchemaVersion); err != nil {
+	if err := row.Scan(&seq, &r.EventType, &payload, &r.Timestamp, &prevHash, &r.ID, &r.EventSchemaVersion, &rowHash); err != nil {
 		return audit.Row{}, err
 	}
 	r.Seq = uint64(seq)
@@ -937,6 +999,6 @@ func scanRow(row pgx.Row, tenantID string) (audit.Row, error) {
 	r.Payload = json.RawMessage(payload)
 	r.Timestamp = r.Timestamp.UTC()
 	r.PrevHash = hex.EncodeToString(prevHash)
-	r.Hash = audit.ComputeHash(r)
+	r.Hash = hex.EncodeToString(rowHash)
 	return r, nil
 }

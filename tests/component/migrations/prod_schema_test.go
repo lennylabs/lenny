@@ -262,11 +262,24 @@ func TestLedgerImmutability(t *testing.T) {
 	); err != nil {
 		t.Fatalf("seed tenant: %v", err)
 	}
+	// The lenny_audit_immutability trigger refuses a sequence number above
+	// the last value of the tenant's audit sequence (migration 0211), so the
+	// sequence the direct INSERTs below use exists and has handed out 41.
+	if _, err := pg.Pool.Exec(ctx,
+		`DO $$ BEGIN
+		   EXECUTE format('CREATE SEQUENCE %I', lenny_audit_sequence_name('acme'));
+		   PERFORM setval(lenny_audit_sequence_name('acme'), 41);
+		 END $$`); err != nil {
+		t.Fatalf("seed the audit sequence: %v", err)
+	}
 
 	t.Run("audit_log rejects update and delete", func(t *testing.T) {
 		if err := execTenant(ctx, pg, "acme",
-			`INSERT INTO audit_log (tenant_id, sequence_number, event_type, payload, payload_canonical_json)
-			 VALUES ('acme', 1, 'test.event', '{}', '{}')`); err != nil {
+			`INSERT INTO audit_log (tenant_id, sequence_number, event_type, payload, payload_canonical_json, prev_hash, row_hash)
+			 VALUES ('acme', 1, 'test.event', '{}', '{}',
+			         COALESCE((SELECT row_hash FROM audit_log WHERE tenant_id = 'acme' ORDER BY sequence_number DESC LIMIT 1),
+			                  '\x0000000000000000000000000000000000000000000000000000000000000000'::bytea),
+			         sha256('row-1'::bytea))`); err != nil {
 			t.Fatalf("audit insert should succeed: %v", err)
 		}
 		if err := execTenant(ctx, pg, "acme",
@@ -284,8 +297,11 @@ func TestLedgerImmutability(t *testing.T) {
 		// OCSF and TESTING.md §12.3.7 EventBus state machines can advance the
 		// bookkeeping columns while the hash-input payload stays frozen.
 		if err := execTenant(ctx, pg, "acme",
-			`INSERT INTO audit_log (tenant_id, sequence_number, event_type, payload, payload_canonical_json)
-			 VALUES ('acme', 41, 'test.event', '{}', '{}')`); err != nil {
+			`INSERT INTO audit_log (tenant_id, sequence_number, event_type, payload, payload_canonical_json, prev_hash, row_hash)
+			 VALUES ('acme', 41, 'test.event', '{}', '{}',
+			         COALESCE((SELECT row_hash FROM audit_log WHERE tenant_id = 'acme' ORDER BY sequence_number DESC LIMIT 1),
+			                  '\x0000000000000000000000000000000000000000000000000000000000000000'::bytea),
+			         sha256('row-41'::bytea))`); err != nil {
 			t.Fatalf("audit insert should succeed: %v", err)
 		}
 		if err := execTenant(ctx, pg, "acme",

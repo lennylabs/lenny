@@ -59,6 +59,10 @@ type RetentionStore interface {
 	// non-zero result is the §16.4 / §16.5 AuditPartitionDropBlocked
 	// condition.
 	SIEMHeldCount(ctx context.Context, tenantID string, cutoff time.Time) (int, error)
+	// RetentionHeldCount reports how many non-gdpr.* rows older than
+	// cutoff remain, other than the tenant's newest row: the rows a sweep
+	// at cutoff held, for the §16.1 lenny_audit_retention_held_rows gauge.
+	RetentionHeldCount(ctx context.Context, tenantID string, cutoff time.Time) (int, error)
 }
 
 // TenantLister enumerates the tenant chains the sweep covers. The
@@ -80,6 +84,11 @@ type MetricsSink interface {
 	// chain): 1 when the SIEM delivery guard is holding past-TTL rows
 	// the GC could otherwise drop, 0 once the forwarder has caught up.
 	SetAuditPartitionDropBlocked(partition string, blocked bool)
+	// SetAuditRetentionHeldRows sets the §16.1
+	// lenny_audit_retention_held_rows gauge of a tenant: the rows older
+	// than the cutoff that are not gdpr.* and that the sweep kept, other
+	// than the tenant's newest row.
+	SetAuditRetentionHeldRows(tenantID string, rows int)
 }
 
 // Options configures a Pruner. A zero field selects its default.
@@ -124,6 +133,11 @@ type Pruner struct {
 	// and Tick can run on different goroutines.
 	mu      sync.Mutex
 	blocked map[string]bool
+	// held tracks which tenants carry a non-zero
+	// lenny_audit_retention_held_rows gauge, so a tenant whose count
+	// returns to zero is set to zero once and a tenant that never held a
+	// row never creates a series. Guarded by mu.
+	held map[string]bool
 }
 
 // appendFunc is the audit-append closure the force-drop path emits
@@ -147,6 +161,7 @@ func New(store RetentionStore, tenants TenantLister, emit appendFunc, opts Optio
 		clock:     opts.Clock,
 		metrics:   opts.Metrics,
 		blocked:   make(map[string]bool),
+		held:      make(map[string]bool),
 	}
 	if p.clock == nil {
 		p.clock = func() time.Time { return time.Now().UTC() }
@@ -217,7 +232,9 @@ func (p *Pruner) Tick(ctx context.Context, now time.Time) (int, error) {
 		// per-partition gauge from the count of held rows this tenant
 		// still carries. The guard is inactive unless SIEM is configured.
 		p.refreshPartitionBlocked(ctx, tenant, general)
+		p.refreshRetentionHeld(ctx, tenant, general)
 	}
+	p.clearUnlistedRetentionHeld(tenants)
 	p.addPruned(pruned)
 	p.incRun("success")
 	return pruned, nil
@@ -254,6 +271,64 @@ func (p *Pruner) refreshPartitionBlocked(ctx context.Context, partition string, 
 		// Recovered: clear the series exactly once.
 		delete(p.blocked, partition)
 		p.metrics.SetAuditPartitionDropBlocked(partition, false)
+	}
+}
+
+// refreshRetentionHeld sets the §16.1 lenny_audit_retention_held_rows gauge
+// of a tenant after a sweep at cutoff, whatever holds the rows: the prefix
+// rule after a younger row, a created_at within the skew the
+// lenny_audit_immutability trigger allows ahead of the clock, or the SIEM
+// delivery guard. A count above zero sets the gauge; a tenant whose count
+// returns to zero is set to zero once; a tenant that never held a row
+// creates no series, so the gauge's cardinality is bounded by the tenants
+// whose sweep has held rows. A count read error leaves the gauge as it was,
+// because the sweep's delete already succeeded. It is a no-op without a
+// metrics sink.
+//
+// spec: §16.4 (Logging), §16.1 (Metrics)
+func (p *Pruner) refreshRetentionHeld(ctx context.Context, tenantID string, cutoff time.Time) {
+	if p.metrics == nil {
+		return
+	}
+	n, err := p.store.RetentionHeldCount(ctx, tenantID, cutoff)
+	if err != nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case n > 0:
+		p.held[tenantID] = true
+		p.metrics.SetAuditRetentionHeldRows(tenantID, n)
+	case p.held[tenantID]:
+		delete(p.held, tenantID)
+		p.metrics.SetAuditRetentionHeldRows(tenantID, 0)
+	}
+}
+
+// clearUnlistedRetentionHeld sets to zero, once, the held-rows gauge of each
+// tenant that carried a non-zero value and that the sweep no longer lists,
+// such as a tenant past teardown, so its last value does not keep
+// AuditRetentionHeld firing. Only the leader's sweep sets the gauge; the
+// forced drop, which runs on the replica that serves the request, leaves it
+// to the next sweep.
+//
+// spec: §16.4 (Logging)
+func (p *Pruner) clearUnlistedRetentionHeld(listed []string) {
+	if p.metrics == nil {
+		return
+	}
+	in := make(map[string]bool, len(listed))
+	for _, t := range listed {
+		in[t] = true
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for t := range p.held {
+		if !in[t] {
+			delete(p.held, t)
+			p.metrics.SetAuditRetentionHeldRows(t, 0)
+		}
 	}
 }
 

@@ -453,6 +453,12 @@ runbooks:
     test: TestAuditChainGapDetection
     severity: P0
     coverage: extended
+  # No chaos test holds the retention sweep yet (AUDIT-I31); the audit
+  # chain test is the nearest scenario.
+  audit-retention-held:
+    test: TestAuditChainGapDetection
+    severity: P2
+    coverage: extended
   backup-reconcile-blocked:
     test: TestErasureJobFailureMidSequence
     severity: P1

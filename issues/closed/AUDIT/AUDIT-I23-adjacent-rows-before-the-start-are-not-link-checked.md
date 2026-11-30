@@ -1,10 +1,12 @@
 ---
 id: AUDIT-I23
-status: planned
+status: closed
 kind: question
 severity: low
 requirements: []
 change: 0180.S3
+closed: fixed
+closed-by: 0180.S3
 ---
 
 # The verifiers do not check the link between adjacent rows before the start of the link checks

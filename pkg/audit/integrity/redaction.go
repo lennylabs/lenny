@@ -47,13 +47,12 @@ type RedactionReceiptResult struct {
 // recomputed from its stored columns differs from the receipt's new_hash,
 // or when verifier does not verify its signature: an unsigned receipt, a
 // key identifier outside the trusted set, and a signature that does not
-// cover the stored tuple all count. The new_hash match catches a redacted
+// cover the stored tuple all count, and so does an original_hash other than
+// the row's stored row_hash. The new_hash match catches a redacted
 // row whose payload was rewritten again after its receipt was signed, and
 // a nil verifier trusts no receipt, so every row the scan reads counts. The
-// chain walk and the
-// match of the receipt's original_hash against the redacted row's
-// preserved pre-redaction hash are performed by external verifiers and by
-// the audit chain verifier, which read the successor row's prev_hash.
+// chain walk is performed by external verifiers and by the audit chain
+// verifier, which read the successor row's prev_hash.
 //
 // The scan reads only redaction-marked rows, rows that have a receipt, and
 // their receipts, so it does not walk the full ledger. A query error (for example, the
@@ -66,7 +65,7 @@ type RedactionReceiptResult struct {
 func CheckRedactionReceipts(ctx context.Context, db Querier, verifier audit.ReceiptVerifier) ([]RedactionReceiptResult, error) {
 	rows, err := db.Query(ctx, `
 		SELECT a.tenant_id, a.id::text, a.sequence_number, a.event_type,
-			a.event_schema_version, a.payload, a.created_at, a.prev_hash,
+			a.event_schema_version, a.payload, a.created_at, a.prev_hash, a.row_hash,
 			COALESCE(r.receipt_id::text, ''), COALESCE(r.audit_event_id::text, ''),
 			COALESCE(r.tenant_id, ''), COALESCE(r.sequence_number, 0),
 			COALESCE(r.original_hash, ''::bytea), COALESCE(r.new_hash, ''::bytea),
@@ -113,12 +112,13 @@ func scanRedactedRow(rows pgx.Rows) (audit.Row, audit.RedactionReceipt, error) {
 		row               audit.Row
 		rowSeq, seq       int64
 		payload, prevHash []byte
+		rowHash           []byte
 		r                 audit.RedactionReceipt
 		origHash, newHash []byte
 		ts                time.Time
 	)
 	if err := rows.Scan(&row.TenantID, &row.ID, &rowSeq, &row.EventType,
-		&row.EventSchemaVersion, &payload, &row.Timestamp, &prevHash,
+		&row.EventSchemaVersion, &payload, &row.Timestamp, &prevHash, &rowHash,
 		&r.ReceiptID, &r.AuditEventID, &r.TenantID, &seq,
 		&origHash, &newHash, &r.ErasureJobID, &r.LegalBasis, &r.RedactorIdentity,
 		&ts, &r.Signature, &r.KeyID); err != nil {
@@ -128,6 +128,7 @@ func scanRedactedRow(rows pgx.Rows) (audit.Row, audit.RedactionReceipt, error) {
 	row.Payload = json.RawMessage(payload)
 	row.Timestamp = row.Timestamp.UTC()
 	row.PrevHash = hex.EncodeToString(prevHash)
+	row.Hash = hex.EncodeToString(rowHash)
 	r.RedactedSeq = uint64(seq)
 	r.OriginalHash = hex.EncodeToString(origHash)
 	r.NewHash = hex.EncodeToString(newHash)
@@ -136,15 +137,18 @@ func scanRedactedRow(rows pgx.Rows) (audit.Row, audit.RedactionReceipt, error) {
 }
 
 // receiptVerifies reports whether rcpt is a receipt for the redacted row
-// whose new_hash equals the row's recomputed content hash and whose
-// signature verifier accepts. It fails closed.
+// whose original_hash equals the row's stored row_hash, whose new_hash
+// equals the row's recomputed content hash, and whose signature verifier
+// accepts. It fails closed. The original_hash match cross-checks the stored
+// hash: a receipt signed for a row whose payload was rewritten before the
+// redaction carries the rewritten content's hash and does not verify.
 //
-// spec: §12.8 (Compliance Interfaces)
+// spec: §12.8 (Compliance Interfaces), §11.7 (Audit Logging)
 func receiptVerifies(verifier audit.ReceiptVerifier, row audit.Row, rcpt audit.RedactionReceipt) bool {
 	if verifier == nil || rcpt.ReceiptID == "" || rcpt.TenantID != row.TenantID || rcpt.AuditEventID != row.ID {
 		return false
 	}
-	if rcpt.NewHash != audit.ComputeHash(row) {
+	if rcpt.OriginalHash != row.Hash || rcpt.NewHash != audit.ComputeHash(row) {
 		return false
 	}
 	return verifier.VerifyReceipt(rcpt) == nil
