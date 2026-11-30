@@ -63,9 +63,9 @@ func violatesNullableRule(src string) bool {
 // nullableRuleExemptions names, per migration file, the one column the
 // owner exempted from the expand-contract rule. audit_log.row_hash of
 // migration 0211 is NOT NULL from the start because SQL cannot compute a
-// row's stored hash, and the upgrade across 0211 stops every gateway replica
-// of the previous release (change 0180, decision 14). Any other NOT NULL
-// column, in that file or elsewhere, is still reported.
+// row's stored hash, so an upgrade across 0211 is not rolling (change 0180,
+// decision 14). Any other NOT NULL column, in that file or elsewhere, is
+// still reported.
 var nullableRuleExemptions = map[string]string{
 	"0211_audit_log_row_hash.up.sql": "row_hash",
 }
