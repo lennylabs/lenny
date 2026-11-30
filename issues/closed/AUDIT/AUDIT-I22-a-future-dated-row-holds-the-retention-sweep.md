@@ -1,10 +1,12 @@
 ---
 id: AUDIT-I22
-status: planned
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
 change: 0180.S3
+closed: fixed
+closed-by: 0180.S3
 ---
 
 # A row whose created_at lies in the future holds every later row from the retention sweep

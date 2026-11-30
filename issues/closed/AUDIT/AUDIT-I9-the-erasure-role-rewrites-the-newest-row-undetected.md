@@ -1,10 +1,12 @@
 ---
 id: AUDIT-I9
-status: planned
+status: closed
 kind: build-gap
 severity: medium
 requirements: []
 change: 0180.S3
+closed: fixed
+closed-by: 0180.S3
 ---
 
 # The erasure role rewrites the payload of a tenant's newest audit row, and no verifier detects it

@@ -1,10 +1,12 @@
 ---
 id: AUDIT-I18
-status: planned
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
 change: 0180.S3
+closed: fixed
+closed-by: 0180.S3
 ---
 
 # A row inserted before the row the verifiers start their link checks from is checked alone, so its insertion is not detected
