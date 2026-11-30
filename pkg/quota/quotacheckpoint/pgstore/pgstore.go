@@ -165,7 +165,8 @@ func (s *Store) RestoreFenced(ctx context.Context, tenantID, userID string, comp
 
 // userRestricted reports whether the user row of (tenantID, userID) has
 // processing_restricted set, read FOR SHARE on tx. A missing row reports
-// false. spec: §12.8 (Lifecycle fence and drain).
+// false. The error names no user, because the user's erasure state is
+// unknown when the read fails. spec: §12.8 (Lifecycle fence and drain).
 func userRestricted(ctx context.Context, tx pgx.Tx, tenantID, userID string) (bool, error) {
 	var restricted bool
 	err := tx.QueryRow(ctx, readUserRestrictedSQL, tenantID, userID).Scan(&restricted)
@@ -173,7 +174,7 @@ func userRestricted(ctx context.Context, tx pgx.Tx, tenantID, userID string) (bo
 	case errors.Is(err, pgx.ErrNoRows):
 		return false, nil
 	case err != nil:
-		return false, fmt.Errorf("quotacheckpoint/pgstore: read the processing restriction of user %q tenant %q: %w", userID, tenantID, err)
+		return false, fmt.Errorf("quotacheckpoint/pgstore: read the processing restriction of a user of tenant %q: %w", tenantID, err)
 	}
 	return restricted, nil
 }
@@ -184,7 +185,7 @@ func userRestricted(ctx context.Context, tx pgx.Tx, tenantID, userID string) (bo
 func completedErasureSince(ctx context.Context, tx pgx.Tx, tenantID, userID string, since time.Time) (bool, error) {
 	var erased bool
 	if err := tx.QueryRow(ctx, readCompletedErasureSQL, tenantID, userID, since).Scan(&erased); err != nil {
-		return false, fmt.Errorf("quotacheckpoint/pgstore: read the completed erasure jobs of user %q tenant %q: %w", userID, tenantID, err)
+		return false, fmt.Errorf("quotacheckpoint/pgstore: read the completed erasure jobs of a user of tenant %q: %w", tenantID, err)
 	}
 	return erased, nil
 }

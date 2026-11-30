@@ -4,6 +4,8 @@ package quotacheckpoint
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/lennylabs/lenny/pkg/quota"
@@ -280,6 +282,15 @@ func (s *Service) Reconcile(ctx context.Context, scope ReconcileScope) (Reconcil
 			continue
 		}
 		rv, restoreErr := s.restoreRow(ctx, row, period, now)
+		if errors.Is(restoreErr, errFenceRead) {
+			// No source of the window is restored on an unread fence, so the
+			// no-checkpoint pass below skips the window as well. The line
+			// names no user: the user's erasure state is unknown.
+			restored[windowKey(row.Scope, row.TenantID, row.SubjectID, row.Period)] = struct{}{}
+			s.logf("quotacheckpoint: reconcile: restore of a %s user window tenant=%q: %v",
+				row.Period, row.TenantID, restoreErr)
+			continue
+		}
 		if restoreErr != nil {
 			s.logf("quotacheckpoint: reconcile: restore %s/%s tenant=%q: %v",
 				row.Scope, row.SubjectID, row.TenantID, restoreErr)
@@ -385,8 +396,9 @@ func (s *Service) reconcileNoCheckpointWindows(ctx context.Context, scope Reconc
 			if err != nil {
 				// No restore proceeds on an unread fence; the window stays in
 				// the accumulator for the next reconcile.
-				s.logf("quotacheckpoint: reconcile: no-checkpoint restore %s/%s tenant=%q: erasure fence: %v",
-					w.scope, w.subjectID, w.tenantID, err)
+				// The line names no user: the user's erasure state is unknown.
+				s.logf("quotacheckpoint: reconcile: no-checkpoint restore of a %s user window tenant=%q: %v",
+					w.period, w.tenantID, err)
 				continue
 			}
 			w.failOpen = failOpen
@@ -424,6 +436,10 @@ func (s *Service) reconcileNoCheckpointWindows(ctx context.Context, scope Reconc
 	}
 }
 
+// errFenceRead marks a failed read of the §12.8 erasure fence, so Reconcile
+// restores no source of the window it guards.
+var errFenceRead = errors.New("quotacheckpoint: read the erasure fence of a fail-open user window")
+
 // fencedFailOpenUserWindow returns the fail-open accumulator's value for the
 // per-user window of period containing now, after the §12.8 erasure fence.
 // Each replica keeps its own accumulator and user erasure clears only the
@@ -432,7 +448,8 @@ func (s *Service) reconcileNoCheckpointWindows(ctx context.Context, scope Reconc
 // processing is restricted or the user has an erasure job that completed at
 // or after the window's start minus PipelineWaitMargin. A fenced user's
 // window is removed from the accumulator and contributes 0. A failed read
-// returns the error and leaves the window in the accumulator. A window with
+// returns an error wrapping errFenceRead and leaves the window in the
+// accumulator. A window with
 // no accumulated value reads no fence.
 //
 // spec: §12.8 (Lifecycle fence and drain); §12.4 source (2).
@@ -450,7 +467,7 @@ func (s *Service) fencedFailOpenUserWindow(ctx context.Context, tenantID, userID
 	}
 	fenced, err := s.Store.RestoreFenced(ctx, tenantID, userID, start.Add(-s.PipelineWaitMargin))
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("%w: %w", errFenceRead, err)
 	}
 	if fenced {
 		s.FailOpen.DropUserWindow(tenantID, userID, period, now)

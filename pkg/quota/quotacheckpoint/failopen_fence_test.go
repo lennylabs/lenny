@@ -255,19 +255,34 @@ func TestReconcileRestoresAFencedUsersWindowFromItsOtherSources(t *testing.T) {
 	}
 
 	// A failed fence read on the checkpoint-row pass restores nothing of
-	// the row's window.
+	// the row's window, and the no-checkpoint pass, whose fence read would
+	// succeed, does not restore the window from its pod-reported total.
 	store2 := newFakeStore()
 	_ = store2.Write(context.Background(), []quotacheckpoint.Row{
 		{TenantID: "acme", Scope: quotacheckpoint.ScopeUser, SubjectID: "alice@acme.com", Period: "hourly", WindowLabel: hourly, TokenTotal: 200},
 	})
-	store2.fenceErr = errors.New("primary unreachable")
+	store2.fenceFailN = 1
 	cnt2 := newFakeCounter()
-	svc2, acc2 := fenceService(store2, cnt2, nil)
+	pod2 := newFakePodUsage()
+	pod2.windows[podKey{"acme", "alice@acme.com", quota.ResetHourly}] = 300
+	var logs []string
+	svc2, acc2 := fenceService(store2, cnt2, &logs)
+	svc2.PodUsage = pod2
 	if _, err := svc2.Reconcile(context.Background(), quotacheckpoint.ReconcileScope{AllTenants: true}); err != nil {
 		t.Fatalf("Reconcile with a failing fence: %v", err)
 	}
-	if _, ok := cnt2.m[counterKey{"acme", "alice@acme.com", quota.ResetHourly}]; ok {
-		t.Errorf("alice counter restored on an unread fence")
+	if v, ok := cnt2.m[counterKey{"acme", "alice@acme.com", quota.ResetHourly}]; ok {
+		t.Errorf("alice counter restored to %d on an unread fence", v)
+	}
+	for _, r := range store2.fenceReads {
+		if r.subject == "acme|alice@acme.com" && r != store2.fenceReads[0] {
+			t.Errorf("alice's fence was read again after the failed read: %v", store2.fenceReads)
+		}
+	}
+	for _, l := range logs {
+		if strings.Contains(l, "%s/%s") {
+			t.Errorf("a fence-failure log line names the user: %q", l)
+		}
 	}
 	if got := acc2.UserWindow("acme", "alice@acme.com", quota.ResetHourly, fixedNow); got != 700 {
 		t.Errorf("alice accumulator window = %d, want 700 (kept)", got)

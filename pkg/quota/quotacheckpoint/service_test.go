@@ -66,13 +66,15 @@ func (f *fakeCounter) RestoreTenantRollupWindow(_ context.Context, tenant string
 // of each write path, and completedSince records the completed-erasure
 // cutoff of the last fenced write. completed holds the completion time of
 // each tenant|user pair's completed erasure job, which RestoreFenced reads
-// with restricted; fenceErr fails every RestoreFenced call, and fenceReads
-// records each call's tenant|user pair and cutoff.
+// with restricted; fenceErr fails every RestoreFenced call, fenceFailN
+// fails that many calls first, and fenceReads records each call's
+// tenant|user pair and cutoff.
 type fakeStore struct {
 	rows           map[string]quotacheckpoint.Row
 	restricted     map[string]bool
 	completed      map[string]time.Time
 	fenceErr       error
+	fenceFailN     int
 	fenceReads     []fenceRead
 	writes         int
 	fencedWrites   int
@@ -98,6 +100,10 @@ func (s *fakeStore) RestoreFenced(_ context.Context, tenantID, userID string, co
 	s.fenceReads = append(s.fenceReads, fenceRead{subject: k, completedSince: completedSince})
 	if s.fenceErr != nil {
 		return false, s.fenceErr
+	}
+	if s.fenceFailN > 0 {
+		s.fenceFailN--
+		return false, errors.New("primary unreachable")
 	}
 	if s.restricted[k] {
 		return true, nil
