@@ -9,6 +9,7 @@ The model is a design check. No tier of `lenny-test` runs it, and no Go test rea
 | Source | Branch | Commit |
 | :-- | :-- | :-- |
 | Change 0146, revision 25 ("SL-1" to "SL-12", SLR-1 to SLR-33, L49 to L60), with the amendments of the review of step 0175.S2 (the frozen clocks over the row, the return state of a `suspended` row, the `awaiting_client_action` child event at the return, and the `let_finish` child with a resume notice due), and revisions 27 and 28 (SLR-34, L61 to L63, L66, and L68; L65 concerns budget suspension and L67 client tools, which the model leaves out) | `change/0175.S2-paused-subtree-redesign` | the commit of step 0175.S2 that updates this model, the commit of its review round, and the commit that applies the owner's answers |
+| Change 0146, revision 30 (L69: a session in `awaiting_client_action` holds no place under the caps, decision 22 of change 0175) | `records/0175-o16-o17` | the commit that applies decision 22 to this model |
 | Change 0166, revision 23 ("DP-1", "DP-2" "Leaving the parent", "DP-3", "DP-4") | `change/0175.S2-paused-subtree-redesign` | the same commits |
 | Change 0146, revision 24, and change 0166, revision 19, which step 0175.S1 read | `change/0175.S1-session-lifecycle-model` | the commit that added this model |
 | §6.2, §7.2, §8.10, §11.1, §15.1, and §24.11 of the specification, and the session server, watchdog, and orphan cleanup code | `main` | `cf4cb5480` |
@@ -58,8 +59,8 @@ The code column names what `main` has today. Every state, transition, and rule o
 
 - **Atomic steps.** A suspension call writes the suspension root's row and every descendant's row in one step, because SL-4 "Routes" states that the call returns once they are written and "Across replicas" serializes each row with a compare-and-set. A coordinator crash between step 1 and step 2 of "Steps" is a suspension that writes the root's row alone (`MaxCrash`), which the backlog sweep finishes. The forwarded turn stops, the egress halt, the seal, and the checkpoint of SL-3 are not steps of their own: their outcome is the pod the paused session holds, and `PodRelease` releases it at any later point.
 - **The cascade.** Each child of a terminal parent is closed in a step of its own, as `cascadeToChildren` closes one child per write, so a child can act between its parent's end and its own close.
-- **Admission.** Resume admission and creation admission are one check against `Cap`, the tenant's concurrency cap over the counted states of SL-10. The budget admission of 0170 is left out. A message from the root's client that admission refuses is answered with `429` and changes nothing; a parent's message is held.
-- **Time.** No clock is modelled. Each timer of SL-10 is an action that may fire while its rule allows it. `maxResumeWindowSeconds` is `RetriesOut`. A raise of `perChildMaxAge` by `session.set_limits` moves a deadline and changes no state, so the model covers it through `Expire`, which may fire at any instant of a child's life.
+- **Admission.** Resume admission and creation admission are one check against `Cap`, the tenant's concurrency cap over the counted states of SL-10, which leave out `awaiting_client_action` under L69 of change 0146 (decision 22 of change 0175). The budget admission of 0170 is left out. A message from the root's client that admission refuses is answered with `429` and changes nothing; a parent's message is held, except a `session.send` to a child in `awaiting_client_action`, which admission refuses with `429` and which changes nothing. A message of the root's client that lifts a paused session whose return state is `awaiting_client_action` moves it on to `resume_pending`, so that lift passes admission, while a resume that returns it to `awaiting_client_action` passes none.
+- **Time.** No clock is modelled. Each timer of SL-10 is an action that may fire while its rule allows it. `maxResumeWindowSeconds` and the `resuming` watchdog are `RetriesOut`. With the expiry timers off, `AgeOut` stands for `maxSessionAge` of a `running` or `idle` session (`WithSessionAge`) and `AcaOut` for `maxAwaitingClientActionSeconds` of a session in `awaiting_client_action` whose clock runs (`WithAcaExpiry`). A raise of `perChildMaxAge` by `session.set_limits` moves a deadline and changes no state, so the model covers it through `Expire`, which may fire at any instant of a child's life.
 - **Messages.** Turn content is not modelled. A message that opens a turn is the inbox kind `wake`, and a child event outside `wakeOn` is `nowake`. The only `nowake` events are expiries when `WakeOnExpired` is `FALSE`.
 - **The root's client.** One principal owns every root, as a released session remains a root of the same principal, so one actor acts as the root's client of every tree.
 - **Turn ends.** An end-of-turn message that carries `error` is not modelled: every rule the model reads treats `last_turn_end: error` as it treats `cut`, so `cut` stands for both.
@@ -87,7 +88,7 @@ The code column names what `main` has today. Every state, transition, and rule o
 
 ## Properties
 
-TLC checks the invariants and the action properties of the safety configurations on every reachable state and step, and the liveness properties of the liveness configurations under `FairSpec`, which assumes weak fairness of `CascadeTimeout`, `Repoint`, and `Sweep`, and strong fairness of `Cascade`, whose `let_finish` case a child moves in and out of, and of `AncestorLive`, whose admission other sessions take and free. `chain2_resume` and `chain3_resume` run under `FairSpecWake`, which adds strong fairness of `Backlog` and `WakeDormant` for L6, weak fairness of `Unfreeze` for L7, and weak fairness of `AgeOut`, which stands for the bound `maxSessionAge` puts on the sessions that hold the cap (decision 20 of change 0175, after counterexample R8).
+TLC checks the invariants and the action properties of the safety configurations on every reachable state and step, and the liveness properties of the liveness configurations under `FairSpec`, which assumes weak fairness of `CascadeTimeout`, `Repoint`, and `Sweep`, and strong fairness of `Cascade`, whose `let_finish` case a child moves in and out of, and of `AncestorLive`, whose admission other sessions take and free. `chain2_resume` and `chain3_resume` run under `FairSpecWake`, which adds strong fairness of `Backlog` and `WakeDormant` for L6, weak fairness of `Unfreeze` for L7, weak fairness of `AgeOut`, which stands for the bound `maxSessionAge` puts on the sessions that hold the cap (decision 20 of change 0175, after counterexample R8), and weak fairness of `RetriesOut`, which stands for the bounds `maxResumeWindowSeconds` and the `resuming` watchdog put on `resume_pending` and `resuming`, and of `AcaOut` (decision 22 of change 0175, after counterexample R9).
 
 | Property | Formula | What it states |
 | :-- | :-- | :-- |
@@ -119,11 +120,28 @@ TLC checks the invariants and the action properties of the safety configurations
 | L6 | `HeldWakeWakes` | A dormant session with no paused ancestor that holds a message in its `wakeOn` wakes (L60). |
 | L7 | `StampedRowThaws` | A session that the walk froze without pausing it, and that carries no `suspension_requested` of its own, has its frozen interval ended once it has no paused ancestor (SL-10 "Frozen clocks", L63). |
 
+### Fairness per liveness property
+
+TLC's liveness check searches the strongly connected components of the behavior graph, which it reads back from disk, once per branch of the property and against every fairness condition of the specification. `FairSpec` has 15 conditions on the chain of three, 6 of them strong, and `FairSpecWake` had 27, 12 of them strong, before decision 22 of change 0175 added 6 weak ones, and the checks of `chain3_end` and `chain3_resume` did not finish within hours on the workstation. Decision 21 of change 0175, the owner's answer to O17, checks each liveness property of those configurations under a fairness formula of its own, which keeps only the conditions of `FairSpec` or `FairSpecWake` that the property's argument uses, in a configuration of its own with the same constants. The check is sound: every behavior of `FairSpec` or `FairSpecWake` satisfies the smaller set, so a property that holds under the smaller set holds under the full one. A violation under the smaller set is checked against the dropped conditions. When it uses a behavior that a dropped condition excludes, it is spurious, and the condition is added to the set and the property checked again. When no dropped condition excludes it, it is a counterexample.
+
+Two sets of sessions bound the quantifiers. `NonRoot` is every session but r. r never has a parent link, because a transfer re-links another session to r and a release makes a session a root, so r is never `blocked` and has no cascade, and the conditions on its `Cascade`, `CascadeTimeout`, `Repoint`, and `AncestorLive` steps hold in every behavior. `Inner` is the set of sessions with a planned child, which are the only sessions that can be a paused ancestor.
+
+| Property | Formula | Configuration | Conditions | Argument |
+| :-- | :-- | :-- | :-- | :-- |
+| L1 | `FairL1` | `chain3_end_l1` | Strong fairness of `Cascade` and weak fairness of `CascadeTimeout`, for each session in `NonRoot`: 4 conditions on the chain of three, 2 of them strong. | A child of a parent that ended under `close_all` or with the flag that closes descendants at once has `Cascade` enabled until it ends; `AncestorLive`, `Repoint`, and `Sweep` play no part. Under `let_finish`, `Cascade` is enabled while the child is `dormant`, `idle` with no resume notice due, or in `awaiting_client_action`, and `CascadeTimeout` in every state but `awaiting_client_action`, so one of them is always enabled. The root's client can resume the child from `awaiting_client_action` again and again while its retries run out each time, so `Cascade` is enabled infinitely often without staying enabled, and the property needs its strong fairness, which `FairSpec` gives it. |
+| L2 | `FairL2` | `chain3_end_l2` | The conditions of L1: 4 on the chain of three, 2 of them strong. | A recorded descendant is under an ended ancestor, so the cascade of each session between them stays enabled until that session ends, and each session it closes carries the flag down or is `close_all` by P13. A session between them that ends by another step, such as a close by the root's client, under `let_finish` and without the flag, leaves its children to the `let_finish` cascade and `CascadeTimeout`, as for L1. |
+| L3 | `FairL3` | `chain3_resume_l3` | Strong fairness of `Cascade` and `AncestorLive` and weak fairness of `Repoint`, for each session in `NonRoot`, and weak fairness of `AgeOut` for each session in `Inner`: 8 conditions on the chain of three, 4 of them strong. | While the session is `blocked` and its paused ancestor stays live, `Repoint` is enabled when another ancestor is paused, and `AncestorLive` when none is and resume admission has room. A live ancestor holds no place while `dormant`, and then the session, which holds no pod when it needs admission, and the third session leave room under the cap of 2, so `AncestorLive` is enabled each time the ancestor is `dormant`. An ancestor that stays `running` or `idle` is ended by `AgeOut`, and under the `close_all` root of the configuration an ancestor that ended leaves the session under an ended ancestor, which the cascade closes. `CascadeTimeout`, `Sweep`, `Backlog`, `WakeDormant`, and `Unfreeze` play no part. |
+| L5 | `FairL5` | `chain3_resume_l5` | Strong fairness of `Cascade` for each session in `NonRoot`: 2 conditions on the chain of three, both strong. | Every session is `close_all` under the configuration's root, so a paused ancestor that ended leaves the session under an ended ancestor, and the cascade of each session between them and of the session itself stays enabled until it ends. |
+| L6 | `FairL6` | `chain3_resume_l6` | Strong fairness of `WakeDormant` and weak fairness of `AgeOut` and `RetriesOut`, for each session, and strong fairness of `Cascade` for each session in `NonRoot`: 11 conditions on the chain of three, 5 of them strong. | `WakeDormant` is enabled while the premise holds, the session is not under an ended ancestor, and resume admission has room. The `dormant` session holds no place, so the other two sessions have to hold both places of the cap of 2 for the wake to be refused. A `running` or `idle` session is ended by `AgeOut` while it stays in those states, and a recovering one leaves `resume_pending` and `resuming` by `RetriesOut`, into `awaiting_client_action`, which holds no place under decision 22 of change 0175, or into `blocked`. A session under an ended ancestor is closed by the cascade. `AcaOut`, `Backlog`, `Unfreeze`, `AncestorLive`, `Repoint`, `Sweep`, and `CascadeTimeout` play no part. |
+| L7 | `FairL7` | `chain3_resume_l7` | Weak fairness of `Unfreeze` for each session: 3 conditions, none strong. | `Unfreeze(d)` is enabled exactly while `StampedFree(d)` holds, so the premise cannot hold for ever. |
+
+L3 and L5 rely on the configuration's `close_all` root: under `let_finish`, a paused ancestor that ended live leaves the session to the tree resume, and the set of L5 would need `AncestorLive` and `Repoint` as well. A set that a new configuration does not suit gives a spurious violation, which the check above finds, and never a false pass. `chain3_end` and `chain3_resume` keep their checks under the full fairness, and the per-property configurations check the same properties on the same constants. `run.sh` passes TLC's option `-lncheck final`, which checks the liveness properties once, after the state space is explored.
+
 Step 0175.S2 removed P6 (`DirectResumeHonoured`), which checked the direct resume of a session under a paused ancestor that L49 refuses, and the constant `AgeStopsInACA`, which chose between two readings of SLR-21 that L50 replaces. The review round of step 0175.S2 replaced the action property `FrozenClocksHold`, which restated the guard of the expiry steps, with the invariants P14 and P20 over the row field `frz`, restated L1 and L2 over the sessions recorded at the end, so that a session that leaves its tree between an ancestor's end and the cascade's write counts, and added P20, P21, and L7. `TerminalStays`, `LegalMoves`, `SuspensionCutsTurn`, `IdleKeepsPodForRunningDescendant`, `CloseRule`, `OnParentEndOrder`, `InboxClosed`, `ParentActsOnlyWhenRunning`, and `NoTurnUnderPausedAncestor` hold by the construction of the guards they restate; they pin each guard to the rule it carries.
 
 ## Configurations
 
-Every configuration sets the planned tree (`Shape`), the suspension causes in play (`Causes`), the tenant's cap (`Cap`), `maxParallelChildren` (`MaxPar`), the bounds on suspension calls and external-limit signals (`MaxSuspend`), pod losses (`MaxPodLoss`), leaves (`MaxLeave`), force-terminates, tree terminates, and non-retryable failures together (`MaxKill`), and suspensions whose descendant writes stop after the suspension root's row and that the sweep finishes (`MaxCrash`), whether a root may hand off (`AllowHandoff`), whether the parents' `wakeOn` holds the kind `expired` (`WakeOnExpired`), the root's `onParentEnd` values (`RootOpes`), whether the actor of a step is recorded (`TrackActor`, which `OnlyRootClientLifts` needs), whether the expiry timers fire (`WithExpiry`), and whether `maxSessionAge` expires a `running` or `idle` session as the step `AgeOut` when the timers are off (`WithSessionAge`, set in `chain3_resume` alone, where `FairSpecWake` makes it weakly fair under decision 20 of change 0175).
+Every configuration sets the planned tree (`Shape`), the suspension causes in play (`Causes`), the tenant's cap (`Cap`), `maxParallelChildren` (`MaxPar`), the bounds on suspension calls and external-limit signals (`MaxSuspend`), pod losses (`MaxPodLoss`), leaves (`MaxLeave`), force-terminates, tree terminates, and non-retryable failures together (`MaxKill`), and suspensions whose descendant writes stop after the suspension root's row and that the sweep finishes (`MaxCrash`), whether a root may hand off (`AllowHandoff`), whether the parents' `wakeOn` holds the kind `expired` (`WakeOnExpired`), the root's `onParentEnd` values (`RootOpes`), whether the actor of a step is recorded (`TrackActor`, which `OnlyRootClientLifts` needs), whether the expiry timers fire (`WithExpiry`), whether `maxSessionAge` expires a `running` or `idle` session as the step `AgeOut` when the timers are off (`WithSessionAge`, set in `chain3_resume` and its per-property configurations alone, where `FairSpecWake` makes it weakly fair under decision 20 of change 0175), and whether `maxAwaitingClientActionSeconds` expires a session in `awaiting_client_action` whose clock runs as the step `AcaOut` when the timers are off (`WithAcaExpiry`, set in the same configurations, under decision 22).
 
 | Configuration | Tree | Causes | Cap, parallelism | Suspensions, pod losses, leaves, kills, crashes | Other | Checks |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
@@ -147,11 +165,62 @@ Every configuration sets the planned tree (`Shape`), the suspension causes in pl
 | `chain3_end` | r, a, b | client | 3, 1 | 1, 0, 0, 1, 0 | both root values; `FairSpec` | P1, P13, L1, L2 |
 | `chain3_end_leave` | r, a, b | client | 3, 1 | 0, 0, 1, 1, 0 | both root values; `FairSpec` | P1, P13, L1, and L2 (the case of R6 at depth two, expected to hold under L61), each alone |
 | `chain2_resume` | r, a | client | 3, 1 | 2, 0, 0, 0, 1 | root `close_all`; `FairSpecWake` | P1, P13, L3 to L7 |
-| `chain3_resume` | r, a, b | client | 2, 1 | 1, 1, 0, 0, 0 | root `close_all`; `FairSpecWake` | P1, P13, L3, L5, L6, L7 (a tree resume that admission refuses), with `WithSessionAge` and `AgeOut` weakly fair (decision 20 of change 0175) |
+| `chain3_resume` | r, a, b | client | 2, 1 | 1, 1, 0, 0, 0 | root `close_all`; `FairSpecWake` | P1, P13, L3, L5, L6, L7 (a tree resume that admission refuses), with `WithSessionAge` and `AgeOut` weakly fair (decision 20 of change 0175), and `WithAcaExpiry` with `AcaOut` and `RetriesOut` weakly fair (decision 22) |
+| `chain3_end_l1` | r, a, b | client | 3, 1 | 1, 0, 0, 1, 0 | both root values; `FairL1` | P1, P13, L1 (decision 21 of change 0175) |
+| `chain3_end_l2` | r, a, b | client | 3, 1 | 1, 0, 0, 1, 0 | both root values; `FairL2` | P1, P13, L2 (decision 21) |
+| `chain3_resume_l3` | r, a, b | client | 2, 1 | 1, 1, 0, 0, 0 | root `close_all`; `WithSessionAge`, `WithAcaExpiry`; `FairL3` | P1, P13, L3 (decision 21) |
+| `chain3_resume_l5` | r, a, b | client | 2, 1 | 1, 1, 0, 0, 0 | root `close_all`; `WithSessionAge`, `WithAcaExpiry`; `FairL5` | P1, P13, L5 (decision 21) |
+| `chain3_resume_l6` | r, a, b | client | 2, 1 | 1, 1, 0, 0, 0 | root `close_all`; `WithSessionAge`, `WithAcaExpiry`; `FairL6` | P1, P13, L6 (decisions 21 and 22) |
+| `chain3_resume_l7` | r, a, b | client | 2, 1 | 1, 1, 0, 0, 0 | root `close_all`; `WithSessionAge`, `WithAcaExpiry`; `FairL7` | P1, P13, L7 (decision 21) |
 
 The safety configurations use `VIEW View`, which leaves the actor of the last step out of a state's identity and writes every terminal state as one, because no step reads which terminal state a session ended in. The liveness configurations set `TrackActor = FALSE` and turn off the expiry timers, which keeps their state graphs small enough for TLC's liveness check. Under a `close_all` root every session is `close_all` (SLR-32), so the `let_finish` cases run in the `chain2_*` configurations, in `chain3_letfinish`, and in the liveness configurations on the chain of three. Every safety configuration lists P19 and P21, which the step's third round, after decision 16 of change 0175 settled open decision O11, added to the configurations that had left them out while counterexample R7 broke them. Every liveness configuration but `chain3_end_leave` that lists L2 has no leave, so `chain3_end_leave` alone checks the depth-two case of R6. `chain2_partial`, `chain3_partial`, and `chain4_leave_partial` leave out P5 and P20, because a partial suspension leaves sessions under a paused ancestor live or with their clocks running until the sweep reaches them. Step 0175.S2 removed `chain4_safety`, whose checks `chain4_leave` now lists in full. Its review round set `fan3_admission` back to a parallelism of 1, because with two children a parallelism of 2 can never be exceeded and P11 held vacuously; set `chain3_client` and `chain3_resume` to a cap of 2, below the tree's three sessions, so that P10 is reached at its bound and a tree resume can be refused; gave `chain3_end` a suspension; and added `chain3_closing_kill`, `chain2_partial` (a partial suspension with the expiry timers), `chain3_end_safety` (the safety checks with a kill), and `chain3_resume`.
 
 ## Results
+
+### Decisions 21 and 22 of change 0175, 2026-11-30
+
+The runs below were made on the owner's workstation, one at a time under the workstation's lock, with TLC `v1.7.4` on Eclipse Adoptium 21.0.13.1, 8 workers, a 12 GB heap, and `-lncheck final`. The time is TLC's own; the liveness check's share follows it. `changes/0175-session-lifecycle-model/change.md` ("Runs under decisions 21 and 22") records each run with its model commit and counterexample R10.
+
+On the model of decision 21 (`0e8f310dd`), each liveness property of `chain3_end` and `chain3_resume` but L6 holds under its own fairness set:
+
+| Configuration | Distinct states | Time (liveness check) | Violated |
+| :-- | --: | --: | :-- |
+| `chain3_resume_l7` | 738,030 | 52 s (7 s) | None |
+| `chain3_resume_l5` | 738,030 | 1 min 16 s (28 s) | None |
+| `chain3_resume_l3` | 738,030 | 3 min 54 s (2 min 6 s) | None |
+| `chain3_end_l2` | 1,301,350 | 9 min 39 s (4 min 57 s) | None |
+| `chain3_end_l1` | 1,301,350 | 9 min 40 s (5 min 6 s) | None |
+
+On the model of decision 22 (`5a26ca4e3`, and `12ec5e7cb` for the second run of `chain3_resume_l6`, which adds `Backlog` to `FairL6` alone):
+
+| Configuration | Distinct states | Time (liveness check) | Violated |
+| :-- | --: | --: | :-- |
+| `chain3_resume_l6`, first run | 892,335 | 2 min 30 s (8 s) | L6, spurious: `Backlog` stays enabled in the stuttering state, so `FairL6` gained it |
+| `chain3_resume_l6` | 892,335 | 5 min 0 s (9 s) | L6 (R10: a `suspended` session and the session `blocked` under it keep their pods and fill the cap of 2, and no fair step is enabled; open decision O18 of change 0175) |
+| `chain3_resume_l3` | 892,335 | 5 min 3 s (2 min 42 s) | None |
+| `chain3_resume_l5` | 892,335 | 1 min 31 s (33 s) | None |
+| `chain3_resume_l7` | 892,335 | 1 min 2 s (8 s) | None |
+| `chain2_resume` | 36,687 | 2 min 43 s (2 min 33 s) | None |
+| `chain2_end` | 18,092 | 6 s (2 s) | None |
+| `chain3_end_l2` | 1,301,350 | 10 min 2 s (5 min 16 s) | None |
+| `chain3_end_l1` | 1,301,350 | 19 min 42 s (5 min 31 s) | None |
+| `chain2_client` | 164,815 | 39 s | None |
+| `chain2_closing` | 164,815 | 27 s | None |
+| `chain2_extlimit` | 242,774 | 35 s | None |
+| `chain2_childage` | 54,233 | 4 s | None |
+| `chain2_partial` | 341,040 | 51 s | None |
+| `chain3_closing_kill` | 1,097,650 | 1 min 1 s | None |
+| `chain3_client` | 731,478 | 1 min 52 s | None |
+| `fan3_admission` | 75,260 | 15 s | None |
+| `chain3_extlimit` | 272,927 | 39 s | None |
+| `chain3_leave` | 875,834 | 6 min 38 s | None |
+| `chain3_partial` | 3,205,772 | 5 min 34 s | None |
+| `chain3_end_safety` | 1,097,650 | 4 min 13 s | None |
+| `chain3_twosusp` | 5,280,402 | 19 min 10 s | None |
+| `chain3_letfinish` | 4,327,917 | 12 min 21 s | None |
+| `chain3_end_leave` | 225,225 | 37 min 13 s (31 min 14 s) | None |
+
+L6 of `chain3_resume` and `chain3_resume_l6` waits for the owner's answer to O18. `chain4_leave` and `chain4_leave_partial` run past one hour on the workstation and are owed on the model of decision 22.
 
 ### Step 0175.S2, against 0146 at revision 28
 
@@ -202,7 +271,7 @@ Every safety property holds in every configuration that lists it, P19 and P21 in
 | `chain3_end` | `TypeOK`, P1, P13, L1, L2 under `FairSpec` | r, a, b; client suspensions; cap 3, parallelism 1; 1 suspension, 0 pod losses, 0 leaves, 1 kill, 0 crashes; both root values; `WithExpiry = FALSE` | 1,301,350 distinct states, explored in 36 min on the workstation; the liveness check of 18 branches over 23,424,300 states of the behavior graph ran past the hour without finishing |
 | `chain4_leave_partial` | Every safety check of `chain4_leave` but P5 and P20 (a partial suspension), P19 and P21 included | r, a, b, c; client suspensions; cap 3, parallelism 1; 1 suspension, 0 pod losses, 1 leave, 0 kills, 1 crash; root `close_all`; `WithExpiry = FALSE` | `chain4_leave` explored 42,543,136 distinct states in 1 h 16 min; a partial suspension multiplied the chain of three by about 2.5 in step 0175.S2's earlier runs, so about 100 to 200 million distinct states and 3 to 7 hours on comparable hardware |
 
-The builds of 0146.S1 and 0166.S1 wait for `chain4_leave_partial`.
+The builds of 0146.S1 and 0166.S1 waited for `chain4_leave_partial`, which ran on the workstation on 2026-11-29 and 2026-11-30 with no violation (104,928,251 distinct states, 3 h 09 min). Decision 21 of change 0175 replaced the runs of `chain3_resume` and `chain3_end` in this table with one configuration per property ("Decisions 21 and 22 of change 0175" above).
 
 ### Step 0175.S2, against 0146 at revision 25
 
@@ -316,6 +385,6 @@ tests/formal/sessionlifecycle/run.sh <path-to-tla2tools.jar> <output-dir> <confi
 tests/formal/sessionlifecycle/run.sh <path-to-tla2tools.jar> <output-dir> all
 ```
 
-With no property named, TLC checks every invariant and property the configuration lists; with properties named, it checks only those. `all` runs every configuration in turn. TLC stops at the first violation, so a run that finds one is repeated with the other checks named. `TLC_WORKERS` sets the worker count (default 8), `TLC_HEAP` the JVM heap (default 12g), `TLC_NODEADLOCK=1` turns off TLC's deadlock check, and with `TLC_DOCKER=1`, `TLC_DETACH=1` starts each container detached. The output directory receives the effective configuration, TLC's log, and a receipt with the TLC release, the jar's SHA-256, the Java version on a host run, the checks, and the start and finish times.
+With no property named, TLC checks every invariant and property the configuration lists; with properties named, it checks only those. `all` runs every configuration in turn. TLC stops at the first violation, so a run that finds one is repeated with the other checks named. `TLC_WORKERS` sets the worker count (default 8), `TLC_HEAP` the JVM heap (default 12g), `TLC_LNCHECK` TLC's option `-lncheck` (default `final`, which checks the liveness properties once, after the state space is explored), `TLC_NODEADLOCK=1` turns off TLC's deadlock check, and with `TLC_DOCKER=1`, `TLC_DETACH=1` starts each container detached. The output directory receives the effective configuration, TLC's log, and a receipt with the TLC release, the jar's SHA-256, the Java version on a host run, the checks, the `-lncheck` value, and the start and finish times.
 
 The model belongs to no gate and is run ad hoc. On the owner's workstation, take the shared lock before a run and stop any run at one hour, as `.claude/rules/working-practices.md` states: create `scratchpad/gate.lock` with `mkdir` (retry until it succeeds), and remove it with `rmdir` afterwards.
