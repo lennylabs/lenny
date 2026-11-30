@@ -8,7 +8,8 @@ A step is ready when every step it depends on has landed and its change is not `
 
 | State | Steps |
 | :-- | --: |
-| Ready | 6 |
+| Building | 1 |
+| Ready | 5 |
 | Waiting on decisions | 33 |
 | Blocked | 163 |
 | Landed | 40 |
@@ -53,10 +54,10 @@ A step is ready when every step it depends on has landed and its change is not `
 
 | Step | Title | State | Waiting on |
 | :-- | :-- | :-- | :-- |
+| [0176.S6](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s6-the-fail-open-restore-writes-inside-the-fence-transaction) | The fail-open restore writes inside the fence transaction | Building |  |
 | [0125.S1](0125-decision-records/steps.md#0125s1-specification-changes) | Specification changes | Ready |  |
 | [0137.S4](0137-pod-lifecycle-controller/steps.md#0137s4-pool-and-runtime-name-rule) | Pool and runtime name rule | Ready |  |
 | [0156.S1](0156-store-conformance-and-router-contracts/steps.md#0156s1-conformance-suite-pattern-and-router-contracts) | Conformance suite pattern and router contracts | Ready |  |
-| [0176.S6](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s6-the-fail-open-restore-writes-inside-the-fence-transaction) | The fail-open restore writes inside the fence transaction | Ready |  |
 | [0180.S3](0180-audit-chain-model/steps.md#0180s3-a-stored-hash-of-each-audit-row) | A stored hash of each audit row | Ready |  |
 | [0119.S1](0119-agent-runtimes-only/steps.md#0119s1-removal-of-type-mcp) | Removal of type: mcp | Waiting on decisions | 0119 is `Draft` |
 | [0120.S1](0120-anthropic-messages-api/steps.md#0120s1-conversation-input) | Conversation input | Waiting on decisions | 0120 is `Draft` |

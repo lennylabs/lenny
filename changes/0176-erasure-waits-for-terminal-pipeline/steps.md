@@ -49,7 +49,7 @@ Decision 12. EW-8 in `change.md`. First the specification: §12.8 **Lifecycle fe
 The step closes [ERASE-I17](../../issues/closed/ERASE/ERASE-I17-failopen-accumulator-of-other-replicas-restores-erased-user-counter.md) as fixed.
 
 ### 0176.S6 The fail-open restore writes inside the fence transaction
-- status: Planned
+- status: Building
 - lanes: [specification, code, documentation]
 - depends-on: [0176.S5]
 - closes: [ERASE-I13]
