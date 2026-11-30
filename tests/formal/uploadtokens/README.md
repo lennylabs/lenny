@@ -9,8 +9,9 @@ The model is a design check. No tier of `lenny-test` runs it, and no Go test rea
 | Source | Branch | Commit |
 | :-- | :-- | :-- |
 | §7.1 **`uploadToken` format and security properties** and §7.4 **Upload authorization:**, as step 0182.S1 edits them; §12.3 **Upload token columns.**; migration `0208_sessions_upload_phase`; `pkg/gateway/core/session/sessionserver` (`upload_seam.go`, `upload_digest.go`, `create.go`, `create_and_start.go`, `derive.go`, `replay.go`, `finalize_handler.go`); `pkg/gateway/uploadhandler/upload.go`; and `pkg/session/sessionstore` with its `pgstore` and `memstore` | `main` | `a20cf2e73` |
+| §7.1 **Single-use invalidation:**, as step 0182.S2 of change 0182 restates it per session (decision 4 of change 0179); the code the row above names is unchanged by that step | `change/0182.S2-retire-restore-and-key-ring` | `1d6981745` |
 
-Until step 0182.S2 lands, §7.1 still describes a ring of signing keys of the `upload-token` purpose and the gateway still runs it. No upload token is signed with these keys, and the verification reads none of them, so the model leaves the ring out. A change that lands a different version of these rules compares it with the table above and edits the model where they differ.
+Step 0182.S2 of change 0182 removed the ring of signing keys of the `upload-token` purpose that §7.1 described until then. No upload token was signed with those keys after step 0182.S1, and the verification read none of them, so the model never included the ring. Step 0182.S2 also restated §7.1 **Single-use invalidation:** so that single use holds per session (decision 4 of change 0179), which the properties below follow. A change that lands a different version of these rules compares it with the table above and edits the model where they differ.
 
 ## Plain TLA+
 
@@ -56,18 +57,19 @@ The module is plain TLA+ rather than PlusCal, as the earlier model of the signin
 
 TLC checks the invariants and the action property each configuration lists, and that no reachable state before the last instant is a deadlock.
 
+P1 holds per session: a secret is consumed at most once on the session whose row records its digest, as §7.1 **Single-use invalidation:** states. The module also defines `SecretConsumedOncePerUser`, which states that no user consumes one secret on two sessions: no two finalizes that reached `ready` on sessions of one owner record one digest. No configuration checks it. It fails in `r2_digest` (counterexample R4), because a client that reuses a secret for a later session, against the duty of §7.1 **Format:**, has it accepted there once the earlier session has left `created` and `finalizing`, and decision 4 of change 0179 keeps that behaviour.
+
 | Property | Formula | What it states |
 | :-- | :-- | :-- |
 | P1 | `FinalizeOnce` | A session's finalize reaches `ready` at most once, on any replica. |
 | P1 | `ConsumedOnlyByFinalizeOrStart`, `ConsumedMarkKept` | The consumed mark is set only by a finalize that reached `ready` or by create-and-start, and once set it is never cleared. |
-| P1 | `SecretConsumedOncePerUser` | No user consumes one secret on two sessions: no two finalizes that reached `ready` on sessions of one owner record one digest. |
 | P2 | `AcceptOnlyRecordedDigest` | A secret is accepted for a session only when the session's row records its digest, only for the session's owner, only at or before the row's expiry, and never once the row carries the consumed mark. |
 | P2 | `FinalizingOnlyAfterValidCheck` | A row that a finalize moved to `finalizing` was admitted by a check of its own digest, by its owner, at or before its expiry. |
 | P3 | `NoPhaseAcceptsNothing` | A session whose row records the marker `none` accepts no secret from any user. |
 | P3 | `NoPhaseNeverFinalized` | No finalize moves a session whose row records the marker `none`. |
 | P4 | `LiveDigestUnique` | Two sessions of one user in `created` or `finalizing` never record one digest. |
 
-`AcceptOnlyRecordedDigest` and `NoPhaseAcceptsNothing` hold by the construction of the guard they restate; they pin the guard to the property it carries. `FinalizeOnce`, `FinalizingOnlyAfterValidCheck`, `NoPhaseNeverFinalized`, `LiveDigestUnique`, and `SecretConsumedOncePerUser` depend on the order of the steps of concurrent requests.
+`AcceptOnlyRecordedDigest` and `NoPhaseAcceptsNothing` hold by the construction of the guard they restate; they pin the guard to the property it carries. `FinalizeOnce`, `FinalizingOnlyAfterValidCheck`, `NoPhaseNeverFinalized`, and `LiveDigestUnique` depend on the order of the steps of concurrent requests.
 
 ## Configurations
 
@@ -79,7 +81,7 @@ TLC checks the invariants and the action property each configuration lists, and 
 | `r2_nophase.cfg` | 2 | 2 | 2 | s1 with an upload phase; s2 by `POST /v1/sessions/start`; s3 a delegated child in `created` or `running` | 2 | 3 | one Postgres cut |
 | `r2_expiry.cfg` | 2 | 1 | 1 | s1, finalized on both replicas before, at, and after its expiry | 1 | 4 | one Postgres cut; one restart |
 
-Replicas, users, and secrets are symmetric (`SYMMETRY Symmetry`). Every configuration lists every property.
+Replicas, users, and secrets are symmetric (`SYMMETRY Symmetry`). Every configuration lists every property of the table above.
 
 ## Running it
 
@@ -95,6 +97,20 @@ With no property named, TLC checks every invariant and property the configuratio
 The model belongs to no gate and is run ad hoc. On the owner's workstation, take the shared lock before a run and stop any run at one hour, as `.claude/rules/working-practices.md` states: create `scratchpad/gate.lock` with `mkdir` (retry until it succeeds), and remove it with `rmdir` afterwards.
 
 ## Results
+
+Step 0182.S2 of change 0182 ran every configuration on 2026-11-29 with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on the host's Java 21, 8 workers, and a 12 GB heap per run, one run at a time under the workstation lock, against the module and the configurations committed in that step, from which `SecretConsumedOncePerUser` was removed. Every run explored the whole state space and found no violation.
+
+| Configuration | Distinct states | Depth | Time | Violated |
+| :-- | --: | --: | --: | :-- |
+| `r2_consumed` | 42,054 | 17 | under 1 s | None |
+| `r3_consumed` | 2,218 | 13 | under 1 s | None |
+| `r2_digest` | 348,391 | 17 | 3 s | None |
+| `r2_nophase` | 681,776 | 20 | 9 s | None |
+| `r2_expiry` | 5,790 | 14 | under 1 s | None |
+
+P1, per session, P2, P3, and P4 hold in every configuration.
+
+### Earlier results
 
 Step 0179.S2 ran every configuration on 2026-11-28 and 2026-11-29 with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on the host's Java 21, 8 workers, and a 12 GB heap per run, one run at a time under the workstation lock, against the module and the configurations committed in that step. Every run finished. The run of `r2_digest` with every listed check stopped at the violation of `SecretConsumedOncePerUser` after 15,282 distinct states; the run below repeated it with the other checks and explored the whole state space.
 

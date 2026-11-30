@@ -122,26 +122,3 @@ func TestUploadTokenExpiresPerConfiguredTTL_spec_7_4_7(t *testing.T) {
 		t.Fatalf("expired upload status=%d body=%s, want 401 UPLOAD_TOKEN_EXPIRED", rr2.Code, rr2.Body.String())
 	}
 }
-
-// TestUploadTokenTrackerSweep_spec_7_4_9 pins that MemoryTracker.Sweep, the
-// consumed tracker of the signing-key ring's tests, drops expired digests
-// and keeps live ones.
-//
-// spec: §7.1 (Normal Flow) — uploadToken format and security properties.
-// F-7.4.9.
-func TestUploadTokenTrackerSweep_spec_7_4_9(t *testing.T) {
-	tr := uploadtoken.NewMemoryTracker()
-	now := time.Date(2026, 5, 26, 0, 0, 0, 0, time.UTC)
-	if err := tr.MarkConsumed("d-expired", now.Add(-1*time.Minute)); err != nil {
-		t.Fatalf("MarkConsumed expired: %v", err)
-	}
-	if err := tr.MarkConsumed("d-live", now.Add(1*time.Hour)); err != nil {
-		t.Fatalf("MarkConsumed live: %v", err)
-	}
-	if dropped := tr.Sweep(now); dropped != 1 {
-		t.Errorf("dropped = %d, want 1", dropped)
-	}
-	if tr.IsConsumed("d-expired") || !tr.IsConsumed("d-live") {
-		t.Errorf("sweep kept the wrong digests")
-	}
-}

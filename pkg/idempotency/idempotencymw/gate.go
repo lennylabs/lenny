@@ -62,10 +62,9 @@ func DoNotStore(ctx context.Context) {
 }
 
 // DoNotStoreCredential marks the request's response as not to be stored
-// because it carries a credential that a replay cannot mint again from a
-// redaction reference, so a retry with the same Idempotency-Key runs the
-// operation again and issues a new credential. It does nothing when ctx
-// carries no gate.
+// because it carries a credential that the gateway issues, so a retry with
+// the same Idempotency-Key runs the operation again and issues a new
+// credential. It does nothing when ctx carries no gate.
 //
 // spec: §11.5 (Idempotency)
 func DoNotStoreCredential(ctx context.Context) {

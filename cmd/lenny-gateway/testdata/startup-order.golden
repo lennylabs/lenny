@@ -9,7 +9,6 @@ runGateway:
     w.buildStoreRouterAndSecurityBus
     w.buildBillingPipeline
     w.buildTokenSigningStores
-      w.openUploadTokenKeyRing
     w.buildExecutorAndCredentials
     w.buildPodLifecycle
       w.runtimeClassOverrides
@@ -74,7 +73,7 @@ runGateway:
       w.tenantErasersAfterSessions
     w.newTenantSessionTerminator
   w.buildHTTPSurface
-    w.idempotencyRequestStore
+    w.idempotencyStore
     w.adminRouter.RegisterRoutes
     w.connectors.List
     w.pools.Get
@@ -95,7 +94,7 @@ runGateway:
     defer cancel
     w.WriteHeader
     w.Write
-    w.idempotencyRequestStore
+    w.idempotencyStore
   w.buildHolderForwardServer
     w.responsesHandler.Handler
     w.apiRoutes.Handler
@@ -116,8 +115,6 @@ runGateway:
     w.apiRoutes.HandleRoute
     go w.wd.Run
     w.wd.Run
-    go w.uploadKeyRing.Run
-    w.uploadKeyRing.Run
     go func{w.watchdogCtx.Done}
     defer tick.Stop
     w.watchdogCtx.Done

@@ -12,7 +12,8 @@ import (
 // TestValidSecretAcceptsOnlyTheBase64URLFormat pins the format of a
 // client-chosen upload token: 43 to 128 characters from the base64url
 // alphabet, which refuses padding, the standard base64 alphabet, and the
-// '.'-separated HMAC token of the signing-key ring.
+// '.'-separated HMAC token that a gateway issued before the client chose the
+// token.
 //
 // spec: §7.1 (Normal Flow)
 func TestValidSecretAcceptsOnlyTheBase64URLFormat(t *testing.T) {

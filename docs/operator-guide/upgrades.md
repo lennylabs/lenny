@@ -307,6 +307,7 @@ kubectl get agentpods -A -l lenny.dev/pool=<pool-name>
 Some releases change a contract that clients or operators act on at the upgrade.
 
 - **Client-chosen upload tokens.** Session creation requires the digest of an upload token that the client generates, and an upload token issued before the upgrade stops working. Upgrade the clients together with the gateway. [Security](security.md#upgrading-to-client-chosen-upload-tokens) states what the release changes and what migration 0208 adds.
+- **Removal of the upload-token signing keys.** Migration 0210 drops `platform_signing_keys`, and the gateway flags `--signing-key-refresh-interval`, `--signing-key-publish-lead`, and `--upload-token-key-rotation-interval` are removed; the gateway exits on an unknown flag. Remove the flags and the `platform:upload-token-signing` alias, and revoke its KMS grant, as [Security](security.md#removal-of-the-upload-token-signing-keys) states.
 
 ---
 
