@@ -943,11 +943,11 @@ FairL5 ==
 \* suspended session that holds its pod and a message of the root's client is lifted by
 \* Backlog: the first run without it gave a trace that stutters while Backlog stays enabled.  A
 \* paused session that keeps its pod holds a place until SuspendOut ends it (decision 23 of 0175,
-\* after counterexample R10).
+\* after counterexample R10), which also ends the suspended session of that first trace, so the
+\* set drops Backlog again: with it, the run of decision 23 stopped at one hour in the liveness check.
 FairL6 ==
   /\ Spec
   /\ \A s \in S : /\ SF_vars(WakeDormant(s) /\ by' = Actor("gateway"))
-                  /\ SF_vars(Backlog(s) /\ by' = Actor("backlog"))
                   /\ WF_vars(AgeOut(s) /\ by' = Actor("gateway"))
                   /\ WF_vars(RetriesOut(s) /\ by' = Actor("gateway"))
                   /\ WF_vars(SuspendOut(s) /\ by' = Actor("gateway"))
