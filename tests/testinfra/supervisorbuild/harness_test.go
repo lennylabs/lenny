@@ -127,9 +127,23 @@ func TestRuntimeSupervisorCHarness_spec_4_7_10(t *testing.T) {
 // and the strict parser, and random trees through the sweep walker, which
 // must follow no symbolic link, keep slots/, and stop at its bounds. The
 // driver is built with the address and undefined-behaviour sanitizers
-// where the toolchain runs them.
+// where the toolchain runs them. The test logs the flag set the build
+// chose, and in the gate image, whose toolchain carries the sanitizer
+// runtimes, it fails when the build fell back to the unsanitized flags
+// (GATE-I34).
 func TestRuntimeSupervisorBoundedFuzz_spec_28_5_3(t *testing.T) {
 	bin, prefix := harnessBuild(t)
+	build, err := supervisorbuild.ReadFuzzBuild(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("fuzz driver flags: %s", build.Flags)
+	if err := supervisorbuild.RequireSanitizedFuzz(build, os.Getenv); err != nil {
+		t.Fatal(err)
+	}
+	if !build.Sanitized {
+		t.Logf("the fuzz driver runs without the sanitizers outside the gate image; the sanitizer check printed:\n%s", build.SanitizerCheck)
+	}
 	fuzz := filepath.Join(bin, "fuzz")
 	t.Run("parser", func(t *testing.T) {
 		out, code, err := runBounded(fuzzTimeout, fuzz, "parser", fuzzParserIterations, fuzzSeed)

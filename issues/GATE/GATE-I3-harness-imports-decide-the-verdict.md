@@ -25,3 +25,7 @@ Code in those packages runs inside the program that decides the verdict, so a br
 ## Suggested resolution
 
 State in item 9, and in "Review changes to the merge gate", that the packages `lenny-test` imports run inside the harness that decides the verdict, or add the module packages that `go list -deps ./cmd/lenny-test` lists to the paths that rule names. The second option is an owner decision that revisits change 0158, decision 6.
+
+## Decision
+
+The owner deferred this issue on 2026-11-30 until pull requests replace direct merges: "GATE-I24 and GATE-I3: defer until we move to PRs". Change 0158, decision 6 stands through the v1 program. "Review changes to the merge gate" in `.claude/rules/git-workflow.md` now states the limit, and the issue stays open for the review of that rule when pull requests replace direct merges (change 0158, decision 1).
