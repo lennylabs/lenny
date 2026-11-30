@@ -4,6 +4,8 @@ package integrity
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -67,6 +69,37 @@ func TestResolveGrantCheckIntervalSpec117Item2(t *testing.T) {
 // withStartSeq appends to each scripted chain row (seq, type, ...) the
 // start_seq column loadRecentChainRows selects: the sequence number of the
 // first row whose type is not gdpr.*, or 0 when there is none.
+// withRowHash appends to each chain row that carries the seven hash-input
+// columns its stored row_hash, the hash of those columns, so a fixture row
+// reads as the INSERT wrote it. A row that already carries an eighth column
+// keeps it, so a test can store a row_hash that differs from the content.
+func withRowHash(rows [][]any, tenantID string) [][]any {
+	out := make([][]any, len(rows))
+	for i, r := range rows {
+		if len(r) != 7 {
+			out[i] = r
+			continue
+		}
+		h, _ := hex.DecodeString(audit.ComputeHash(fixtureRow(r, tenantID)))
+		out[i] = append(append([]any{}, r...), h)
+	}
+	return out
+}
+
+// fixtureRow builds the audit.Row a seven-column chain fixture row holds.
+func fixtureRow(r []any, tenantID string) audit.Row {
+	return audit.Row{
+		Seq:                uint64(r[0].(int64)),
+		EventType:          r[1].(string),
+		Payload:            json.RawMessage(r[2].([]byte)),
+		Timestamp:          r[3].(time.Time).UTC(),
+		PrevHash:           hex.EncodeToString(r[4].([]byte)),
+		ID:                 r[5].(string),
+		EventSchemaVersion: r[6].(string),
+		TenantID:           tenantID,
+	}
+}
+
 func withStartSeq(rows [][]any) [][]any {
 	var start int64
 	for _, r := range rows {
@@ -145,9 +178,33 @@ type scriptQuerier struct {
 	erasureSrc   string  // VerifyErasureGuard prosrc
 	tenants      [][]any // auditTenants (tenant_id)
 	deleting     [][]any // tenantsInDeletion skip-set (control-plane tenant id)
-	chainRows    [][]any // loadRecentChainRows (seq, type, payload, created, prev_hash, id, schema_version)
+	chainRows    [][]any // loadRecentChainRows (seq, type, payload, created, prev_hash, id, schema_version[, row_hash])
 	redaction    [][]any // CheckRedactionReceipts (tenant_id, missing count)
 	queryErr     error   // when set, every Query returns it
+	// insertCheck answers VerifyAuditInsertChecks; nil answers with an
+	// intact trigger.
+	insertCheck *insertCheckRow
+}
+
+// defaultInsertCheckSrc carries every INSERT-branch clause
+// VerifyAuditInsertChecks requires.
+const defaultInsertCheckSrc = "IF TG_OP = 'INSERT' THEN ... a.row_hash ... public.lenny_audit_max_created_at_skew_seconds() ... pg_catalog.pg_sequence_last_value(seq_rel) ... lenny.erasure_mode"
+
+// insertCheckRow is the row VerifyAuditInsertChecks reads.
+type insertCheckRow struct {
+	onInsert bool
+	src, cfg string
+	err      error
+}
+
+func (r insertCheckRow) Scan(dest ...any) error {
+	if r.err != nil {
+		return r.err
+	}
+	*dest[0].(*bool) = r.onInsert
+	*dest[1].(*string) = r.src
+	*dest[2].(*string) = r.cfg
+	return nil
 }
 
 func (q *scriptQuerier) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
@@ -174,10 +231,11 @@ func (q *scriptQuerier) Query(ctx context.Context, sql string, args ...any) (pgx
 	case strings.Contains(sql, "DISTINCT tenant_id"):
 		return &scriptRows{rows: q.tenants}, nil
 	case strings.Contains(sql, "sequence_number, event_type"):
+		rows := withRowHash(q.chainRows, args[0].(string))
 		if strings.Contains(sql, "start_seq") {
-			return &scriptRows{rows: withStartSeq(q.chainRows)}, nil
+			return &scriptRows{rows: withStartSeq(rows)}, nil
 		}
-		return &scriptRows{rows: q.chainRows}, nil
+		return &scriptRows{rows: rows}, nil
 	case strings.Contains(sql, "audit_redaction_receipts"):
 		return &scriptRows{rows: q.redaction}, nil
 	default:
@@ -186,6 +244,12 @@ func (q *scriptQuerier) Query(ctx context.Context, sql string, args ...any) (pgx
 }
 
 func (q *scriptQuerier) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if strings.Contains(sql, "tgtype") {
+		if q.insertCheck != nil {
+			return *q.insertCheck
+		}
+		return insertCheckRow{onInsert: true, src: defaultInsertCheckSrc, cfg: "search_path=pg_catalog, public, pg_temp"}
+	}
 	src := q.erasureSrc
 	if src == "" {
 		src = "BEGIN ... current_setting('lenny.erasure_mode', true) ... END"

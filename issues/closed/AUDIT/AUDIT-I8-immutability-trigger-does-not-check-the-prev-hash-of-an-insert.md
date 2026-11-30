@@ -1,10 +1,12 @@
 ---
 id: AUDIT-I8
-status: planned
+status: closed
 kind: build-gap
 severity: low
 requirements: []
 change: 0180.S3
+closed: fixed
+closed-by: 0180.S3
 ---
 
 # The audit immutability trigger does not check the prev_hash of an INSERT, which §11.7 says it does

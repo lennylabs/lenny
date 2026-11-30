@@ -172,8 +172,9 @@ func scanRowWithTenant(row pgx.Row) (audit.Row, error) {
 		seq      int64
 		payload  []byte
 		prevHash []byte
+		rowHash  []byte
 	)
-	if err := row.Scan(&tenantID, &seq, &r.EventType, &payload, &r.Timestamp, &prevHash, &r.ID, &r.EventSchemaVersion); err != nil {
+	if err := row.Scan(&tenantID, &seq, &r.EventType, &payload, &r.Timestamp, &prevHash, &r.ID, &r.EventSchemaVersion, &rowHash); err != nil {
 		return audit.Row{}, err
 	}
 	r.TenantID = tenantID
@@ -181,6 +182,6 @@ func scanRowWithTenant(row pgx.Row) (audit.Row, error) {
 	r.Payload = json.RawMessage(payload)
 	r.Timestamp = r.Timestamp.UTC()
 	r.PrevHash = hex.EncodeToString(prevHash)
-	r.Hash = audit.ComputeHash(r)
+	r.Hash = hex.EncodeToString(rowHash)
 	return r, nil
 }

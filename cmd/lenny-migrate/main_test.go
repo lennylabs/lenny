@@ -129,3 +129,24 @@ func TestMigrateUpAcceptsJobName_spec_24_13_150(t *testing.T) {
 		t.Errorf("--job-name must be a defined flag: %q", stderr)
 	}
 }
+
+// TestMigrateUpRefusesACreatedAtSkewOutsideItsRange pins that `up` refuses
+// an audit.maxCreatedAtSkewSeconds of zero, below zero, or above 86,400
+// before it opens a database connection, and accepts 1 and 86,400 through
+// to the DSN check (change 0180, decision 15).
+//
+// spec: §11.7 (Audit Logging)
+func TestMigrateUpRefusesACreatedAtSkewOutsideItsRange(t *testing.T) {
+	for _, v := range []string{"0", "-5", "86401", "9200000000000"} {
+		code, _, stderr := runMigrate(t, "--audit-max-created-at-skew-seconds", v, "up")
+		if code != 2 || !strings.Contains(stderr, "must lie between 1 and 86400") {
+			t.Errorf("skew %s: exit %d stderr %q, want 2 and the range error", v, code, stderr)
+		}
+	}
+	for _, v := range []string{"1", "120", "86400"} {
+		code, _, stderr := runMigrate(t, "--audit-max-created-at-skew-seconds", v, "up")
+		if code != 2 || !strings.Contains(stderr, "--postgres-dsn is required") {
+			t.Errorf("skew %s: exit %d stderr %q, want the DSN check", v, code, stderr)
+		}
+	}
+}

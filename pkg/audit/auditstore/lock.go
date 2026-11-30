@@ -39,6 +39,25 @@ func DefaultLockConfig() LockConfig {
 	return LockConfig{AcquireTimeoutMs: 5000, MaxRetries: 3, RetryBaseMs: 20}
 }
 
+// AcquireBudget returns the longest time an append can spend acquiring the
+// advisory lock under c: every attempt's acquire timeout and the largest
+// backoff before each retry (the base doubled per attempt, with its +20%
+// jitter). A writer stamps created_at before this wait, so rows committed
+// in sequence order can carry created_at values out of order by up to this
+// budget; the held-rows count of the retention sweep leaves that margin
+// out.
+//
+// spec: §16.4 (Logging), §11.7 (Audit Logging)
+func (c LockConfig) AcquireBudget() time.Duration {
+	c = c.withDefaults()
+	budget := time.Duration(c.AcquireTimeoutMs) * time.Millisecond * time.Duration(c.MaxRetries+1)
+	base := time.Duration(c.RetryBaseMs) * time.Millisecond
+	for attempt := 1; attempt <= c.MaxRetries; attempt++ {
+		budget += time.Duration(float64(base<<(attempt-1)) * 1.2)
+	}
+	return budget
+}
+
 func (c LockConfig) withDefaults() LockConfig {
 	d := DefaultLockConfig()
 	if c.AcquireTimeoutMs <= 0 {

@@ -10,8 +10,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/lennylabs/lenny/pkg/audit"
 )
@@ -37,7 +40,8 @@ func newReceiptFixture(t *testing.T) receiptFixture {
 }
 
 // redactedRow returns a redaction-marked audit row of tenant at seq with
-// id rowID, as the scan reads it from audit_log.
+// id rowID, as the scan reads it from audit_log: its Hash is the stored
+// row_hash, which the receipts signed builds name as original_hash.
 func redactedRow(tenant, rowID string, seq uint64) audit.Row {
 	return audit.Row{
 		ID: rowID, Seq: seq, TenantID: tenant, EventType: "session.created",
@@ -45,6 +49,7 @@ func redactedRow(tenant, rowID string, seq uint64) audit.Row {
 		Payload:            []byte(`{"redacted":true,"event_type":"session.created","error_class":"unknown"}`),
 		Timestamp:          time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC),
 		PrevHash:           "0a0b",
+		Hash:               "0a0c",
 	}
 }
 
@@ -82,6 +87,7 @@ func scanRow(row audit.Row, r audit.RedactionReceipt) []any {
 	orig, _ := hex.DecodeString(r.OriginalHash)
 	nh, _ := hex.DecodeString(r.NewHash)
 	prev, _ := hex.DecodeString(row.PrevHash)
+	stored, _ := hex.DecodeString(row.Hash)
 	ts := r.Timestamp
 	if ts.IsZero() {
 		ts = time.Unix(0, 0).UTC()
@@ -92,7 +98,7 @@ func scanRow(row audit.Row, r audit.RedactionReceipt) []any {
 	}
 	return []any{
 		row.TenantID, row.ID, int64(row.Seq), row.EventType, row.EventSchemaVersion,
-		[]byte(row.Payload), row.Timestamp, prev,
+		[]byte(row.Payload), row.Timestamp, prev, stored,
 		r.ReceiptID, r.AuditEventID, r.TenantID, int64(r.RedactedSeq),
 		orig, nh, r.ErasureJobID, r.LegalBasis, r.RedactorIdentity, ts, sig, r.KeyID,
 	}
@@ -119,8 +125,9 @@ func TestCheckRedactionReceiptsClean(t *testing.T) {
 // receipt is unsigned, signed under an untrusted key, altered after
 // signing, or bound to another row, and when the row was rewritten again
 // after its receipt was signed or restored to content without the marker,
-// so its content hash differs from the receipt's new_hash; a row whose
-// receipt verifies does not count. Results are per tenant and sorted by tenant.
+// so its content hash differs from the receipt's new_hash, and when its
+// stored row_hash is not the receipt's original_hash; a row whose receipt
+// verifies does not count. Results are per tenant and sorted by tenant.
 //
 // spec: §12.8 (Compliance Interfaces), §11.7 (Audit Logging)
 func TestCheckRedactionReceiptsCountsEveryReceiptThatDoesNotVerify(t *testing.T) {
@@ -144,6 +151,12 @@ func TestCheckRedactionReceiptsCountsEveryReceiptThatDoesNotVerify(t *testing.T)
 	restored := row("globex", "row-8", 8)
 	restoredReceipt := f.signed(t, restored)
 	restored.Payload = []byte(`{"user_id":"alice@acme.com"}`)
+	// A row whose stored row_hash is not the receipt's original_hash: the
+	// payload changed before the redaction, so the receipt's recomputed
+	// original_hash does not cross-check the stored hash.
+	unpinned := row("globex", "row-9", 9)
+	unpinned.Hash = "0a0d"
+	unpinnedReceipt := f.signed(t, unpinned)
 	q := &scriptQuerier{redaction: [][]any{
 		scanRow(row("acme", "row-1", 1), good),
 		scanRow(row("acme", "row-2", 2), audit.RedactionReceipt{}),
@@ -153,12 +166,13 @@ func TestCheckRedactionReceiptsCountsEveryReceiptThatDoesNotVerify(t *testing.T)
 		scanRow(row("globex", "row-6", 6), otherRow),
 		scanRow(rewritten, rewrittenReceipt),
 		scanRow(restored, restoredReceipt),
+		scanRow(unpinned, unpinnedReceipt),
 	}}
 	got, err := CheckRedactionReceipts(context.Background(), q, f.keys)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := []RedactionReceiptResult{{TenantID: "acme", Missing: 1}, {TenantID: "globex", Missing: 6}}
+	want := []RedactionReceiptResult{{TenantID: "acme", Missing: 1}, {TenantID: "globex", Missing: 7}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("CheckRedactionReceipts = %+v, want %+v", got, want)
 	}
@@ -250,5 +264,38 @@ func TestPeriodicCheckRedactionReceiptClean(t *testing.T) {
 	}
 	if fired {
 		t.Fatal("OnRedactionReceiptMissing fired on a clean cycle")
+	}
+}
+
+// TestVerifyAuditInsertChecksRefusesAWeakenedTrigger pins that the startup
+// and periodic integrity check fails when the lenny_audit_immutability
+// trigger is absent from audit_log, no longer fires on INSERT, has lost a
+// clause of its INSERT branch, or runs with a search_path that does not put
+// pg_temp last, and passes on the trigger migration 0211 installs.
+//
+// spec: §11.7 (Audit Logging)
+func TestVerifyAuditInsertChecksRefusesAWeakenedTrigger(t *testing.T) {
+	good := "search_path=pg_catalog, public, pg_temp"
+	for _, c := range []struct {
+		name string
+		row  *insertCheckRow
+		want string
+	}{
+		{"the trigger installed by migration 0211", nil, ""},
+		{"the trigger absent", &insertCheckRow{err: pgx.ErrNoRows}, "absent"},
+		{"the trigger off INSERT", &insertCheckRow{src: defaultInsertCheckSrc, cfg: good}, "does not fire on INSERT"},
+		{"the INSERT branch removed", &insertCheckRow{onInsert: true, src: "lenny.erasure_mode", cfg: good}, "lost its INSERT check"},
+		{"no search_path", &insertCheckRow{onInsert: true, src: defaultInsertCheckSrc}, "pg_temp last"},
+		{"pg_temp first", &insertCheckRow{onInsert: true, src: defaultInsertCheckSrc, cfg: "search_path=pg_temp, public"}, "pg_temp last"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := VerifyAuditInsertChecks(context.Background(), &scriptQuerier{insertCheck: c.row})
+			switch {
+			case c.want == "" && err != nil:
+				t.Fatalf("VerifyAuditInsertChecks = %v, want nil", err)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+				t.Fatalf("VerifyAuditInsertChecks = %v, want an error naming %q", err, c.want)
+			}
+		})
 	}
 }

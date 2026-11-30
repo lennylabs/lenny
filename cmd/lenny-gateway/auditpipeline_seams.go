@@ -85,8 +85,8 @@ func (a ocsfMetricsAdapter) DeadLettered(string) {}
 
 // auditRetentionMetrics adapts the gateway metrics object to the
 // auditretention.MetricsSink. Only the §16.1-cataloged
-// lenny_audit_partition_drop_blocked gauge is exported through
-// Prometheus; the per-sweep rows-pruned and run-outcome counts are not
+// lenny_audit_partition_drop_blocked and lenny_audit_retention_held_rows
+// gauges are exported through Prometheus; the per-sweep rows-pruned and run-outcome counts are not
 // §16.1 series and are surfaced through the pruner's onTick log line, so
 // those two sink methods are deliberate no-ops. spec: §16.4.
 type auditRetentionMetrics struct{ m *gatewaymetrics.Metrics }
@@ -96,6 +96,10 @@ func (auditRetentionMetrics) IncAuditRetentionRun(string) {}
 
 func (a auditRetentionMetrics) SetAuditPartitionDropBlocked(partition string, blocked bool) {
 	a.m.SetAuditPartitionDropBlocked(partition, blocked)
+}
+
+func (a auditRetentionMetrics) SetAuditRetentionHeldRows(tenantID string, rows int) {
+	a.m.SetAuditRetentionHeldRows(tenantID, rows)
 }
 
 // auditPruneTenants enumerates the audit chains the §16.4 retention

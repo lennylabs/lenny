@@ -1,10 +1,12 @@
 ---
 id: AUDIT-I19
-status: planned
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
 change: 0180.S3
+closed: fixed
+closed-by: 0180.S3
 ---
 
 # A retention sweep that deletes the tail during an append makes the trigger's INSERT check refuse the append
