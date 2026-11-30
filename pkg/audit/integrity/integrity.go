@@ -312,8 +312,10 @@ func VerifyAuditInsertChecks(ctx context.Context, db Querier) error {
 		src, cfg string
 	)
 	err := db.QueryRow(ctx, `
-		SELECT (t.tgtype & 4) <> 0, p.prosrc, COALESCE(array_to_string(p.proconfig, ';'), '')
-		FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+		SELECT (t.tgtype & 4) <> 0,
+		       COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = t.tgfoid), ''),
+		       COALESCE((SELECT array_to_string(p.proconfig, ';') FROM pg_proc p WHERE p.oid = t.tgfoid), '')
+		FROM pg_trigger t
 		WHERE t.tgname = 'lenny_audit_immutability'
 		  AND t.tgrelid = 'public.audit_log'::regclass
 		  AND NOT t.tgisinternal`).Scan(&onInsert, &src, &cfg)

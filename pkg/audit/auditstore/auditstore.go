@@ -726,10 +726,10 @@ func (s *Store) PruneRetention(ctx context.Context, tenantID string, opts PruneO
 		// (0 when the forwarder has acked nothing, holding everything).
 		// The prefix clause deletes only below the first row that is not
 		// gdpr.* and that this sweep keeps, so the sweep never removes a
-		// row between two rows it keeps. The last clause keeps the
-		// tenant's newest row, whatever its age, so an append that read
-		// the tail under the advisory lock never races a sweep that
-		// deletes it, and the lenny_audit_immutability trigger, which
+		// row between two rows it keeps. The last clause never removes
+		// the row with the highest sequence number, of any age, so the
+		// tail an append read under the advisory lock is still there at
+		// its INSERT, and the lenny_audit_immutability trigger, which
 		// compares the append's prev_hash with the tail's row_hash,
 		// refuses no legitimate append.
 		tag, err := tx.Exec(

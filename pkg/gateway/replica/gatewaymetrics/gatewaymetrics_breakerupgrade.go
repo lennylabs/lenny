@@ -74,7 +74,7 @@ func newBreakerUpgradeMetrics(reg *prometheus.Registry) (breakerUpgradeMetrics, 
 	if err != nil {
 		return m, err
 	}
-	// spec: §16.4 (Logging), §16.1 (Metrics). The rows older than the
+	// The rows older than the
 	// retention cutoff that are not gdpr.* and that the sweep kept, other
 	// than the tenant's newest row, labelled by tenant_id. Set by the
 	// auditretention pruner after each sweep of a tenant; the §16.5

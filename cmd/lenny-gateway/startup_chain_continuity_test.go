@@ -82,9 +82,11 @@ func (r *tenantScanRows) Scan(dest ...any) error {
 func (r *tenantScanRows) Close()     {}
 func (r *tenantScanRows) Err() error { return nil }
 
-// chainScanRows feeds audit.Row values back through the seven-column
-// audit_log projection scanChainRows reads (sequence_number, event_type,
-// payload, created_at, prev_hash, id::text, event_schema_version).
+// chainScanRows feeds audit.Row values back through the audit_log
+// projection scanChainRows reads (sequence_number, event_type, payload,
+// created_at, prev_hash, id::text, event_schema_version, row_hash). A row's
+// stored row_hash is its Hash, or the hash of its columns when Hash is
+// empty.
 type chainScanRows struct {
 	pgx.Rows
 	rows []audit.Row
@@ -112,13 +114,22 @@ func (r *chainScanRows) Scan(dest ...any) error {
 	*dest[4].(*[]byte) = prevBytes
 	*dest[5].(*string) = row.ID
 	*dest[6].(*string) = row.EventSchemaVersion
-	if len(dest) > 7 {
+	stored := row.Hash
+	if stored == "" {
+		stored = audit.ComputeHash(row)
+	}
+	rowHash, err := hex.DecodeString(stored)
+	if err != nil {
+		return err
+	}
+	*dest[7].(*[]byte) = rowHash
+	if len(dest) > 8 {
 		// The start_seq column: the first row that is not a gdpr.* row.
 		var start int64
 		if i := audit.LinkCheckStart(r.rows); i < len(r.rows) {
 			start = int64(r.rows[i].Seq)
 		}
-		*dest[7].(*int64) = start
+		*dest[8].(*int64) = start
 	}
 	return nil
 }

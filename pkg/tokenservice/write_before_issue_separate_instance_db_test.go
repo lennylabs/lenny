@@ -106,7 +106,8 @@ func startPrimaryInstance(t *testing.T) (su, ddl, app *pgxpool.Pool) {
 // ledgerMigrationsTS is the curated forward-migration set carrying the §13.3
 // write-before-issue schema (tenants / issued_tokens / audit_log, the tenant
 // guard, the lenny_app / lenny_ddl roles, the hard-error RLS posture, and the
-// issued_tokens dialect-cap columns). The full migration set is not applied
+// issued_tokens dialect-cap columns, and the audit_log row_hash column and
+// INSERT checks of migration 0211). The full migration set is not applied
 // because the pgvector-dependent migrations require the vector extension the
 // embedded PostgreSQL bundle lacks; this is the same curated technique the
 // admin-package sequence-provisioning db_test uses.
@@ -118,6 +119,7 @@ var ledgerMigrationsTS = []string{
 	"0173_billing_audit_ddl_role_and_sequences.up.sql",
 	"0200_issued_tokens_impersonator.up.sql",
 	"0203_issued_tokens_depth.up.sql",
+	"0211_audit_log_row_hash.up.sql",
 }
 
 // applyLedgerMigrationsTS applies the curated ledgerMigrationsTS set in order so

@@ -53,9 +53,9 @@ func successorOf(tail audit.Row, eventType string, at time.Time) audit.Row {
 // appended after a redacted tail row carries: the tail's stored row_hash,
 // which the redaction left unchanged, so the append reads no receipt and the
 // chain built from the stored rows reads redacted_gdpr. A receipt whose
-// original_hash is not the stored hash, such as one signed for a row whose
-// payload was rewritten before the redaction, does not explain the
-// redaction, and the chain reads broken.
+// original_hash is another hash, as the erasure job computes it after an
+// earlier rewrite of the payload, does not explain the redaction, and the
+// chain reads broken.
 //
 // spec: §11.7 (Audit Logging), §12.8 (Compliance Interfaces)
 func TestARowAppendedAfterARedactedTailLinksToItsStoredHash(t *testing.T) {

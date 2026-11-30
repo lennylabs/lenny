@@ -1457,7 +1457,7 @@ func warningAlerts() []Rule {
 			SpecRef:     "§16.5",
 		},
 		{
-			// spec: §16.5 (Alerting Rules and SLOs), §16.4 (Logging). The
+			// The
 			// gauge counts the rows the retention sweep held past the
 			// cutoff, other than the tenant's newest row, whatever holds
 			// them; a hold by the SIEM delivery guard also fires

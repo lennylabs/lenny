@@ -446,7 +446,8 @@ func rowContentBroken(r audit.Row, receipts map[uint64]audit.RedactionReceipt) b
 		return false
 	}
 	rcpt, ok := receipts[r.Seq]
-	return !(r.Redacted && ok && rcpt.OriginalHash == r.Hash && rcpt.NewHash == content)
+	explained := r.Redacted && ok && rcpt.OriginalHash == r.Hash && rcpt.NewHash == content
+	return !explained
 }
 
 // scanChainRows scans a sequence-ordered audit_log result set into
