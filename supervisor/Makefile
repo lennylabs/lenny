@@ -62,15 +62,24 @@ $(OUT)/harness: $(SRCS) $(HDRS) test/harness.c test/harness.h test/cases_*.c | $
 # The fuzz driver is built with the address and undefined-behaviour
 # sanitizers where the toolchain links and runs a sanitized program, and
 # with stack protection and fortified string calls where it does not.
+# The target writes the flag set it chose to $(OUT)/fuzz.flags once the
+# driver links, and keeps the sanitizer check's output in
+# $(OUT)/fuzz.sancheck.log when the check fails. The tier-1 fuzz test logs
+# the flag set and fails in the gate image when the fallback was chosen
+# (GATE-I34), because the gate image's toolchain carries the sanitizer
+# runtimes and a fallback there means the run tested less.
 $(OUT)/fuzz: $(SRCS) $(HDRS) test/fuzz.c | $(OUT)
-	@if printf 'int main(void){return 0;}\n' | $(CC) -fsanitize=address,undefined -x c - -o $(OUT)/.sancheck 2>/dev/null && $(OUT)/.sancheck 2>/dev/null; then \
+	@rm -f $@.flags $@.sancheck.log; \
+	if printf 'int main(void){return 0;}\n' | $(CC) -fsanitize=address,undefined -x c - -o $(OUT)/.sancheck >$@.sancheck.log 2>&1 && $(OUT)/.sancheck >>$@.sancheck.log 2>&1; then \
 		san="-fsanitize=address,undefined -fno-sanitize-recover=all"; \
+		rm -f $@.sancheck.log; \
 	else \
 		san="-fstack-protector-strong -D_FORTIFY_SOURCE=2"; \
 	fi; \
 	rm -f $(OUT)/.sancheck; \
 	echo "$(CC) $(TEST_CFLAGS) $$san -I. -o $@ $(SRCS) test/fuzz.c"; \
-	$(CC) $(TEST_CFLAGS) $$san -I. -o $@ $(SRCS) test/fuzz.c
+	$(CC) $(TEST_CFLAGS) $$san -I. -o $@ $(SRCS) test/fuzz.c && \
+	printf '%s\n' "$$san" >$@.flags
 
 $(OUT)/probe: test/probe.c | $(OUT)
 	$(CC) $(CFLAGS_COMMON) -O1 -o $@ test/probe.c
