@@ -921,10 +921,13 @@ FairL5 ==
 \* L6: a dormant session with no paused ancestor that holds a message in its wakeOn wakes once
 \* resume admission has room, and the sessions that hold the cap's places free one: a running or
 \* idle one by AgeOut, a recovering one by RetriesOut into awaiting_client_action, which holds no
-\* place (decision 22 of 0175); under an ended ancestor the cascade closes it instead.
+\* place (decision 22 of 0175); under an ended ancestor the cascade closes it instead.  A
+\* suspended session that holds its pod and a message of the root's client is lifted by
+\* Backlog: the first run without it gave a trace that stutters while Backlog stays enabled.
 FairL6 ==
   /\ Spec
   /\ \A s \in S : /\ SF_vars(WakeDormant(s) /\ by' = Actor("gateway"))
+                  /\ SF_vars(Backlog(s) /\ by' = Actor("backlog"))
                   /\ WF_vars(AgeOut(s) /\ by' = Actor("gateway"))
                   /\ WF_vars(RetriesOut(s) /\ by' = Actor("gateway"))
   /\ \A s \in NonRoot : SF_vars(Cascade(s) /\ by' = Actor("gateway"))
