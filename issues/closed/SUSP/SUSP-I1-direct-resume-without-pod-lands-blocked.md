@@ -1,10 +1,12 @@
 ---
 id: SUSP-I1
-status: planned
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
 change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # A resume the root's client asks for is undone at the restore commit of a session without a pod

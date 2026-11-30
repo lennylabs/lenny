@@ -1,10 +1,12 @@
 ---
 id: DTREE-I3
-status: planned
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
 change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # A parent's transfer of a blocked child lifts a pause that only the root's client may lift

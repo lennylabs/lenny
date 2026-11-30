@@ -1,10 +1,12 @@
 ---
 id: DTREE-I1
-status: planned
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
 change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # The tree terminate states neither the root's terminal state nor its effect on a tree whose root already ended

@@ -1,10 +1,12 @@
 ---
 id: DTREE-I4
-status: planned
+status: closed
 kind: spec-defect
 severity: low
 requirements: []
 change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # SLR-28 claims more than the re-pointing it states gives

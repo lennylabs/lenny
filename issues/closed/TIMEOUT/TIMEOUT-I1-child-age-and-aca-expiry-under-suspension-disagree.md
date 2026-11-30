@@ -1,10 +1,12 @@
 ---
 id: TIMEOUT-I1
-status: planned
+status: closed
 kind: spec-defect
 severity: low
 requirements: []
 change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # perChildMaxAge and SLR-21 disagree on a child in awaiting_client_action under a suspended ancestor

@@ -1,10 +1,12 @@
 ---
 id: ADMIT-I1
-status: planned
+status: closed
 kind: spec-defect
 severity: low
 requirements: []
 change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # maxParallelChildren can be exceeded without a creation, and the text does not say whether it may

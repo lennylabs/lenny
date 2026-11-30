@@ -14,7 +14,7 @@ None beyond the model's own checks.
 First moves the rules 0166 adds to the session state machine into 0146, as revisions of SL-8 to SL-12, with a pointer from 0166 to each rule (decision 1). Then reviews the state machine of 0146, writes the properties, builds the model under `tests/formal/`, runs it, and records the results and each confirmed counterexample as an open decision of this change. It starts after branch `change/0166-delegation-primitives` merges into `main` ("Ordering" in `change.md`).
 
 ### 0175.S2 The paused-subtree redesign in the records and the model
-- status: Building
+- status: Landed
 - lanes: [non-specification]
 - depends-on: [0175.S1]
 - closes: [SUSP-I1, DTREE-I1, DTREE-I2, DTREE-I3, DTREE-I4, DTREE-I5, TIMEOUT-I1, ADMIT-I1]

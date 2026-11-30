@@ -1,10 +1,12 @@
 ---
 id: DTREE-I2
-status: planned
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
 change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # A leave keeps descendants blocked under a session that is no longer their ancestor

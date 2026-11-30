@@ -1,10 +1,12 @@
 ---
 id: DTREE-I5
-status: planned
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
 change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # A leave that commits between a parent's end and the cascade takes the session out of a force-terminate
