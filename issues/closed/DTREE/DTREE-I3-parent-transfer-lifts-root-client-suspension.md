@@ -1,9 +1,12 @@
 ---
 id: DTREE-I3
-status: open
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # A parent's transfer of a blocked child lifts a pause that only the root's client may lift
@@ -27,4 +30,4 @@ A parent session, which has no operation to suspend or resume a child (L12), res
 
 ## Suggested resolution
 
-Open decision O8 of change 0175: a transferred `blocked` session with no paused ancestor on its new path becomes `suspended` for its client, as a released one does (recommended), or a parent's leave of a `blocked` child is refused.
+Settled on 2026-11-28 by decisions 4 and 6 of change 0175 (LS-5 and the owner's "6: (b)", open decision O8): a session that has a nearest paused ancestor or is itself paused cannot leave, and a parent under a paused ancestor performs no operation on another session. Step 0175.S2 records it in 0146 revision 25 (L49, L51, SLR-13, SLR-33) and 0166 revision 20 (DPR-16), and the issue closes when that step lands. 0166.S1 builds the refusals with `session.transfer`, `session.release`, and the root's client's leave routes, so no leave lands on `main` without them, and 0146.S4 lands the text of "SL-4" and "SL-9" on the reach over a session that left its parent (0146 revision 26).

@@ -1,6 +1,6 @@
 # A formal model of the session lifecycle
 
-Status: `In progress`, revision 5, 2026-11-27.
+Status: `In progress`, revision 13, 2026-11-29.
 
 ## Problem
 
@@ -19,7 +19,7 @@ It leaves out:
 
 ## Ordering
 
-The change starts after branch `change/0166-delegation-primitives` merges into `main`, so the model reads the delegation operations as they land. The owner set this order on 2026-11-25. Change 0166 merged into `main` as records with merge `6bc1c2859`, so the precondition holds, and step 0175.S1 started on 2026-11-27. Under decision 1 the step first moved the state-machine rules of 0166 into 0146 (0146 revision 24, 0166 revision 19), and the model reads 0146 as revised.
+The change starts after branch `change/0166-delegation-primitives` merges into `main`, so the model reads the delegation operations as they land. The owner set this order on 2026-11-25. Change 0166 merged into `main` as records with merge `6bc1c2859`, so the precondition holds, and step 0175.S1 started on 2026-11-27. Under decision 1 the step first moved the state-machine rules of 0166 into 0146 (0146 revision 24, 0166 revision 19), and the model reads 0146 as revised. The owner answered open decisions O4 to O10 on 2026-11-28 with a redesign under which a paused ancestor binds its whole subtree, after two adversarial reviews of it (decisions 4 to 15). Step 0175.S2 records the answers in 0146 (revision 25), 0166 (revision 20), 0170, 0138, 0135, 0139, and 0131, and updates and reruns the model against 0146 at revision 25. A second round of the step, after the review of its branch on 2026-11-28, revises O11, raises O12 and O13 here and SL-Q15 to SL-Q18 in 0146, fixes the other findings in 0146 (revision 26), 0166 (revision 21), 0170, 0138, 0139, 0131, and 0122 and in the model, and leaves the model's reruns until the owner answers, so the configurations run once. The owner answered O11, O12, SL-Q15, SL-Q16, and SL-Q18 on the M3 readiness decision page on 2026-11-28 (decisions 16 and 17 here, L61 to L65 of 0146), and a third round of the step applies them to 0146 (revision 27), 0166 (revision 22), 0170, 0138, and 0135 and to the model, and raises O14, which the application of decision 16 found. The owner answered O13, O14, and SL-Q17 in chat the same day (decisions 18 and 19, L66 to L68 of 0146), which the same round applies to 0146, 0166, 0122, 0138, 0139, and 0135 and to the model; no open decision remains, and the reruns follow.
 
 ## Terms
 
@@ -28,7 +28,7 @@ The change starts after branch `change/0166-delegation-primitives` merges into `
 | Model | The TLA+ specification of the session state machine this change adds under `tests/formal/`. |
 | Counterexample | A trace of the model that breaks one of the properties. |
 | Configuration | A `.cfg` file of the model that fixes the planned tree, the suspension causes in play, the cap, and the bounds on suspensions, pod losses, leaves, kills, and crashes. |
-| Root's client, nearest paused ancestor, live state, paused state | As 0146 "Terms" defines them. |
+| Root's client, nearest paused ancestor, under a paused ancestor, under an ended ancestor, return state, live state, paused state | As 0146 "Terms" defines them. |
 
 ## High-level design
 
@@ -46,7 +46,7 @@ None. The change adds a model and tests of the specification and changes no requ
 
 ## Current state
 
-The model was read on 2026-11-27 against:
+Step 0175.S2 read the model on 2026-11-28 against 0146 at revision 25 and 0166 at revision 20, its second round against 0146 at revision 26 and 0166 at revision 21, and its third round against 0146 at revision 27 and 0166 at revision 22, on its branch, with the specification and the code on `main` as below, which the redesign does not change: it edits no `spec/` file and no code. Step 0175.S1 read it on 2026-11-27 against:
 
 - **Change 0146 at revision 24** and **change 0166 at revision 19**, on this step's branch. 0146 states the states of SL-1, the transitions of SL-2, the suspension of the open turn (SL-3), the tree suspension (SL-4), the messages to a waiting or paused session (SL-5), dormancy (SL-6), the close rule and the hand-off (SL-7), the child events (SL-8), the cascade with the ordering of `onParentEnd`, the force-terminate, and the tree terminate (SL-9), admission, the parallelism count, and the timers with a child's age (SL-10), and recovery with no ordering (SL-12). 0166 states the platform operations, the leaves by `session.transfer` and `session.release` ("Leaving the parent" in DP-2, DPR-16), and the tree terminate route.
 - **The specification on `main` at `cf4cb5480`.** §7.2 lists the states `created` to `starting`, `running` with the sub-state `input_required`, `suspended`, `resume_pending`, `resuming`, `awaiting_client_action`, and the terminal states; it has no `idle`, `dormant`, or `blocked`. §6.2 suspends one session on `interrupt_request` and does not cascade to children. §8.10 applies `cascadeOnFailure` (`cancel_all`, `await_completion`, `detach`) at a parent's terminal transition. §24.11 force-terminates one session to `failed` with `FORCE_TERMINATED`. §15.1 has no tree terminate route.
@@ -60,46 +60,53 @@ None of the states `idle`, `dormant`, or `blocked`, the tree suspension, the clo
 
 ### LC-1 Properties in plain words
 
-The review of 0146 as revised wrote these properties before the model was built. Each names the rule it comes from.
+The review of 0146 as revised wrote these properties before the model was built, and step 0175.S2 restated them for the redesign of decisions 4 to 15: P4b became the liveness property L5, P6 left with the direct resume it checked, P5, P11, P14, and P17 follow the new rules, and P18, P19, and L6 were added. The review of step 0175.S2 restated P14 over the row's frozen interval, restated L1 and L2 over the sessions recorded at the end, and added P20, P21, and L7. Its third round, after the owner's answers, restated P5, P14, P17, P19, P20, L4, and L7 under L61 to L63. Each names the rule it comes from.
 
 Safety, which holds in every reachable state or step:
 
 - **P1.** The parent links form a forest: no session is its own ancestor.
 - **P2.** No session leaves a terminal state (SL-1).
 - **P3.** Every change of state is a transition that the SL-2 table lists.
-- **P4.** A `blocked` session's `paused_ancestor_id` names one of its ancestors ("Row fields" in SL-1). **P4b.** No `blocked` session is left under a terminal session that is not `ended_suspended` (SLR-28 as written).
-- **P5.** No session is live while it has a paused ancestor, except a session whose own pause the root's client lifted and a `dormant` session that an external-limit suspension left `dormant` (SLR-4, L42).
-- **P6.** A resume or a message by which the root's client lifted a session's own pause is not undone: the session does not return to `blocked` until something pauses it again (SL-2, SLR-4).
-- **P7.** Only the root's client lifts a pause: a session leaves `suspended` or `blocked` for a non-terminal state only by a step of the root's client, or by the gateway's tree resume after its paused ancestor entered a live state (SL-4 "Who suspends and who lifts", SLR-5).
+- **P4.** A `blocked` session's `paused_ancestor_id` names one of its ancestors ("Row fields" in SL-1).
+- **P5.** No session is live or in `awaiting_client_action` while it has a paused ancestor, one that carries its own `suspension_requested` included, except a session under an ended ancestor, which no walk blocks and the cascade closes (SLR-4, L49, L60, L61, L62).
+- **P7.** Only the root's client lifts a pause: a session leaves `suspended` or `blocked` for a non-terminal state only by a step of the root's client, by backlog resume acting on the root's client's held message, or by the gateway's tree resume after its paused ancestor entered a live state (SL-4 "Who suspends and who lifts", SLR-5).
 - **P8.** A suspension of a `running` session cuts its turn and records the resume notice, so no paused session holds an open turn (SL-3, SLR-3, SLR-7).
 - **P9.** An `idle` session does not become `dormant` while a descendant is `running` (SLR-9).
 - **P10.** The sessions in the counted states never exceed the tenant's cap (SLR-12).
-- **P11.** A parent's children in the counted states and in `blocked` never exceed `maxParallelChildren` (SL-10 "A parent's parallelism").
+- **P10** counts a paused session that holds its pod (L57).
+- **P11.** A parent's non-terminal children never exceed `maxParallelChildren` (SL-10 "A parent's parallelism", L58).
 - **P12.** A close records `completed` only for a session with no open turn whose last turn ended with a message, and `cancelled` otherwise (SLR-8).
 - **P13.** `onParentEnd` only narrows down the tree: a child of a `close_all` session is `close_all` (SLR-32).
-- **P14.** A session in `awaiting_client_action` does not expire while an ancestor is suspended (SLR-21).
+- **P14.** The frozen interval follows the row's state: a `suspended` or `blocked` session's `perChildMaxAge` and `maxAwaitingClientActionSeconds` clocks are frozen, and so are those of a session that carries `suspension_requested`, and a live or terminal session's are not, and the expiries of both clocks read the interval (SLR-21, L50 over the row, L63).
 - **P15.** A terminal session's inbox is closed, so no child event opens a turn in it (SLR-10).
 - **P16.** A handed-off root ended `completed`, and its successor is a root (SLR-30).
-- **P17.** A parent acts on a child only while the parent runs, so a paused session acts on no other session (SLR-13).
+- **P17.** A parent creates or acts on a child only while the parent runs, has no paused ancestor, and is not under an ended ancestor, so no session under a pause or below a closing end acts on another session (SLR-13, SLR-34, L49, L61).
+- **P18.** No session moves to `running` while it has a paused ancestor (SLR-3, SLR-26, L49).
+- **P19.** No step lifts a paused session under an ended ancestor, at any depth, before the cascade closes it (SLR-31, SLR-34, L52, L61). Before the third round it read the session's parent alone.
+- **P20.** Every non-terminal session under a paused ancestor, except one under an ended ancestor, has its clocks frozen once the suspension's walk has written its row (steps 5 and 6 of SL-4, L50, L61).
+- **P21.** No session moves to `running` while an ancestor on its path has ended with the cascade that closes it at once, by `closes_descendants` or under `close_all`, at any depth (SLR-34, L61, the window of O11 that decision 16 closes). Below an end under `let_finish` the property is silent, as decision 19 states.
 
 Liveness, under the fairness the README states:
 
-- **L1.** Every child of a terminal parent ends: at once under `close_all`, and under `let_finish` when its turn ends or at `cascadeTimeoutSeconds` (SL-9, SLR-31).
-- **L2.** Every descendant of a force-terminated or tree-terminated session ends, whatever `onParentEnd` holds (SLR-31).
-- **L3.** A session `blocked` under an ancestor that entered a live state leaves `blocked`, or moves under another paused ancestor (SL-4 "Resuming a tree", SLR-6).
-- **L4.** A live session left under a paused ancestor by a partial suspension is paused by the backlog sweep (SLR-20).
+- **L1.** Every session that was a non-terminal child of a session when that session ended ends: at once under `close_all`, and under `let_finish` when its turn ends or at `cascadeTimeoutSeconds` (SL-9, SLR-31).
+- **L2.** Every session that was a non-terminal descendant of a session when that session ended by a force-terminate, a tree terminate, or while paused, or ended under `close_all`, ends, whatever `onParentEnd` holds (SLR-31, L52).
+- **L3.** A session `blocked` under an ancestor that entered a live state, or ended live, leaves `blocked`, or moves under another paused ancestor (SL-4 "Resuming a tree", SLR-6, SLR-28).
+- **L4.** A live session left under a paused ancestor by a partial suspension, and not under an ended ancestor, is paused by the backlog sweep (SLR-20).
+- **L5.** A `blocked` session whose `paused_ancestor_id` names a terminal session leaves `blocked` (SLR-28, L52; P4b of step 0175.S1 as liveness).
+- **L6.** A `dormant` session with no paused ancestor that holds a message in its `wakeOn` wakes (the tree resume's wake, L60).
+- **L7.** A session that the suspension's walk froze without pausing it, in a setup or recovering state, and that carries no `suspension_requested` of its own, has its frozen interval ended once it has no paused ancestor (SL-10 "Frozen clocks", L63).
 
 ### LC-2 What the model abstracts
 
-A suspension call writes the suspension root's row and each descendant's row in one step, because SL-4 says the call returns once those rows are written; a coordinator crash is a call that writes the root's row alone, which the sweep finishes. The cascade closes one child per step, as `cascadeToChildren` does, so a child can act between its parent's end and its own close. Resume admission and creation admission are one check against the tenant's cap. Timers are steps that may fire, so a raise of `perChildMaxAge` by `session.set_limits` changes no state of the model. Budget suspension, the egress halt, checkpoints, questions, approvals, client tools, and the `sealOnly` and `none` checkpoint policies are left out; the README lists why.
+A suspension call writes the suspension root's row and each descendant's row in one step, because SL-4 says the call returns once those rows are written; a coordinator crash is a call that writes the root's row alone, which the sweep finishes one descendant per step, so `MaxCrash` also stands for a suspension whose descendant writes interleave with other steps. Each other step is one guarded write that computes the nearest paused ancestor in the write, and, under L61 and L68, whether the session is under an ended ancestor (`ClosingAnc`: a terminal ancestor that carries `closes_descendants` or ended under `close_all`, as decision 19 settles; the `let_finish` cascade keeps its rows). The model never splits a leave, a parent's terminal write, or a `session.send` into a check and a later commit, so it does not check the orderings that "Serialization" in 0146 "SL-4" rules out; the `load_local` tests of the build check them. A `blocked` row records its return state (`ret`), which a `suspended` row keeps when a `blocked` session becomes `suspended`, and which every lift honours; a session whose retries ran out under a paused ancestor records that its parent has not received the `awaiting_client_action` child event, which it sends at the return. The flag that closes descendants at once (`forced`) stands for `closes_descendants`, set by a force-terminate, a tree terminate, and an end while paused. The frozen interval is a row field (`frz`) written only at writes to that row, which the expiry steps read; the time it lasts is not modelled, so the sweep's count of the time before its repair of a missed freeze edge, from the time recorded on the suspension root's row, is not checked. Two ghost fields that no step reads record, at a session's terminal write, its non-terminal children and the non-terminal descendants its end closes at once, and L1 and L2 read them. The cascade closes one child per step, as `cascadeToChildren` does, so a child can act between its parent's end and its own close; under `let_finish`, an `idle` child with a resume notice due is left to finish the notice's turn. Resume admission and creation admission are one check against the tenant's cap. Timers are steps that may fire, so a raise of `perChildMaxAge` by `session.set_limits` changes no state of the model. Under decision 20, `FairSpecWake` assumes that `maxSessionAge` eventually expires a `running` or `idle` session (`AgeOut`, enabled by `WithSessionAge` in `chain3_resume`), because without it the live sessions could hold the cap's places for ever (counterexample R8). Budget suspension, the egress halt, checkpoints, questions, approvals, client tools, and the `sealOnly` and `none` checkpoint policies are left out; the README lists why.
 
 ### LC-3 Configurations
 
-The configurations split the concerns, because one configuration with every party, two suspensions, a leave, a kill, and a crash grows past what TLC explores in ten minutes with two workers. "Model results" lists each with its bounds.
+The configurations split the concerns, because one configuration with every party, two suspensions, a leave, a kill, and a crash grows past what TLC explores in one hour on the workstation. The model's README lists each with its bounds and checks, and "Model results" the runs and the runs owed. At least one configuration sets the cap below the tree's size (`chain3_client`, `chain3_resume`), one sets a parallelism of 1 with two children (`fan3_admission`), one combines a crash with the expiry timers (`chain2_partial`), and one combines a suspension with a kill under the safety checks (`chain3_end_safety`), so that no checked property holds vacuously for want of the step that tests it.
 
 ## Specification and non-specification changes
 
-None to the specification. The model and its runner are non-specification files under `tests/formal/`. Under decision 1 the step edits the records of changes 0146 (revision 24) and 0166 (revision 19), which "Ordering" names. A confirmed counterexample becomes an open decision of this change, and its fix lands in 0146, 0166, or another change.
+None to the specification. The model and its runner are non-specification files under `tests/formal/`. Under decision 1 the step edits the records of changes 0146 (revision 24) and 0166 (revision 19), which "Ordering" names. A confirmed counterexample becomes an open decision of this change, and its fix lands in 0146, 0166, or another change. Step 0175.S2 edits the records of 0146 (revision 25), 0166 (revision 20), 0170, 0138, 0135, 0139, and 0131 under decisions 4 to 15, and each of those changes names in its specification section the statements of `spec/` that the redesign changes, so the build step that owns each statement carries it; the digest of 0175.S2 lists them. The second round added the three statements the first round left without an owner (§16.1 `lenny_delegation_parallel_children_high_watermark`, §11.2 **Crash Recovery for Delegation Budget Counters:**, and §12.4 **Delegation budget counter reconciliation on Redis recovery:**) to 0166, carried by 0166.S2. The third round applies decisions 16 and 17 and L61 to L65 of 0146 to 0146 (revision 27), 0166 (revision 22), 0170 (revision 22), 0138 (revision 21), and 0135 (revision 36), each of which names the `spec/` statements they alter for the step that carries them, and the digest of 0175.S2 lists them.
 
 ## Documentation
 
@@ -111,9 +118,132 @@ The model's checks are the tests. Their results are recorded in this file per co
 
 ## Model results
 
+### Runs after the owner's answers (step 0175.S2, 2026-11-29)
+
+Step 0175.S2 ran the configurations on 2026-11-28 and 2026-11-29 on the model at `7af97ad16`, which follows 0146 at revision 28 and decisions 16 to 19, with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on the host's Java (Eclipse Adoptium 21.0.13.1), 8 workers and a 12 GB heap, one run at a time under the workstation's lock, released between runs, and each stopped at one hour. The time is the wall time of the run, the JVM's start included. `chain4_leave` and `chain4_leave_partial` wait for the overnight block of decision 17.
+
+| Configuration | Distinct states | Time | Violated |
+| :-- | --: | --: | :-- |
+| `chain2_client` | 164,815 | 10 s | None |
+| `chain2_closing` | 164,815 | 10 s | None (P19 and P21 hold) |
+| `chain2_extlimit` | 242,774 | 21 s | None |
+| `chain2_childage` | 54,233 | 10 s | None |
+| `chain2_partial` | 341,040 | 20 s | None |
+| `chain2_end` | 18,092 | 20 s | None |
+| `chain3_closing_kill` | 1,097,650 | 50 s | None (P19 and P21 hold) |
+| `chain3_client` | 589,531 | 40 s | None |
+| `fan3_admission` | 75,260 | 10 s | None |
+| `chain3_extlimit` | 272,927 | 30 s | None |
+| `chain3_leave` | 875,834 | 1 min 10 s | None |
+| `chain3_partial` | 3,205,772 | 2 min 50 s | None |
+| `chain2_resume` | 36,687 | 3 min 10 s | None |
+| `chain3_end_safety` | 1,097,650 | 1 min 40 s | None |
+| `chain3_twosusp` | 5,280,402 | 6 min 1 s | None |
+| `chain3_letfinish` | 4,327,917 | 4 min 40 s | None |
+| `chain3_end_leave`, P1, P13, L1 | 225,225 | 11 min 51 s | None |
+| `chain3_end_leave`, P1, P13, L2 | 225,225 | 11 min 41 s | None (L2 holds: R6 at depth two does not recur) |
+| `chain3_end` | 1,301,350 | stopped at 60 min | Not finished: the state space was explored in 36 min (23,424,300 nodes of the behavior graph) with no violation of P1 and P13, and the check of L1 and L2 over its 18 branches had not finished; it is listed for the owner, because the overnight block of decision 17 names `chain4_leave`, `chain3_resume`, and `chain4_leave_partial` |
+| `chain3_resume`, every check | 13,203 at the violation | 10 s | L6 (R8, below) |
+| `chain3_resume` without L6 | 682,713 | 8 min 30 s | L3 (R8, below) |
+| `chain3_resume`, P1, P13, L5, L7 | 682,713 | stopped at 60 min | Not finished: the state space was explored with no violation of P1 and P13, and the check of L5 and L7 had not finished; it joins the overnight block |
+
+Every safety property holds in every configuration that lists it, P19 and P21 in every safety configuration among them, so the window under an ended ancestor is closed (R7 does not recur), and L1 and L2 hold in `chain2_end` and `chain3_end_leave`, so R6 does not recur at depth two. The counterexamples R1 to R5 of step 0175.S1 do not recur.
+
+**R8. A session that resume admission refuses can wait for room forever (L6 and L3, `chain3_resume`).** With a cap of 2 on the chain r, a, b, live sessions can hold the cap's two places for ever, because the model gives no fairness to the steps that end a turn or a session: in the first trace a `dormant` r holds `a`'s `end_of_turn` event while a is `idle` and b is `running` for ever, so r's wake is never admitted (L6); in the second, after a suspension of r and its resume, b is `blocked` under a without a pod while r and a alternate between `running` and `idle` for ever, so the tree resume never returns b (L3). 0146 promises the wake and the return only once the cap has room, and `maxSessionAge` bounds the sessions that hold it, so the step judges R8 a missing assumption of the model; open decision O15 in `decisions.md` held the options, with (a), a fairness assumption that stands for `maxSessionAge`, recommended. The runs that followed left L3 and L6 out of `chain3_resume`. The owner chose (a) on 2026-11-29 (decision 20): the model gains `AgeOut`, weakly fair under `FairSpecWake` and enabled by `WithSessionAge` in `chain3_resume` alone, and `chain3_resume` lists L3 and L6 again; no configuration has run with it.
+
+**The overnight block (2026-11-29).** The block of decision 17 took the workstation's lock at 02:16 and held it for every run: `chain4_leave` explored 42,543,136 distinct states in 1 h 16 min with no violation, P19 and P21 included, so the narrowed leave refusal of decision 18 breaks no checked property on the chain of four. `chain3_resume` (P1, P13, L5, L7) explored its 682,713 distinct states in about 6 minutes, and its check of L5 and L7 over 4,096,278 distinct states of the behavior graph had not finished when the owner stopped the block at 08:14, 4 h 42 min after the run started, with the words "Yes, stop it", because the block had run 5 h 54 min against the approved block of about three hours. The coordinator stopped the driver first, so `chain4_leave_partial` did not start, then the TLC run, and the block released the lock at 08:14. `chain3_resume` has no verdict, and `chain4_leave_partial` has not run; both are listed for the owner's other machine with `chain3_end` (below), and no further model run starts without the owner's approval.
+
+| Configuration | Distinct states | Time | Violated |
+| :-- | --: | --: | :-- |
+| `chain4_leave` | 42,543,136 | 1 h 16 min | None |
+| `chain3_resume`, P1, P13, L5, L7 | 682,713 (4,096,278 in the temporal check) | stopped by the owner after 4 h 42 min | Not finished: no verdict |
+| `chain4_leave_partial` | Not run | | |
+
+**Runs owed on the owner's other machine.** Decision 17, as amended on 2026-11-29 and by decision 20, sends these configurations to the owner's other machine, each with `run.sh` at 8 workers and a 12 GB heap or more, and no time limit:
+
+| Configuration | Checks | Bounds | Expected size and time |
+| :-- | :-- | :-- | :-- |
+| `chain3_resume` | `TypeOK`, P1, P13, and L3, L5, L6, L7 under `FairSpecWake`, with `AgeOut` weakly fair (decision 20) | r, a, b; client suspensions; cap 2, parallelism 1; 1 suspension, 1 pod loss, 0 leaves, 0 kills, 0 crashes; root `close_all`; `WithExpiry = FALSE`, `WithSessionAge = TRUE` | About 682,713 distinct states before `AgeOut`, somewhat more with it, explored in minutes; the liveness check over more than 4,096,278 states of the behavior graph ran past 4 h 42 min on the workstation without finishing |
+| `chain3_end` | `TypeOK`, P1, P13, L1, L2 under `FairSpec` | r, a, b; client suspensions; cap 3, parallelism 1; 1 suspension, 0 pod losses, 0 leaves, 1 kill, 0 crashes; both root values; `WithExpiry = FALSE` | 1,301,350 distinct states, explored in 36 min on the workstation; the liveness check of 18 branches over 23,424,300 states of the behavior graph ran past the hour without finishing |
+| `chain4_leave_partial` | Every safety check of `chain4_leave` but P5 and P20 (a partial suspension), P19 and P21 included | r, a, b, c; client suspensions; cap 3, parallelism 1; 1 suspension, 0 pod losses, 1 leave, 0 kills, 1 crash; root `close_all`; `WithExpiry = FALSE` | `chain4_leave` explored 42,543,136 distinct states in 1 h 16 min; a partial suspension multiplied the chain of three by about 2.5 in step 0175.S2's earlier runs, so about 100 to 200 million distinct states and 3 to 7 hours on comparable hardware |
+
+The builds of 0146.S1 and 0166.S1 wait for `chain4_leave_partial`.
+
+### Reruns under the redesign (step 0175.S2)
+
+These runs predate the review round of step 0175.S2, which changed the model; "After the review of step 0175.S2" below lists the runs owed. Step 0175.S2 updated the model to 0146 at revision 25 and reran the configurations on 2026-11-28 with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on the host's Java (OpenJDK 11.0.26), 8 workers and a 12 GB heap, one run at a time under the workstation's lock, each bounded at one hour as `.claude/rules/working-practices.md` states. Every safety configuration but `chain2_closing` leaves out P19, which counterexample R7 below breaks. The time is TLC's own.
+
+| Configuration | Distinct states | Time | Violated |
+| :-- | --: | --: | :-- |
+| `chain2_client` | 135,280 | 5 s | None |
+| `chain2_closing` | 2,326 | under 1 s | P19 (R7) |
+| `chain2_extlimit` | 196,637 | 8 s | None |
+| `chain2_childage` | 49,943 | 1 s | None |
+| `chain3_client` | 935,872 | 1 min 9 s | None |
+| `fan3_admission` | 618,787 | 41 s | None |
+| `chain3_extlimit` | 247,512 | 18 s | None |
+| `chain3_leave` | 788,011 | 38 s | None |
+| `chain3_twosusp` | 3,847,505 | 4 min 49 s | None |
+| `chain3_letfinish` | 3,726,899 | 5 min 5 s | None |
+| `chain3_partial` | 2,375,846 | 1 min 24 s | None |
+| `chain2_end` | 17,045 | 4 s | None |
+| `chain3_end` | 49,344 | 43 s | None |
+| `chain3_end_leave` | 205,597 | 4 min 29 s | None |
+| `chain2_resume` | 30,755 | 2 min 4 s | None |
+| `chain4_leave` | 37,628,966 | 44 min 16 s | None |
+
+| Property | Result under the redesign |
+| :-- | :-- |
+| P1 to P5, P7 to P18 | Hold in every configuration that lists them. P4 holds with leaves (R2 does not recur), P7 holds with leaves (R3 does not recur), P11 holds in `fan3_admission` (R4 does not recur), and P14 holds as the frozen clocks state it (R5 does not recur). P18 holds in `chain3_partial`, where a suspension's descendant writes interleave with every other step. |
+| P19 | Fails in `chain2_closing` (R7). |
+| L1, L2 | Hold, with leaves in `chain3_end_leave`, as these runs stated them: over the children of a terminal parent. R6 does not recur at depth one, because a leave from an ended parent is refused. The review of the step found that it recurs at depth two, which this statement of L1 and L2 could not see (below). |
+| L3 to L6 | Hold in `chain2_resume`, and L5 in `chain2_end`. |
+| P6, P4b | Removed: P6 checked the direct resume that L49 refuses (R1), and P4b, which G1 broke, is the liveness property L5. |
+
+The constructions that the counterexamples R1 to R5 of step 0175.S1 needed no longer exist in the model: the root's client resumes no session under a paused ancestor (R1, R3), no leave runs under a pause or with a `blocked` session in the subtree (R2, R3), and every non-terminal child counts toward the parallelism (R4). R6 at depth one needed a leave from an ended parent, which the model refuses; R6 at depth two remains (below).
+
+**R7. A paused child of a session that ended while paused can be lifted before the cascade closes it (P19, confirmed gap).** In `chain2_closing`, r's runtime creates a; the root's client suspends r, and a's setup commits and lands `blocked` under r with its task held; the root's client cancels r, which ends with `closes_descendants` (decision 7); before the cascade's write reaches a, the root's client resumes a. a's nearest paused ancestor is none, because a terminal session pauses nothing (0146 "Terms", L52), so the resume is admitted and a becomes `idle` with its held task, after which a delivery point opens a turn. The cascade then closes a at once, so L1 and L2 hold. The same window follows a force-terminate and a tree terminate, which `ForceTerminate` and `TreeTerminate` share with an end while paused, and a child of such a session in a setup state commits to `running` in it. The cascade closes each child in a write of its own after the parent's terminal write, as `cascadeToChildren` in `pkg/gateway/core/session/sessionserver/usage.go` does on `main`. Open decision O11 and [DTREE-I6](../../issues/DTREE/DTREE-I6-closing-end-leaves-children-resumable-until-cascade.md).
+
+**A gap the reruns found and the step settled as a default.** The first rerun of `chain2_extlimit` reached a child in `awaiting_client_action` that an external limit had named, so it carried `suspension_requested`, under a client-suspended root: the retry ran out, and the child stayed in `awaiting_client_action` under a paused ancestor, which P5 refuses. 0146 at revision 25 did not say whether such a session is moved to `blocked`. Step 3 of "Steps" in 0146 "SL-4" now states that a session with its own `suspension_requested` keeps it and its state under a walk, as a `suspended` one keeps its suspension, and the digest lists it as a default. The owner settled the case on 2026-11-28 as L62 of 0146 (SL-Q15 (a)), under which the walk blocks such a session and keeps its request.
+
+**Modelling errors fixed during step 0175.S2.**
+
+- The first version of the sweep wrote the return state from the field it was replacing rather than from the row, which TLC reported as an evaluation error in `chain2_resume`.
+- The first liveness runs put strong fairness on backlog resume and on the wake of a dormant session in `FairSpec`, which every liveness configuration uses, and `chain3_end`'s liveness check ran past fourteen minutes on a state space it had explored in one; that run was stopped. `FairSpecWake` now adds the two conditions for `chain2_resume` alone, which checks L6.
+
+**Run on the owner's workstation in a block of about three hours (decision 17).** `chain4_leave_partial`, the chain of four with a leave and a suspension whose descendant writes the sweep finishes, which explores the interleavings of correctness M2 of the second review: on the chain of three the partial suspension multiplies the state space by about 2.5 (`chain3_partial` against `chain3_client`), so it would run past one hour on the workstation, where `chain4_leave` took 44 minutes. It lists every safety check except P5 and P20, P19 and P21 included since the third round. Under decision 17 the builds of 0146.S1 and 0166.S1 wait for it, and it runs on the owner's workstation in a block of about three hours with no other heavy run, an exception to the one-hour limit that the owner granted for this run.
+
+### After the review of step 0175.S2
+
+The review of step 0175.S2 found two defects of the model's fidelity and several configurations under which a checked property held vacuously, and the model changed after the runs above. No configuration has run on the changed model: the runs waited for the owner's answers to open decision O11 and to SL-Q15 and SL-Q16 of 0146, which the model reads, and "After the owner's answers" below applies them.
+
+**R6 recurs at depth two (L2, found by the review).** The runs above stated L1 and L2 over the children of a terminal parent, so a session that left the tree before the cascade reached its parent dropped out of both properties. On the chain r, a, b, an operator force-terminates r, and before the cascade closes a, the root's client releases b, or a's runtime does, because the leave's check reads only b's parent, a, which is not terminal, and b has no paused ancestor, because a terminal session pauses nothing. b becomes a root and keeps running, although the force-terminate was to close every descendant r had. The same window follows a tree terminate, an end while paused, and an end under `close_all`. In that window a also creates children, opens turns, and sends messages, and the root's client resumes or messages a and b. L1 and L2 now read the children and the descendants recorded at the terminal write, and `chain3_end_leave` was expected to break L2 with this trace until decision 16 refused the release. Open decision O11 (revised), settled by decision 16, and [DTREE-I6](../../issues/DTREE/DTREE-I6-closing-end-leaves-children-resumable-until-cascade.md).
+
+**The frozen clocks.** The runs above read the frozen clocks as a guard over the nearest paused ancestor, which diverges from a mechanism written at row edges: an ancestor's resume into `resume_pending`, its restore whose retries run out into `awaiting_client_action`, and its live end change no descendant row while they change the descendant's nearest paused ancestor. The model now keeps the interval as a row field that the walk, a landing in `blocked`, a suspension, a lift, a commit, and the tree resume write, and checks P14 and P20 over it.
+
+**Other changes of the model.** A `suspended` row keeps the return state it had as a `blocked` one, and every lift returns the session to it. A session whose retries run out under a paused ancestor sends its `awaiting_client_action` child event at the return. A `let_finish` child with a resume notice due finishes the notice's turn. `fan3_admission` is back to a parallelism of 1, because with two children a parallelism of 2 is never exceeded and P11 held vacuously there; `chain3_client` and the new `chain3_resume` set the cap below the tree's size, so that P10 is reached at its bound and a tree resume can be refused; and `chain3_end` gains a suspension. The new configurations are `chain3_closing_kill` (P19 and P21 after a kill, at depth two), `chain2_partial` (a partial suspension with the expiry timers), `chain3_end_safety` (the safety checks with a kill), and `chain3_resume`.
+
+**Runs owed after the answers.** Every configuration of the model's README, once the model follows the answers to O11, SL-Q15, and SL-Q16, which "After the owner's answers" below applies. Scaled from the runs above, with an estimated factor of 1.5 for the new row fields on the safety configurations and 2 to 3 for the ghost fields on the liveness configurations, every configuration but three finishes within 30 minutes on the workstation. `chain4_leave` (about 65 to 75 minutes) and `chain4_leave_partial` (about 3 hours) pass one hour, and `chain3_resume` (20 to 60 minutes) may pass it. Decision 17 places `chain4_leave_partial` in a block of about three hours on the owner's workstation; `chain4_leave` and `chain3_resume` are stopped at one hour and listed for the owner unless the owner places them in the same block. The README lists the estimate of each.
+
+### After the owner's answers (step 0175.S2, third round)
+
+The owner answered O11, O12, SL-Q15, SL-Q16, and SL-Q18 on 2026-11-28 (decisions 16 and 17, L61 to L65 of 0146), and O13, O14, and SL-Q17 in chat the same day (decisions 18 and 19, L66 to L68). The third round changed the model to follow them and ran no configuration; SL-Q17 concerns client tools, which the model leaves out. A SANY parse of the module with the pinned jar passed. The changes:
+
+- `ClosingAnc`, the predicate "under an ended ancestor" as decision 19 settles it (a terminal ancestor with `closes_descendants` or `close_all`), guards `Create`, the parent's operations, the leaves, `RootResume`, `RootMsg`, `Output`, `Deliver`, `WakeDormant`, `AncestorLive`, `Backlog`, `Sweep`, and `SweepStamp`; `SuspendIn` writes nothing on such a session; and `StartCommit` and `RestoreCommit` close it by the close rule, passing `forced` on when an ancestor carries it (decision 16).
+- `Blockable` no longer exempts a session that carries its own `suspension_requested`, so the walk blocks it with its request kept, `RetriesOut` lands a restoring one under a paused ancestor in `blocked` with the request kept, and a lifting message of the root's client is held for a session returned to `awaiting_client_action` with an external limit's request (L62).
+- The write that records `suspension_requested` sets `frz`, a lift or `Unfreeze` leaves it set while the request is held, and `Expire` with the reason "other" covers such a session for `maxSuspendedSessionSeconds` counted from the request (L63).
+- P5, P14, P17, P19, P20, L4, and L7 are restated as LC-1 states, and every safety configuration lists P19 and P21.
+- `LeaveOK` refuses a leave only while the leaving subtree holds a `blocked` session whose `paused_ancestor_id` names a session outside it, the leaving session included in the subtree (decision 18); `chain3_leave`, `chain4_leave`, `chain4_leave_partial`, and `chain3_end_leave` reach the newly admitted leaves, and P4 and P7 check that such a leave moves no pointer off an ancestor and lifts no pause.
+
+Expected results: every configuration holds every property it lists, `chain2_closing`, `chain3_closing_kill`, and `chain2_extlimit` included, and `chain3_end_leave` holds L2, because the steps that broke P19, P21, and L2 (R7, the turns and operations below a closing end, and R6 at depth two) are refused under an ended ancestor. The budget path of L65 is outside the model (LC-2).
+
+### Runs of step 0175.S1 against revision 24
+
+The sections below record the runs of step 0175.S1 against 0146 at revision 24, which decisions 4 to 15 answered.
+
 Step 0175.S1 ran every configuration of `tests/formal/sessionlifecycle/` on 2026-11-27 with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`), 2 workers per run, in the `eclipse-temurin:21-jdk` container the runner starts, against the sources "Current state" names. Every run finished. TLC stops at the first violation, so each safety configuration was repeated without each violated check until a run explored the whole state space. `chain4_leave` lists only the checks its counterexamples break, because its state space grows past what TLC explores in ten minutes; `chain3_end_leave` was run once per liveness property and once with its invariants alone.
 
-### Results by property
+#### Results by property
 
 | Property | Result |
 | :-- | :-- |
@@ -127,7 +257,7 @@ Step 0175.S1 ran every configuration of `tests/formal/sessionlifecycle/` on 2026
 | L1, L2 The cascade reaches every child | Hold without leaves; fail when a leave races the cascade (R6). |
 | L3, L4 The tree resume and the sweep | Hold. |
 
-### Runs
+#### Runs
 
 The distinct states and time are those of the last run of each configuration, which explored the whole state space.
 
@@ -156,28 +286,28 @@ On 2026-11-27, after the step, the owner set that the models run ad hoc and belo
 | `chain3_letfinish` | r, a, b; one suspension, one pod loss; cap 3; both root values; expiry; checks except P4b and P6 | 22,749,016 | 15 min 8 s | None |
 | `chain4_safety` | the bounds of `chain4_leave`; checks except P4, P4b, P6, and P7 | not explored to the end: stopped at 30 min with 59,444,646 distinct states and a growing queue | | None up to the stop |
 
-`chain4_safety` is owed on a larger machine.
+`chain4_safety` was owed on a larger machine. Step 0175.S2 removed it, because `chain4_leave` lists its checks under the redesign and ran to the end on the workstation.
 
-### Counterexamples
+#### Counterexamples
 
 Each trace below was checked against 0146 at revision 24, 0166 at revision 19, and the specification and code on `main` at `cf4cb5480`. None of the mechanisms is built on `main`, so each is a gap in the design text, which the steps of 0146 and 0166 would build as written.
 
-- **R1. A resume the root's client asks for is undone when the session has no pod (P6, confirmed gap).** In `chain2_client`, child a's turn is cut by the idle clock and a becomes `dormant`, with no pod; the root's client suspends r, and a becomes `blocked` under r. A `blocked` session that held its pod reaches the same state when the pod is released at the end of the hold or by a suspension that cannot take hold. The root's client resumes a with `POST /resume`, which SL-2 moves to `resume_pending` because a has no pod. The restore commits, and the `resuming` row of SL-2 lands a in `blocked` under r again, because SLR-4 lists "a restore commit" without the exception it gives "a resume that the root's client did not request for that session". With a pod, the same resume moves a to `idle`, and it stays live. Open decision O6 and [SUSP-I1](../../issues/SUSP/SUSP-I1-direct-resume-without-pod-lands-blocked.md).
-- **R2. A leave keeps descendants paused under a session outside their tree (P4, confirmed gap).** In `chain3_leave`, child a of root r creates b, and the root's client suspends r, so a is `blocked` under r while b is still in setup. The root's client resumes a directly, which SL-2 allows, so a is `idle`. b's setup commits and lands `blocked` under r (SLR-4, step 4 of SL-4 "Steps"), because a is not paused. The root's client releases a with `POST /release`. SL-4 "Sessions that left their parent" recomputes the nearest paused ancestor of the leaving session alone, so b keeps `paused_ancestor_id` naming r, which is in another tree. b stays `blocked` while a runs, until r resumes and the tree resume reaches across trees, or until `maxSuspendedSessionSeconds`. `chain4_leave` reaches the same trace, and an exploration run reached it with a in `resume_pending` after a pod loss in place of the direct resume. Open decision O7 and [DTREE-I2](../../issues/DTREE/DTREE-I2-leave-keeps-descendants-paused-under-former-ancestor.md).
-- **R3. A parent's transfer lifts a pause that only the root's client may lift (P7, confirmed gap).** In `chain4_leave`, the root's client suspends a, so b is `blocked` under a; it resumes b directly, which SL-2 allows; b's runtime creates c, which lands `blocked` under a (SLR-4); b's runtime transfers c with `session.transfer`. c's new path is r alone, which holds no paused ancestor, so SL-4 "Sessions that left their parent" resumes c through resume admission while a is still suspended. SL-4 "Who suspends and who lifts" and SLR-5 reserve the lift to the root's client. Open decision O8 and [DTREE-I3](../../issues/DTREE/DTREE-I3-parent-transfer-lifts-root-client-suspension.md).
-- **R4. A parent's parallelism exceeds `maxParallelChildren` without a creation (P11, confirmed gap).** In `fan3_admission` with `maxParallelChildren: 1`, child a of r becomes `dormant`, which the count leaves out; r creates b, which the count admits; the root's client suspends r, and a, `dormant`, becomes `blocked`, which the count includes. The text checks the count at `session.create` and does not say whether the bound holds afterwards; a wake or a resume of a `dormant` or `suspended` child exceeds it in the same way. Open decision O9 and [ADMIT-I1](../../issues/ADMIT/ADMIT-I1-parallelism-bound-exceeded-by-wake-or-block.md).
-- **R5. `perChildMaxAge` and SLR-21 disagree (P14, confirmed contradiction found by decision 1).** In `chain2_childage`, which reads the age rule as decision 13 of 0166 states it, child a loses its pod while running and its restore runs out of retries, so a is in `awaiting_client_action`; the root's client suspends r; a's `perChildMaxAge` passes and a expires, while SLR-21 states that a descendant in `awaiting_client_action` does not expire while an ancestor is suspended. The `ended` event of the expiry reaches r as `nowake`, because that configuration's `wakeOn` leaves out the kind `expired`. Under the reading of SLR-21 (`AgeStopsInACA = TRUE`), P14 holds in every configuration. Open decision O4 and [TIMEOUT-I1](../../issues/TIMEOUT/TIMEOUT-I1-child-age-and-aca-expiry-under-suspension-disagree.md).
-- **R6. A leave that commits between a parent's end and the cascade escapes the cascade (L1, L2, confirmed gap).** In `chain3_end_leave`, an operator force-terminates a; before the cascade closes a's child b, the root's client releases b with `POST /release`, which 0166 DPR-16 allows while the root's grant is present; b becomes a root, and no cascade reaches it. A transfer, which re-links b to the live root, has the same effect, which the exploration runs of the step reached first. The run of L1 reaches the same with a non-retryable failure of a under `let_finish`. The cascade closes each child in a write of its own after the parent's terminal write, as `cascadeToChildren` does on `main`, so the window is in the design. Without leaves (`chain2_end`, `chain3_end`), L1 and L2 hold. Open decision O10 and [DTREE-I5](../../issues/DTREE/DTREE-I5-leave-racing-cascade-escapes-force-terminate.md).
+- **R1. A resume the root's client asks for is undone when the session has no pod (P6, confirmed gap).** In `chain2_client`, child a's turn is cut by the idle clock and a becomes `dormant`, with no pod; the root's client suspends r, and a becomes `blocked` under r. A `blocked` session that held its pod reaches the same state when the pod is released at the end of the hold or by a suspension that cannot take hold. The root's client resumes a with `POST /resume`, which SL-2 moves to `resume_pending` because a has no pod. The restore commits, and the `resuming` row of SL-2 lands a in `blocked` under r again, because SLR-4 lists "a restore commit" without the exception it gives "a resume that the root's client did not request for that session". With a pod, the same resume moves a to `idle`, and it stays live. Open decision O6 and [SUSP-I1](../../issues/closed/SUSP/SUSP-I1-direct-resume-without-pod-lands-blocked.md).
+- **R2. A leave keeps descendants paused under a session outside their tree (P4, confirmed gap).** In `chain3_leave`, child a of root r creates b, and the root's client suspends r, so a is `blocked` under r while b is still in setup. The root's client resumes a directly, which SL-2 allows, so a is `idle`. b's setup commits and lands `blocked` under r (SLR-4, step 4 of SL-4 "Steps"), because a is not paused. The root's client releases a with `POST /release`. SL-4 "Sessions that left their parent" recomputes the nearest paused ancestor of the leaving session alone, so b keeps `paused_ancestor_id` naming r, which is in another tree. b stays `blocked` while a runs, until r resumes and the tree resume reaches across trees, or until `maxSuspendedSessionSeconds`. `chain4_leave` reaches the same trace, and an exploration run reached it with a in `resume_pending` after a pod loss in place of the direct resume. Open decision O7 and [DTREE-I2](../../issues/closed/DTREE/DTREE-I2-leave-keeps-descendants-paused-under-former-ancestor.md).
+- **R3. A parent's transfer lifts a pause that only the root's client may lift (P7, confirmed gap).** In `chain4_leave`, the root's client suspends a, so b is `blocked` under a; it resumes b directly, which SL-2 allows; b's runtime creates c, which lands `blocked` under a (SLR-4); b's runtime transfers c with `session.transfer`. c's new path is r alone, which holds no paused ancestor, so SL-4 "Sessions that left their parent" resumes c through resume admission while a is still suspended. SL-4 "Who suspends and who lifts" and SLR-5 reserve the lift to the root's client. Open decision O8 and [DTREE-I3](../../issues/closed/DTREE/DTREE-I3-parent-transfer-lifts-root-client-suspension.md).
+- **R4. A parent's parallelism exceeds `maxParallelChildren` without a creation (P11, confirmed gap).** In `fan3_admission` with `maxParallelChildren: 1`, child a of r becomes `dormant`, which the count leaves out; r creates b, which the count admits; the root's client suspends r, and a, `dormant`, becomes `blocked`, which the count includes. The text checks the count at `session.create` and does not say whether the bound holds afterwards; a wake or a resume of a `dormant` or `suspended` child exceeds it in the same way. Open decision O9 and [ADMIT-I1](../../issues/closed/ADMIT/ADMIT-I1-parallelism-bound-exceeded-by-wake-or-block.md).
+- **R5. `perChildMaxAge` and SLR-21 disagree (P14, confirmed contradiction found by decision 1).** In `chain2_childage`, which reads the age rule as decision 13 of 0166 states it, child a loses its pod while running and its restore runs out of retries, so a is in `awaiting_client_action`; the root's client suspends r; a's `perChildMaxAge` passes and a expires, while SLR-21 states that a descendant in `awaiting_client_action` does not expire while an ancestor is suspended. The `ended` event of the expiry reaches r as `nowake`, because that configuration's `wakeOn` leaves out the kind `expired`. Under the reading of SLR-21 (`AgeStopsInACA = TRUE`), P14 holds in every configuration. Open decision O4 and [TIMEOUT-I1](../../issues/closed/TIMEOUT/TIMEOUT-I1-child-age-and-aca-expiry-under-suspension-disagree.md).
+- **R6. A leave that commits between a parent's end and the cascade escapes the cascade (L1, L2, confirmed gap).** In `chain3_end_leave`, an operator force-terminates a; before the cascade closes a's child b, the root's client releases b with `POST /release`, which 0166 DPR-16 allows while the root's grant is present; b becomes a root, and no cascade reaches it. A transfer, which re-links b to the live root, has the same effect, which the exploration runs of the step reached first. The run of L1 reaches the same with a non-retryable failure of a under `let_finish`. The cascade closes each child in a write of its own after the parent's terminal write, as `cascadeToChildren` does on `main`, so the window is in the design. Without leaves (`chain2_end`, `chain3_end`), L1 and L2 hold. Open decision O10 and [DTREE-I5](../../issues/closed/DTREE/DTREE-I5-leave-racing-cascade-escapes-force-terminate.md).
 
-### Differences between the text and itself
+#### Differences between the text and itself
 
-- **G1. SLR-28 claims more than its re-pointing gives (P4b).** In every configuration with a suspension, the root's client suspends r while a runs, so a is `blocked` under r; it lifts r with a message, so r is `idle`; before the tree resume reaches a, it cancels r. r ended from `idle`, so SLR-28's re-pointing, which applies when a `blocked` session ends, does not run, and a is `blocked` under a terminal session that is not `ended_suspended`, which SLR-28's "so no `blocked` session is left under ..." excludes. The safety net of SL-9 "A blocked session that ends", under which backlog resume recomputes such a session's nearest paused ancestor, resumes a, and L3 holds with it. The fix is a wording edit of SLR-28, which [DTREE-I4](../../issues/DTREE/DTREE-I4-slr28-overstates-repointing-of-blocked-sessions.md) records. It raises no decision.
+- **G1. SLR-28 claims more than its re-pointing gives (P4b).** In every configuration with a suspension, the root's client suspends r while a runs, so a is `blocked` under r; it lifts r with a message, so r is `idle`; before the tree resume reaches a, it cancels r. r ended from `idle`, so SLR-28's re-pointing, which applies when a `blocked` session ends, does not run, and a is `blocked` under a terminal session that is not `ended_suspended`, which SLR-28's "so no `blocked` session is left under ..." excludes. The safety net of SL-9 "A blocked session that ends", under which backlog resume recomputes such a session's nearest paused ancestor, resumes a, and L3 holds with it. The fix is a wording edit of SLR-28, which [DTREE-I4](../../issues/closed/DTREE/DTREE-I4-slr28-overstates-repointing-of-blocked-sessions.md) records. It raises no decision.
 
-### Gaps found by the review
+#### Gaps found by the review
 
-- **The tree terminate's root state.** Neither 0146 nor 0166 states the terminal state the tree terminate records on the root, or what it does when the root has already ended while descendants still run. The model ends the root `failed`, as a force-terminate does, and applies the route to an ended root; both are model defaults. Open decision O5 and [DTREE-I1](../../issues/DTREE/DTREE-I1-tree-terminate-root-state-and-ended-root-unstated.md).
+- **The tree terminate's root state.** Neither 0146 nor 0166 states the terminal state the tree terminate records on the root, or what it does when the root has already ended while descendants still run. The model ends the root `failed`, as a force-terminate does, and applies the route to an ended root; both are model defaults. Open decision O5 and [DTREE-I1](../../issues/closed/DTREE/DTREE-I1-tree-terminate-root-state-and-ended-root-unstated.md).
 
-### Modelling errors fixed during the step
+#### Modelling errors fixed during the step
 
 - The first version cleared a session's record of a direct resume when it became `dormant`, so a session the root's client resumed and that then went `dormant` read as live under a paused ancestor without an exemption. The record now clears when the session is paused again or woken by another sender.
 - The first version let `cascadeTimeoutSeconds` expire a child in `awaiting_client_action`, which `let_finish` closes at once, and stated SLR-21 over an ended ancestor. The cascade timeout no longer applies to that state, and P14 reads a suspended ancestor that has not ended.

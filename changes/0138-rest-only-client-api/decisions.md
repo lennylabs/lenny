@@ -141,3 +141,9 @@ Raised when its step is built: [AUTHN-I3](../../issues/AUTHN/AUTHN-I3-0138-clien
   - Recommendation: (a), as 0152 recommends. A forged or misrouted delivery reaches only the pool its path names, and each pool has its own secret.
   - Blocks: the routes of 0138.S1 and the "Routing" table of 0138.S5, and 0152.S4. 0152 records the same question as its decision 56.
   - (raised by the M3 readiness review, 2026-11-19; requested by change 0152)
+
+SL-Q17 of `0146-session-lifecycle` and O13 and O14 of `0175-session-lifecycle-model`, which concerned R22 and R21, are settled by the owner's answers in chat of 2026-11-28:
+
+- SL-Q17, "LS-12: ok go ahead" (L67 of 0146): a suspension withdraws the open client-tool calls with the reason `suspended`, a later result is `late`, and R22 needs no outcome `held`. The option not chosen was (b), keeping the call open with its hold clock stopped and delivering a held result with the resume notice.
+- O13, "LS-11: ok" (decision 18 of 0175, L66 of 0146): R21 refuses a leave only while the subtree holds a `blocked` session paused from outside it, with `409 SESSION_PAUSED`, retryable, its `details` naming those sessions. The option not chosen was (b), keeping decision 11 and documenting the veto.
+- O14, "LS-15: (a)" (decision 19 of 0175): the ended ancestor of decision 16, under which R21 refuses a leave with `409 INVALID_STATE_TRANSITION`, is one that carries `closes_descendants` or ended under `close_all`. The option not chosen was (b), every ended ancestor with `let_finish` restated.

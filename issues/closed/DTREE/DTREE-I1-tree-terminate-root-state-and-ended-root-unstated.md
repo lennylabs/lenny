@@ -1,9 +1,12 @@
 ---
 id: DTREE-I1
-status: open
+status: closed
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0175.S2
+closed: fixed
+closed-by: 0175.S2
 ---
 
 # The tree terminate states neither the root's terminal state nor its effect on a tree whose root already ended
@@ -25,4 +28,4 @@ Step 0166.S1, which builds the route, has no rule for the root's state or for an
 
 ## Suggested resolution
 
-Open decision O5 of change 0175: the root ends `failed` as a force-terminate, and on an ended root the route closes the remaining descendants (recommended).
+Settled on 2026-11-28 by decision 8 of change 0175 (the owner's answer to LS-2, open decision O5): the root ends `cancelled` with the reason `TREE_TERMINATED`, and on a root that has already ended the route closes the remaining descendants and answers `200` with the count. Step 0175.S2 records it in 0146 revision 25 (L53, SL-9) and 0166 revision 20 ("Ending a tree" in DP-2), and the issue closes when that step lands; 0166.S1 and 0146.S1 build it.

@@ -105,6 +105,8 @@ The same review's pass over 0140 restated D23, the "RV-2" paragraph, the Terms r
 
 ## Decisions
 
+Open decision O13 of `0175-session-lifecycle-model`, which concerned "Trust" in "RP-9", is settled by decision 18 of 0175, the owner's answer "LS-11: ok" in chat of 2026-11-28: a leave is refused only while the leaving subtree holds a `blocked` session paused from outside it, so a runtime that suspends itself with the `external_limit` frame holds off no leave of its ancestors. The option not chosen was keeping decision 11 and documenting the veto in "Trust" and in 0146 "Limits".
+
 > **Revision 10.** [`0124-connector-removal`](../0124-connector-removal/change.md) removes connectors under the owner's decision of 2026-11-15 ("Yes, let's drop connectors."). A statement in this section about connectors, `connector:<id>`, the connector client, connector links, `deferredToolDiscovery`, `tool_progress`, or `toolProgress` that the edits of revision 10 did not rewrite is withdrawn and kept as the record. The platform statements stand.
 
 The owner proposed the move of the platform MCP server and the handshake on 2026-11-11, answered the follow-up questions the same day, settled the adapter-local tools on 2026-11-12, and later the same day removed pre-launched runtimes and settled the open decisions **[design]**.
