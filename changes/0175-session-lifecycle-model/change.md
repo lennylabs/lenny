@@ -1,6 +1,6 @@
 # A formal model of the session lifecycle
 
-Status: `In progress`, revision 14, 2026-11-29.
+Status: `In progress`, revision 15, 2026-11-30.
 
 ## Problem
 
@@ -118,6 +118,18 @@ The model's checks are the tests. Their results are recorded in this file per co
 
 ## Model results
 
+### The run of `chain4_leave_partial` and the stopped liveness checks (2026-11-29 to 2026-11-30)
+
+The coordinator ran `chain4_leave_partial` on the model at `74f8487fd`, which `main` still holds unchanged, under the owner's words in chat on 2026-11-29: "If you find time to try running the TLA models again during the night, do it. Before you do, though, try to troubleshoot the previous runs that got stalled. I don't want to repeat the same exact test and see it stall again." It ran on the owner's workstation under the workstation's lock, from 23:55 on 2026-11-29 to 03:04 on 2026-11-30, with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on Eclipse Adoptium 21.0.13.1, 8 workers, and a 12 GB heap. No other heavy run shared the machine. The configuration lists invariants and action properties alone under `Spec`, so it has no liveness check. TLC reported "Model checking completed. No error has been found.", with a fingerprint collision probability of 0.0099 by its optimistic estimate and 0.0089 from the actual fingerprints.
+
+| Configuration | Distinct states | Time | Violated |
+| :-- | --: | --: | :-- |
+| `chain4_leave_partial` | 104,928,251 (1,838,927,922 states generated; depth 50) | 3 h 09 min | None |
+
+The run matches the estimate under "Runs owed" below, about 100 to 200 million distinct states and 3 to 7 hours. Every safety check of `chain4_leave` but P5 and P20 holds when a leave races the descendant writes of a suspension that the sweep finishes, P19 and P21 included, so correctness M2 of the redesign's second review finds no violation within these bounds. The builds of 0146.S1 and 0166.S1, which wait for this run under decision 17 (L64 of 0146), no longer wait for it.
+
+**Why the liveness checks of `chain3_end` and `chain3_resume` stop.** Before any further run, the coordinator profiled the runs that had stopped. A run of `chain3_resume` with L3, L5, and L7 and `-lncheck final`, on the same model and under the lock from 22:51 to 23:41 on 2026-11-29, explored its 738,030 distinct states in 8 min, then began the check of 9 branches over 6,642,270 states of the behavior graph and had not finished when its limit stopped it 42 min later. The thread dumps taken each minute showed the 8 liveness workers busy in the search of strongly connected components of the behavior graph (`LiveWorker.checkSccs` and `checkComponent`), reading nodes of the graph back from disk (`AbstractDiskGraph.getNodeFromDisk`), at about 800 % CPU. TLC prints no progress during that phase, so the run looks stalled while it computes. The phase's cost grows with the number of nodes of the behavior graph, the number of branches, and the fairness conditions each component is checked against: `FairSpec` has 15 (6 strong) on the chain of three and `FairSpecWake` 27 (12 strong). The run of every check of `chain3_resume` (R9) finished its liveness check in 17 s because TLC stops at the first violating component. A rerun of `chain3_end` or of `chain3_resume` without L6 on the same model and bounds would stop at the same point, so neither ran again; open decision O17 in `decisions.md` holds the options.
+
 ### The run of `chain3_resume` under decision 20 (2026-11-29)
 
 The coordinator ran `chain3_resume` with every check it lists (`TypeOK`, P1, P13, and L3, L5, L6, and L7 under `FairSpecWake`, with `AgeOut` weakly fair) on 2026-11-29, on the model at `74f8487fd`, which is the model of decision 20 unchanged. It ran on the owner's workstation under the workstation's lock, from 21:57 to 22:07 local time, with TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on Eclipse Adoptium 21.0.13.1, 8 workers, and a 12 GB heap. The run passed TLC's option `-lncheck final`, which checks the liveness properties once, after the state space is explored; `run.sh` does not pass it.
@@ -158,9 +170,8 @@ A root's client that keeps resuming two sessions whose restores fail, under pool
 | :-- | :-- | :-- | :-- |
 | `chain3_resume` | `TypeOK`, P1, P13, and L3, L5, L7 under `FairSpecWake`, with `AgeOut` weakly fair (decision 20); L6 waits for O16 | r, a, b; client suspensions; cap 2, parallelism 1; 1 suspension, 1 pod loss, 0 leaves, 0 kills, 0 crashes; root `close_all`; `WithExpiry = FALSE`, `WithSessionAge = TRUE` | 738,030 distinct states and 8,856,360 states of the behavior graph; 10 min 22 s on the workstation with `-lncheck final` for every check |
 | `chain3_end` | `TypeOK`, P1, P13, L1, L2 under `FairSpec` | r, a, b; client suspensions; cap 3, parallelism 1; 1 suspension, 0 pod losses, 0 leaves, 1 kill, 0 crashes; both root values; `WithExpiry = FALSE` | 1,301,350 distinct states, explored in 36 min on the workstation; the liveness check of 18 branches over 23,424,300 states of the behavior graph ran past the hour without finishing |
-| `chain4_leave_partial` | Every safety check of `chain4_leave` but P5 and P20 (a partial suspension), P19 and P21 included | r, a, b, c; client suspensions; cap 3, parallelism 1; 1 suspension, 0 pod losses, 1 leave, 0 kills, 1 crash; root `close_all`; `WithExpiry = FALSE` | `chain4_leave` explored 42,543,136 distinct states in 1 h 16 min; a partial suspension multiplied the chain of three by about 2.5 in step 0175.S2's earlier runs, so about 100 to 200 million distinct states and 3 to 7 hours on comparable hardware |
 
-The builds of 0146.S1 and 0166.S1 wait for `chain4_leave_partial`.
+`chain4_leave_partial` ran on the workstation on 2026-11-29 and 2026-11-30 with no violation ("The run of `chain4_leave_partial` and the stopped liveness checks" above), so the builds of 0146.S1 and 0166.S1 no longer wait for it. The run of `chain3_resume` with L3, L5, and L7 there shows that its liveness check takes longer than the run with every check: 8 min of exploration and more than 42 min of liveness check without a verdict.
 
 ### Runs after the owner's answers (step 0175.S2, 2026-11-29)
 
@@ -203,7 +214,7 @@ Every safety property holds in every configuration that lists it, P19 and P21 in
 | `chain3_resume`, P1, P13, L5, L7 | 682,713 (4,096,278 in the temporal check) | stopped by the owner after 4 h 42 min | Not finished: no verdict |
 | `chain4_leave_partial` | Not run | | |
 
-**Runs owed on the owner's other machine.** "Runs owed" under "The run of `chain3_resume` under decision 20" above lists them as R9 leaves them: `chain3_resume` without L6, `chain3_end`, and `chain4_leave_partial`.
+**Runs owed on the owner's other machine.** "Runs owed" under "The run of `chain3_resume` under decision 20" above lists them as R9 leaves them: `chain3_resume` without L6, `chain3_end`, and `chain4_leave_partial`. `chain4_leave_partial` ran on the workstation on 2026-11-29 and 2026-11-30 and passed; the other two wait for open decision O17.
 
 ### Reruns under the redesign (step 0175.S2)
 
