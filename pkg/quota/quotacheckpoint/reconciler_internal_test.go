@@ -48,6 +48,7 @@ func (s *recStore) WriteUnlessRestricted(context.Context, []Row, time.Time) erro
 	s.writes++
 	return nil
 }
+
 func (s *recStore) RestoreFenced(context.Context, string, string, time.Time) (bool, error) {
 	return false, nil
 }
