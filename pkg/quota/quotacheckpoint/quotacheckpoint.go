@@ -107,6 +107,18 @@ type Store interface {
 	//
 	// spec: §12.8 (Lifecycle fence and drain)
 	WriteUnlessRestricted(ctx context.Context, rows []Row, completedSince time.Time) error
+	// RestoreFenced reports whether Reconcile must skip a user-scope
+	// window of (tenantID, userID): true when the users table marks the
+	// user processing_restricted, or when erasure_jobs holds a completed job
+	// of the user with completed_at no earlier than completedSince. It takes
+	// the same reads, in the same order and transaction, as the per-user
+	// branch of WriteUnlessRestricted, so a completion that is committing
+	// is waited for. With no users row the marker reads false and the job
+	// lookup decides. On an error the caller writes nothing for the window.
+	// Reconcile passes the window's start minus the pipeline wait margin.
+	//
+	// spec: §12.8 (Lifecycle fence and drain)
+	RestoreFenced(ctx context.Context, tenantID, userID string, completedSince time.Time) (bool, error)
 	// ListActive returns every checkpoint row across all tenants for the
 	// platform-wide recovery reconstruction.
 	ListActive(ctx context.Context) ([]Row, error)

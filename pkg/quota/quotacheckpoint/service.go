@@ -4,6 +4,8 @@ package quotacheckpoint
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/lennylabs/lenny/pkg/quota"
@@ -59,10 +61,11 @@ type Service struct {
 	Now func() time.Time
 	// PipelineWaitMargin is the §12.8 pipeline wait margin
 	// (--terminal-pipeline-wait-margin). Checkpoint subtracts it from the
-	// pass start before the completed-erasure check, so the check holds
-	// while the clock of the replica that runs the pass and the clock of
-	// the replica that completed the erasure job differ by less than the
-	// margin. Zero compares with the pass start itself.
+	// pass start before the completed-erasure check, and Reconcile from the
+	// start of a fail-open window before the restore fence, so each check
+	// holds while the clock of this replica and the clock of the replica
+	// that completed the erasure job differ by less than the margin. Zero
+	// compares with the pass start or the window start itself.
 	PipelineWaitMargin time.Duration
 	// Logf, when set, receives a one-line diagnostic per sweep.
 	Logf func(format string, args ...any)
@@ -232,9 +235,11 @@ func (s *Service) subjectRows(ctx context.Context, subj Subject, now time.Time, 
 // counter whose window is still current, restores the Redis value to
 // MAX(redis_current, postgres_checkpoint). A checkpoint whose window has
 // already rolled over is skipped rather than reviving a stale bucket. The
-// per-tenant scope returns ErrTenantNotFound for an unknown tenant.
+// per-tenant scope returns ErrTenantNotFound for an unknown tenant. Every
+// per-user window, whichever source seeds it, is written only after
+// userWindowFenced clears it.
 //
-// spec: §11.2; §24.6.
+// spec: §11.2; §24.6; §12.8 (Lifecycle fence and drain).
 func (s *Service) Reconcile(ctx context.Context, scope ReconcileScope) (ReconcileResult, error) {
 	if s == nil || s.Store == nil || s.Reader == nil || s.Restorer == nil {
 		return ReconcileResult{}, nil
@@ -275,6 +280,21 @@ func (s *Service) Reconcile(ctx context.Context, scope ReconcileScope) (Reconcil
 			// that has already rolled over.
 			s.inc(OutcomeSkipped)
 			continue
+		}
+		if row.Scope == ScopeUser {
+			fenced, fenceErr := s.userWindowFenced(ctx, row.TenantID, row.SubjectID, period, now)
+			if fenceErr != nil || fenced {
+				// Marking the window handled keeps the no-checkpoint pass below
+				// from restoring it from its other sources. The line names no
+				// user: the user's erasure state is unknown or the user is
+				// being erased.
+				restored[windowKey(row.Scope, row.TenantID, row.SubjectID, row.Period)] = struct{}{}
+				if fenceErr != nil {
+					s.logf("quotacheckpoint: reconcile: restore of a %s user window tenant=%q: %v",
+						row.Period, row.TenantID, fenceErr)
+				}
+				continue
+			}
 		}
 		rv, restoreErr := s.restoreRow(ctx, row, period, now)
 		if restoreErr != nil {
@@ -328,7 +348,9 @@ type noCheckpointWindow struct {
 // (§11.2 source) exists. The two source snapshots are unioned so a
 // window carried by both is restored once from MAX(fail_open,
 // pod_reported_cumulative); a per-tenant reconcile is scoped to its tenant.
-// spec: §12.4 source (2); §11.2; §11.2.
+// A user-scope window is written only when userWindowFenced clears it; a
+// fenced or unread one is skipped. Tenant-scope windows read no fence.
+// spec: §12.4 source (2); §11.2; §12.8 (Lifecycle fence and drain).
 func (s *Service) reconcileNoCheckpointWindows(ctx context.Context, scope ReconcileScope, now time.Time, restored, tenants map[string]struct{}, res *ReconcileResult) {
 	if s.Restorer == nil {
 		return
@@ -372,6 +394,18 @@ func (s *Service) reconcileNoCheckpointWindows(ctx context.Context, scope Reconc
 		}
 	}
 	for _, w := range windows {
+		if w.scope == ScopeUser {
+			fenced, err := s.userWindowFenced(ctx, w.tenantID, w.subjectID, w.period, now)
+			if err != nil {
+				// The line names no user: the user's erasure state is unknown.
+				s.logf("quotacheckpoint: reconcile: no-checkpoint restore of a %s user window tenant=%q: %v",
+					w.period, w.tenantID, err)
+				continue
+			}
+			if fenced {
+				continue
+			}
+		}
 		seed := maxInt64(w.failOpen, w.podUsage)
 		var written int64
 		var err error
@@ -400,6 +434,39 @@ func (s *Service) reconcileNoCheckpointWindows(ctx context.Context, scope Reconc
 	}
 }
 
+// errFenceRead wraps a failed RestoreFenced call so a log line or a caller
+// can tell it from a Redis error.
+var errFenceRead = errors.New("quotacheckpoint: read the erasure fence of a user window")
+
+// userWindowFenced reports whether Reconcile must skip the user-scope window
+// of (tenantID, userID, period) that contains now. User erasure clears the
+// in-memory accumulator of one replica only, and any replica may run a
+// reconcile, so the decision comes from Store.RestoreFenced on the primary,
+// with the cutoff set PipelineWaitMargin before the window began
+// (quotastore.WindowStart). When the store reports the user fenced, the
+// window is also dropped from this replica's accumulator, so a later
+// reconcile here does not offer it again. A failed call returns an error
+// that wraps errFenceRead, and the accumulator keeps the window.
+//
+// spec: §12.8 (Lifecycle fence and drain)
+func (s *Service) userWindowFenced(ctx context.Context, tenantID, userID string, period quota.ResetPeriod, now time.Time) (bool, error) {
+	start, err := quotastore.WindowStart(period, now)
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errFenceRead, err)
+	}
+	fenced, err := s.Store.RestoreFenced(ctx, tenantID, userID, start.Add(-s.PipelineWaitMargin))
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errFenceRead, err)
+	}
+	if fenced {
+		s.FailOpen.DropUserWindow(tenantID, userID, period, now)
+		// The line names no user, because the user is being or was erased.
+		s.logf("quotacheckpoint: reconcile: a %s user window of tenant %q is skipped: the user's erasure fences it",
+			period, tenantID)
+	}
+	return fenced, nil
+}
+
 // windowKey identifies a single (scope, tenant, subject, period) window for
 // the reconcile's dedup set.
 func windowKey(scope, tenantID, subjectID, period string) string {
@@ -421,7 +488,8 @@ type restoreValues struct {
 // in-memory fail-open accumulator and the §11.2 source pod-reported
 // cumulative total are folded into the checkpoint seed so the Restorer
 // writes MAX(redis_current, postgres_checkpoint, in_memory_failopen,
-// pod_reported_cumulative). spec: §11.2; §12.4 source (2).
+// pod_reported_cumulative). Reconcile has already passed a user-scope row
+// through userWindowFenced. spec: §11.2; §12.4 source (2).
 func (s *Service) restoreRow(ctx context.Context, row Row, period quota.ResetPeriod, now time.Time) (restoreValues, error) {
 	switch row.Scope {
 	case ScopeUser:
