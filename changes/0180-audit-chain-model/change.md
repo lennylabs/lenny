@@ -1,6 +1,6 @@
 # A formal model of the audit chain and redaction receipts
 
-Status: `In progress`, revision 7, 2026-11-29.
+Status: `In progress`, revision 8, 2026-11-29.
 
 ## Problem
 
@@ -105,6 +105,12 @@ Step 0180.S3 builds decisions 7, 9, 10, 12, and 13 together.
 - **The gaps decision 13 leaves to this step.** The stored hash checks the content of a `gdpr.*` row before the start of the link checks (AUDIT-I9, AUDIT-I23), and the sequence check refuses an insertion before the start (AUDIT-I18, AUDIT-I23).
 
 The names and defaults marked "proposed" are the records step's proposal; the build step confirms or changes them and lists its choice among the defaults of its digest.
+- **Rows written before migration 0211, and the upgrade across it (decision 14).** Migration 0211 adds `row_hash` `NOT NULL` and refuses an `audit_log` that holds rows. The §10.5 rule that a column a migration adds is nullable or has a default exempts `audit_log.row_hash` of 0211 alone, in `TestPhase1ColumnsAreNullableOrDefaulted_spec_10_5_415` and `scripts/lint-migrations.sh`, and the upgrade across 0211 stops every gateway replica of the previous release. The down migration is one way once any row exists. The shared `lenny-e2e` Kind database holds audit rows, so `tests/testinfra/kind/install.sh` stops at 0211 until that database is reset with the owner's approval.
+- **The range of the skew (decision 15).** `audit.maxCreatedAtSkewSeconds` lies between 1 and 86,400 seconds; `lenny-migrate`, the chart's render, and the `CHECK` constraint `audit_integrity_settings_skew_range` refuse any other value.
+
+### Step 0180.S4: the stored hash on the wire
+
+Step 0180.S4 builds decision 16: `unmapped.lenny_chain.row_hash` in the OCSF wire format, carried by every path that builds an OCSF record from an audit row, and the raw-canonical output's `hash` field stated as the stored `row_hash`. Until it lands, the documentation scopes the external check against `row_hash` to a verifier that reads `audit_log`.
 
 ## Specification and non-specification changes
 
@@ -125,6 +131,9 @@ Step 0180.S1 changed no specification. The model and its runner are non-specific
 | §16.5, the alerting rules | The held-rows alert, its threshold, and its relation to `AuditPartitionDropBlocked`. | 12 | S3 |
 | §12.8, **GDPR erasure receipt retention** | `gdpr.*` rows after a held row stay past `audit.gdprRetentionDays`, bounded by the skew for a future `created_at`. | 12 | S3 |
 | §11.7 item 3 and §12.8 | The stored hash of each row, the verifiers' comparison with it, and the external verification. | 7 | S3 |
+| §10.5, **Nullable columns during coexistence** | `audit_log.row_hash` of migration 0211 is exempt, and the upgrade across 0211 stops every replica of the previous release. | 14 | S3 |
+| §11.7 item 3, **Concurrency control for `prev_hash`** and **Stored row hash** | Migration 0211 refuses an `audit_log` that holds rows; the skew lies between 1 and 86,400 seconds. | 14, 15 | S3 |
+| §11.7, the OCSF wire format table and **Hash chain preservation across OCSF translation**; §25.9, the raw-canonical output | `unmapped.lenny_chain.row_hash`, and the raw-canonical `hash` field as the stored `row_hash`. | 16 | S4 |
 
 ## Documentation
 
@@ -146,12 +155,15 @@ Step 0180.S3 edits:
 - `docs/reference/metrics.md` and `docs/alerting/rules.yaml`: the held-rows gauge and its alert (decision 12).
 - A runbook for the held-rows alert under `docs/runbooks/`, which tells a hold by the prefix rule, a future `created_at`, and the SIEM delivery guard apart, and `docs/operator-guide/troubleshooting.md` and `docs/operator-guide/lenny-ctl.md` where they describe the forced drop (decisions 10 and 12).
 - `docs/runbooks/audit-chain-gap.md`: an `INSERT` refused by the trigger (decisions 7, 9, and 12).
+- `docs/operator-guide/upgrades.md`: the stop-the-world upgrade across migration 0211 and its one-way rollback (decision 14); `tests/testinfra/README.md`, "Shared Kind cluster database": `kind/install.sh` stops at 0211 on a database holding audit rows (decision 14); the range of `audit.maxCreatedAtSkewSeconds` in the configuration reference and the security guide (decision 15).
+
+Step 0180.S4 edits `docs/operator-guide/audit-ocsf.md`, the external verification procedure, and the wire-format description, which read `row_hash` from the OCSF stream and the raw-canonical output (decision 16).
 
 The generated catalogues `spec/catalogs/metrics.md`, `alerts.md`, and `settings.md` stay empty until the audit pages move to definition blocks; the gauge, the alert, and the settings are stated in §16.1, §16.5, and the configuration reference until then.
 
 ## Tests
 
-The model's checks are the design tests, and their results are recorded in this file per configuration, as 0169 records its results. Step 0180.S2 adds unit and component tests of the start of the link checks after a sweep (a kept `gdpr.*` row leaves the window check and the query verifier passing; the oldest remaining row reads intact; a row before the start is checked alone), of the sweep that deletes a prefix (a row older than the cutoff after a younger kept row stays; a sweep over `created_at` out of order leaves no hole after the first kept row), and of the one-snapshot read (a redaction committed during the read reads whole). Step 0180.S3 adds the tests its entry in `steps.md` lists: among them, for decision 12, an `INSERT` beyond the skew is refused and one within it is not (component, against the trigger), the gauge counts the rows past the cutoff the sweep keeps and creates no series for a tenant that never held one (unit and component), and the alert rule fires on a gauge above zero past its threshold (unit, the rules package; docs tier, its runbook). The model gains the checks its entry lists.
+The model's checks are the design tests, and their results are recorded in this file per configuration, as 0169 records its results. Step 0180.S2 adds unit and component tests of the start of the link checks after a sweep (a kept `gdpr.*` row leaves the window check and the query verifier passing; the oldest remaining row reads intact; a row before the start is checked alone), of the sweep that deletes a prefix (a row older than the cutoff after a younger kept row stays; a sweep over `created_at` out of order leaves no hole after the first kept row), and of the one-snapshot read (a redaction committed during the read reads whole). Step 0180.S3 adds the tests its entry in `steps.md` lists: among them, for decision 12, an `INSERT` beyond the skew is refused and one within it is not (component, against the trigger), the gauge counts the rows past the cutoff the sweep keeps and creates no series for a tenant that never held one (unit and component), and the alert rule fires on a gauge above zero past its threshold (unit, the rules package; docs tier, its runbook). The model gains the checks its entry lists. For decision 14, `TestTheRowHashExemptionCoversOneColumnOfOneMigration` pins that the exemption covers one column of one migration, and `TestTheRowHashMigrationAddsTheStoredHashAndTheInsertChecks` the migration and its rollback; for decision 15, unit tests of `lenny-migrate` and `SetAuditMaxCreatedAtSkew`, a chart test, and the component test of the trigger's bound check 1, 86,400, and 86,401. Step 0180.S4 adds unit and contract tests that an OCSF record carries the row's `row_hash` on every path, and a test of the raw-canonical `hash` field (decision 16).
 
 ## Model results
 

@@ -11,7 +11,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | Building | 1 |
 | Ready | 5 |
 | Waiting on decisions | 33 |
-| Blocked | 163 |
+| Blocked | 164 |
 | Landed | 39 |
 | Cancelled | 6 |
 
@@ -252,6 +252,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0170.S3](0170-budgets/steps.md#0170s3-compute-budgets) | Compute budgets | Blocked | 0170.S1, 0121.S1, 0121.S2, 0146.S1; a part waits on 0135.S5, 0146.S2 |
 | [0170.S4](0170-budgets/steps.md#0170s4-storage-budgets) | Storage budgets | Blocked | 0170.S1, 0131.S4, 0121.S4, 0146.S1; a part waits on 0170.S3, 0144.S1, 0135.S4, 0153.S2 |
 | [0170.S6](0170-budgets/steps.md#0170s6-external-charges) | External charges | Blocked | 0170.S1, 0170.S2, 0124.S2; a part waits on 0127.S4, 0146.S1, 0135.S5, 0146.S2, 0170.S3, 0139.S1 |
+| [0180.S4](0180-audit-chain-model/steps.md#0180s4-the-stored-hash-on-the-ocsf-wire-and-in-the-raw-canonical-output) | The stored hash on the OCSF wire and in the raw-canonical output | Blocked | 0180.S3 |
 | [0183.S2](0183-lenny-ops-idempotency/steps.md#0183s2-lenny-ops-records-under-design-c) | lenny-ops records under design C | Blocked | 0183.S1 |
 | [0183.S3](0183-lenny-ops-idempotency/steps.md#0183s3-idempotency-through-the-mcp-bridge) | Idempotency through the MCP bridge | Blocked | 0183.S2 |
 | [0183.S5](0183-lenny-ops-idempotency/steps.md#0183s5-erasure-cleanup-and-the-inventory-of-the-lenny-ops-records) | Erasure, cleanup, and the inventory of the lenny-ops records | Blocked | 0183.S2 |
@@ -337,7 +338,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0177](0177-shared-upload-token-keys/change.md) | Shared signing keys for upload tokens and redaction receipts | `Implemented` | 4 of 5 | 0 |
 | [0178](0178-idempotency-keys-by-principal/change.md) | Idempotency keys scoped by principal | `Implemented` | 4 of 6 | 0 |
 | [0179](0179-upload-token-model/change.md) | A formal model of the upload-token keys and consumed state | `Implemented` | 2 of 2 | 0 |
-| [0180](0180-audit-chain-model/change.md) | A formal model of the audit chain and redaction receipts | `In progress` | 2 of 3 | 6 |
+| [0180](0180-audit-chain-model/change.md) | A formal model of the audit chain and redaction receipts | `In progress` | 2 of 4 | 3 |
 | [0181](0181-flaky-tests-and-gate-coverage/change.md) | Flaky test fixes and gate coverage across tiers | `Implemented` | 5 of 5 | 0 |
 | [0182](0182-client-chosen-upload-secret/change.md) | Client-chosen upload secret | `Implemented` | 2 of 2 | 0 |
 | [0183](0183-lenny-ops-idempotency/change.md) | Redesign of the lenny-ops idempotency records | `Draft` | 0 of 5 | 7 |
