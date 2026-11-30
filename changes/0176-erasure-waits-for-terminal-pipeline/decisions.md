@@ -2,7 +2,12 @@
 
 ## Open decisions
 
-None.
+- **O11. The restore's fence read commits before its Redis write ([ERASE-I13](../../issues/ERASE/ERASE-I13-quota-reconcile-restores-erased-user-redis-counter.md)).** Raised on 2026-11-29 by the general and security reviews of step 0176.S5. `Store.RestoreFenced` reads the user's row `FOR SHARE` and the completed erasure jobs in a transaction that commits before `RestoreUserWindow` writes Redis, so the read orders nothing after it. A reconcile that reads the fence clear, then loses the race to the erasure's `Start`, which sets `processing_restricted` under `FOR UPDATE`, and to the job's `QuotaStore` step, which deletes the user's Redis counter, then writes `t:{tenant}:quota:tokens:{user}:{window}` under the raw user id until the window's TTL; when the user id is active again more than one pipeline wait margin after the job completed, the periodic quota checkpoint makes it a durable row. The periodic checkpoint has no such gap, because its write runs inside the fenced transaction (decision 10). The race needs a reconcile whose Redis write lands after the erasure's start, session drain, pipeline wait, and `QuotaStore` step, all after its fence read. Options:
+  - (a) Run each per-user `RestoreUserWindow` inside the fence transaction: the store gains a method that reads the fence and, when it is clear, calls the restore before it commits, so `Start` and `Complete`, which take the user's row `FOR UPDATE`, wait for the Redis write. A reconcile then holds one user's row lock for one Redis call, bounded by the Redis client's timeout.
+  - (b) After each per-user write, read the fence again and delete the counter when the user is now fenced. A failed second read or delete leaves the key, and the key exists between the write and the delete.
+  - (c) State the residue in §12.8 *Periodic writers.* and keep ERASE-I13 open.
+
+  Recommendation: (a). It is the ordering the creation fence and the periodic checkpoint already use, it needs no second read, and it closes ERASE-I13. Step 0176.S5 builds the fence as decision 12 states and leaves this race until the owner answers.
 
 ## Decisions
 
