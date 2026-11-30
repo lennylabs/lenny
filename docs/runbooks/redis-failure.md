@@ -123,7 +123,7 @@ POST /v1/admin/quota/reconcile
 {"scope": "all-tenants"}
 ```
 
-This rebuilds Redis counters from authoritative Postgres state, closing any gap from the fail-open window. The rebuild restores no counter of a user whose erasure is running, or whose erasure completed after the usage window started ([GDPR erasure](../operator-guide/security.md#gdpr-erasure), "Quota checkpoints"). When the gateway logs a failed read of the erasure fence during the rebuild (`quotacheckpoint: reconcile: ... read the erasure fence`), the Postgres primary did not answer and that user's counter was not restored; run the reconcile again once Postgres is healthy.
+This rebuilds Redis counters from authoritative Postgres state, closing any gap from the fail-open window. The rebuild restores no counter of a user whose erasure is running, or whose erasure completed after the usage window started ([GDPR erasure](../operator-guide/security.md#gdpr-erasure), "Quota checkpoints"). When the gateway logs a failed read of the erasure fence during the rebuild (`quotacheckpoint: reconcile: ... read the erasure fence`), the Postgres primary did not answer, and the reconcile counted no restore of that user's window; run the reconcile again once Postgres is healthy. When the gateway logs a failed restore of a user window with a Redis error, the window was not restored, and the replica keeps the usage it holds in memory for the next reconcile.
 
 ### Step 4 — Memory pressure
 
