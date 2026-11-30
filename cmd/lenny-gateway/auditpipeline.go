@@ -25,6 +25,14 @@ import (
 	"github.com/lennylabs/lenny/pkg/storerouter"
 )
 
+// The audit query reads a tenant's rows and redaction receipts through the
+// backend's Snapshot when it has one (admin.Router.auditChain), so the
+// backend wired into WithAuditLog keeps that method; a wrapper that dropped
+// it would bring back the two-read race of AUDIT-I12.
+var _ interface {
+	Snapshot(context.Context, string) ([]audit.Row, map[uint64]audit.RedactionReceipt, error)
+} = (*auditstore.Store)(nil)
+
 // buildAuditPipeline is the §4.1 composition-root build step (R1) for the
 // §11.7 audit pipeline. It constructs the per-tenant audit hash chain (durable
 // auditstore over Postgres, or an in-memory ChainSet for the minimal gateway),

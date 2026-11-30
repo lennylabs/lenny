@@ -4,10 +4,12 @@
 # inside a container that has no network and sees only the model and the
 # TLC jar.
 #
-# Usage: tests/formal/auditchain/run.sh <path-to-tla2tools.jar> <output-dir> <configuration|all> [property ...]
+# Usage: tests/formal/auditchain/run.sh <path-to-tla2tools.jar> <output-dir> <configuration|all> [Constant=value ...] [property ...]
 #
 # <configuration> names a configuration file <configuration>.cfg in this
-# directory; "all" runs every configuration in turn. With no property named,
+# directory; "all" runs every configuration in turn. An argument of the
+# form Constant=value replaces that constant's value in the configuration,
+# such as ChainStart='"ordinary"' or VerifierLag=1. With no property named,
 # TLC checks the invariants the configuration lists; with properties named,
 # it checks only those. A behavior that has finished has no successor, and
 # the model states no liveness property, so TLC runs with -deadlock.
@@ -84,24 +86,42 @@ fi
 name="$config"
 cfg="$out/$name.cfg"
 
-# The effective configuration: the scenario's constants and either the
-# listed checks or the ones named on the command line.
-if [ $# -eq 0 ]; then
-  cp "$base" "$cfg"
-else
-  {
-    sed '/^INVARIANTS/,$d' "$base"
-    for p in "$@"; do
-      echo "INVARIANT $p"
-    done
-  } > "$cfg"
+# Split the arguments into constant overrides and properties.
+overrides=""
+props=""
+for a in "$@"; do
+  case "$a" in
+    *=*) overrides="$overrides
+$a" ;;
+    *) props="$props $a" ;;
+  esac
+done
+
+# The effective configuration: the scenario's constants with the
+# overrides applied, and either the listed checks or the ones named on the
+# command line.
+apply_overrides() {
+  RUN_OVERRIDES="$overrides" awk '
+    BEGIN { n = split(ENVIRON["RUN_OVERRIDES"], o, "\n"); for (i = 1; i <= n; i++) if (o[i] != "") { k = o[i]; sub(/=.*/, "", k); v = o[i]; sub(/^[^=]*=/, "", v); val[k] = v; seen[k] = 0 } }
+    { if (match($0, /^  [A-Za-z]+ = /)) { k = $1; if (k in val) { print "  " k " = " val[k]; seen[k] = 1; next } } print }
+    END { for (k in seen) if (!seen[k]) { print "run.sh: no constant " k " in the configuration" > "/dev/stderr"; exit 2 } }
+  ' "$1"
+}
+apply_overrides "$base" > "$cfg"
+if [ -n "$props" ]; then
+  sed '/^INVARIANTS/,$d' "$cfg" > "$cfg.tmp"
+  for p in $props; do
+    echo "INVARIANT $p" >> "$cfg.tmp"
+  done
+  mv "$cfg.tmp" "$cfg"
 fi
 
 {
   echo "tlc_release=v1.7.4"
   echo "jar_sha256=$sum"
   echo "configuration=$config"
-  echo "checks=${*:-all listed in $config.cfg}"
+  echo "overrides=$(echo $overrides)"
+  echo "checks=${props:-all listed in $config.cfg}"
   echo "workers=${TLC_WORKERS:-8}"
   echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 } > "$out/$name.receipt"
