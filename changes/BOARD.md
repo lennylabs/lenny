@@ -9,7 +9,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | State | Steps |
 | :-- | --: |
 | Building | 1 |
-| Ready | 4 |
+| Ready | 5 |
 | Waiting on decisions | 33 |
 | Blocked | 164 |
 | Landed | 40 |
@@ -58,6 +58,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0125.S1](0125-decision-records/steps.md#0125s1-specification-changes) | Specification changes | Ready |  |
 | [0137.S4](0137-pod-lifecycle-controller/steps.md#0137s4-pool-and-runtime-name-rule) | Pool and runtime name rule | Ready |  |
 | [0156.S1](0156-store-conformance-and-router-contracts/steps.md#0156s1-conformance-suite-pattern-and-router-contracts) | Conformance suite pattern and router contracts | Ready |  |
+| [0176.S6](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s6-the-fail-open-restore-writes-inside-the-fence-transaction) | The fail-open restore writes inside the fence transaction | Ready |  |
 | [0119.S1](0119-agent-runtimes-only/steps.md#0119s1-removal-of-type-mcp) | Removal of type: mcp | Waiting on decisions | 0119 is `Draft` |
 | [0120.S1](0120-anthropic-messages-api/steps.md#0120s1-conversation-input) | Conversation input | Waiting on decisions | 0120 is `Draft` |
 | [0123.S1](0123-connector-authorization-and-external-memory/steps.md#0123s1-shared-oauth-link-flow) | Shared OAuth link flow | Waiting on decisions | 0123 is `Draft` |
@@ -246,7 +247,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0166.S2](0166-delegation-primitives/steps.md#0166s2-budget-caps) | Budget caps | Blocked | 0166.S1, 0170.S1 |
 | [0166.S3](0166-delegation-primitives/steps.md#0166s3-reference-extension-and-parent-controls) | Reference extension and parent controls | Blocked | 0166.S1, 0166.S2, 0139.S2; a part waits on 0135.S5, 0146.S2, 0122.S1, 0153.S5 |
 | [0166.S4](0166-delegation-primitives/steps.md#0166s4-removal-of-built-in-delegation) | Removal of built-in delegation | Blocked | 0166.S3 |
-| [0170.S1](0170-budgets/steps.md#0170s1-budget-objects) | Budget objects | Blocked | 0149.S3; a part waits on 0143.S1, 0149.S9, 0141.S1, 0149.S12 |
+| [0170.S1](0170-budgets/steps.md#0170s1-budget-objects) | Budget objects | Blocked | 0149.S3; a part waits on 0143.S1, 0149.S9, 0141.S1, 0149.S12, 0176.S6 |
 | [0170.S2](0170-budgets/steps.md#0170s2-price-lists-and-currency-limits) | Price lists and currency limits | Blocked | 0170.S1 |
 | [0170.S3](0170-budgets/steps.md#0170s3-compute-budgets) | Compute budgets | Blocked | 0170.S1, 0121.S1, 0121.S2, 0146.S1; a part waits on 0135.S5, 0146.S2 |
 | [0170.S4](0170-budgets/steps.md#0170s4-storage-budgets) | Storage budgets | Blocked | 0170.S1, 0131.S4, 0121.S4, 0146.S1; a part waits on 0170.S3, 0144.S1, 0135.S4, 0153.S2 |
@@ -334,11 +335,11 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0166](0166-delegation-primitives/change.md) | Delegation as session primitives | `Decided` | 0 of 4 | 0 |
 | [0170](0170-budgets/change.md) | Budgets | `Draft` | 0 of 6 | 0 |
 | [0175](0175-session-lifecycle-model/change.md) | A formal model of the session lifecycle | `In progress` | 2 of 2 | 0 |
-| [0176](0176-erasure-waits-for-terminal-pipeline/change.md) | Erasure waits for the terminal pipeline | `In progress` | 5 of 5 | 1 |
+| [0176](0176-erasure-waits-for-terminal-pipeline/change.md) | Erasure waits for the terminal pipeline | `In progress` | 5 of 6 | 0 |
 | [0177](0177-shared-upload-token-keys/change.md) | Shared signing keys for upload tokens and redaction receipts | `Implemented` | 4 of 5 | 0 |
 | [0178](0178-idempotency-keys-by-principal/change.md) | Idempotency keys scoped by principal | `Implemented` | 4 of 6 | 0 |
 | [0179](0179-upload-token-model/change.md) | A formal model of the upload-token keys and consumed state | `Implemented` | 2 of 2 | 0 |
-| [0180](0180-audit-chain-model/change.md) | A formal model of the audit chain and redaction receipts | `In progress` | 2 of 4 | 3 |
+| [0180](0180-audit-chain-model/change.md) | A formal model of the audit chain and redaction receipts | `In progress` | 2 of 4 | 0 |
 | [0181](0181-flaky-tests-and-gate-coverage/change.md) | Flaky test fixes and gate coverage across tiers | `Implemented` | 5 of 5 | 0 |
 | [0182](0182-client-chosen-upload-secret/change.md) | Client-chosen upload secret | `Implemented` | 2 of 2 | 0 |
 | [0183](0183-lenny-ops-idempotency/change.md) | Redesign of the lenny-ops idempotency records | `Draft` | 0 of 5 | 7 |
