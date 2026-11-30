@@ -33,6 +33,28 @@ func WindowLength(period quota.ResetPeriod, at time.Time) (time.Duration, error)
 	return length, err
 }
 
+// WindowStart returns the first instant, in UTC, of the fixed-interval
+// window of period containing at: the top of the hour, midnight, or the
+// first of the month. Every instant the window covers maps to the label
+// WindowLabel returns for at, so a total keyed to that label holds nothing
+// recorded before WindowStart. The reconcile's erasure fence uses it as its
+// cutoff. The rolling period returns an error.
+// spec: §12.8 (Lifecycle fence and drain).
+func WindowStart(period quota.ResetPeriod, at time.Time) (time.Time, error) {
+	if _, _, err := window(period, at); err != nil {
+		return time.Time{}, err
+	}
+	at = at.UTC()
+	switch period {
+	case quota.ResetHourly:
+		return time.Date(at.Year(), at.Month(), at.Day(), at.Hour(), 0, 0, 0, time.UTC), nil
+	case quota.ResetDaily:
+		return time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, time.UTC), nil
+	default: // quota.ResetMonthly; window refused every other period.
+		return time.Date(at.Year(), at.Month(), 1, 0, 0, 0, 0, time.UTC), nil
+	}
+}
+
 // TenantRollupUsage returns the §11.2 per-tenant rollup window total for
 // the fixed-interval window of period containing at. It reads the same
 // reserved tenant-rollup slot AddHierarchical advances, so the checkpoint
