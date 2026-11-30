@@ -26,7 +26,7 @@ Reviews §11.7, §12.8 step 14, and the verifiers as built through 0177.S2, writ
 The model run of this step on 2026-11-28 raised open decisions O8 (AUDIT-I17), O9 (AUDIT-I18), and O10 (AUDIT-I19), which the owner settled the same day as decisions 8, 9, and 10. Decision 8 is built here; decisions 9 and 10 are built by step 0180.S3.
 
 ### 0180.S3 A stored hash of each audit row
-- status: Planned
+- status: Building
 - ruled-ready: 2026-11-28, the owner settled open decision O3 as decision 7, and O9 and O10 as decisions 9 and 10; on 2026-11-29, O12 and O13 as decisions 12 and 13
 - lanes: [specification, code, documentation]
 - depends-on: [0180.S2]
