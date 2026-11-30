@@ -2,7 +2,7 @@
 
 ## Open decisions
 
-Each decision below comes from a counterexample of the model ("Model results" in `change.md`). Steps 0180.S2 and 0180.S3 of this change build the fixes that decisions 3 to 7 settle. Step 0180.S2 raised O8, O9, and O10 on 2026-11-28 when it updated the model to decisions 3 and 7; the owner settled them as decisions 8, 9, and 10. Its security review raised O11, which amends the wording of decision 6, and its review of decisions 3 and 8 raised O12 and O13; the owner settled them as decisions 11, 12, and 13. Step 0180.S3 raised O14 and O15 on 2026-11-29 while building decisions 7 and 12; they come from the code rather than from a counterexample.
+Each decision below comes from a counterexample of the model ("Model results" in `change.md`). Steps 0180.S2 and 0180.S3 of this change build the fixes that decisions 3 to 7 settle. Step 0180.S2 raised O8, O9, and O10 on 2026-11-28 when it updated the model to decisions 3 and 7; the owner settled them as decisions 8, 9, and 10. Its security review raised O11, which amends the wording of decision 6, and its review of decisions 3 and 8 raised O12 and O13; the owner settled them as decisions 11, 12, and 13. Step 0180.S3 raised O14 and O15 on 2026-11-29 while building decisions 7 and 12, and its security review raised O16 and O17; they come from the code and the review rather than from a counterexample.
 
 - **O14. How the migration fills `row_hash` for rows written before it (decision 7).** The stored hash is the SHA-256 of the canonical tuple, whose payload is the RFC 8785 canonical form that `pkg/audit/jcs` computes in Go, so SQL cannot recompute it, and the successor's `prev_hash` is not a sound source either: a `gdpr.*` row the sweep kept before the start of the link checks has a successor that links to a deleted row, and the tenant's newest row has no successor. Options:
   - (a) Migration 0211 adds `row_hash` `NOT NULL` and refuses to run on an `audit_log` that holds rows, with a message that names the cause. Lenny has no deployments outside the project ("No compatibility machinery" in `.claude/rules/design-principles.md`), and the databases it reaches are test databases. The shared `lenny-e2e` Kind cluster's database holds audit rows, so `tests/testinfra/kind/install.sh` stops at migration 0211 until that database is reset under the procedure in `tests/testinfra/README.md`, "Shared Kind cluster database", which needs the owner's approval.
@@ -15,6 +15,18 @@ Each decision below comes from a counterexample of the model ("Model results" in
   - (b) Bundle the rule with `for: 24h`, and document `monitoring.alertOverrides.AuditRetentionHeld.for` as the way to change it.
 
   Recommendation: (b), because it reuses the existing override path and adds no setting. The branch builds the rule with `for: 24h`, which both options share, and adds no setting; (a) adds the chart value.
+- **O16. A sequence number far ahead of the tenant's sequence (decision 9, the step's security review, finding F2 (a)).** The trigger requires a new row's `sequence_number` to be above the tail's and sets no upper bound. A role that may `INSERT`, `lenny_app` for any event or `lenny_erasure` for a `gdpr.*` event, inserts a row linked to the tail at `sequence_number` 9223372036854775807, or any value well above the tenant's `audit_seq_` sequence. The trigger admits it, every later append draws a lower `nextval` and is refused, and the sweep never deletes the newest row (decision 10), so the tenant's audit writes stop until an operator deletes the row by hand, and token issuance, which waits for its audit write, fails for the tenant. Before step 0180.S3 such a row was accepted as limit L1 and blocked nothing. Options:
+  - (a) The trigger also refuses a `sequence_number` above the last value of the tenant's `audit_seq_` sequence, whose name it derives as §10.2 states.
+  - (b) The trigger assigns `sequence_number` itself from the tenant's sequence and ignores the writer's value.
+  - (c) State the denial of service as a limit of the roles that may `INSERT`, with a runbook step that deletes the row in erasure mode.
+
+  Recommendation: (a), because it keeps the append path as built and closes the gap with one more comparison under the lock. The branch builds none of them.
+- **O17. An upper bound on `audit.maxCreatedAtSkewSeconds` (decision 12 (a), the step's security review, finding F5).** The setting must be positive and has no maximum. A value near 9.2e12 seconds makes the trigger's `clock_timestamp() + make_interval(secs => skew)` overflow, so every audit `INSERT` fails, and a value such as 1e9 turns the bound off. Options:
+  - (a) A maximum of 86,400 seconds (one day), checked by `lenny-migrate`, `SetAuditMaxCreatedAtSkew`, and the `CHECK` constraint of `audit_integrity_settings`.
+  - (b) A maximum of 3,600 seconds.
+  - (c) No maximum; document that a large value weakens the bound.
+
+  Recommendation: (a), because it keeps an operator's room for a badly synchronized clock while bounding the hold to a day. The branch builds no maximum.
 
 ## Decisions
 
