@@ -49,7 +49,7 @@ Decision 12. EW-8 in `change.md`. First the specification: §12.8 **Lifecycle fe
 The step closes [ERASE-I17](../../issues/closed/ERASE/ERASE-I17-failopen-accumulator-of-other-replicas-restores-erased-user-counter.md) as fixed.
 
 ### 0176.S6 The fail-open restore writes inside the fence transaction
-- status: Building
+- status: Landed
 - lanes: [specification, code, documentation]
 - depends-on: [0176.S5]
 - closes: [ERASE-I13, ERASE-I22]
@@ -58,4 +58,4 @@ Decision 13. EW-9 in `change.md`. First the specification: §12.8 **Lifecycle fe
 
 Under decision 14, §12.8 *Periodic writers.* and the security page also state the limit of a Redis command delivered after the client's read timeout, naming that timeout and its default.
 
-The step closes [ERASE-I13](../../issues/ERASE/ERASE-I13-quota-reconcile-restores-erased-user-redis-counter.md) as fixed, and [ERASE-I22](../../issues/ERASE/ERASE-I22-restore-redis-command-delivered-after-client-timeout.md) by the limit decision 14 states.
+The step closes [ERASE-I13](../../issues/closed/ERASE/ERASE-I13-quota-reconcile-restores-erased-user-redis-counter.md) as fixed, and [ERASE-I22](../../issues/closed/ERASE/ERASE-I22-restore-redis-command-delivered-after-client-timeout.md) by the limit decision 14 states.

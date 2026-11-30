@@ -8,11 +8,10 @@ A step is ready when every step it depends on has landed and its change is not `
 
 | State | Steps |
 | :-- | --: |
-| Building | 1 |
 | Ready | 5 |
 | Waiting on decisions | 33 |
 | Blocked | 163 |
-| Landed | 41 |
+| Landed | 42 |
 | Cancelled | 6 |
 
 ## Program v1
@@ -54,7 +53,6 @@ A step is ready when every step it depends on has landed and its change is not `
 
 | Step | Title | State | Waiting on |
 | :-- | :-- | :-- | :-- |
-| [0176.S6](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s6-the-fail-open-restore-writes-inside-the-fence-transaction) | The fail-open restore writes inside the fence transaction | Building |  |
 | [0125.S1](0125-decision-records/steps.md#0125s1-specification-changes) | Specification changes | Ready |  |
 | [0137.S4](0137-pod-lifecycle-controller/steps.md#0137s4-pool-and-runtime-name-rule) | Pool and runtime name rule | Ready |  |
 | [0156.S1](0156-store-conformance-and-router-contracts/steps.md#0156s1-conformance-suite-pattern-and-router-contracts) | Conformance suite pattern and router contracts | Ready |  |
@@ -247,7 +245,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0166.S2](0166-delegation-primitives/steps.md#0166s2-budget-caps) | Budget caps | Blocked | 0166.S1, 0170.S1 |
 | [0166.S3](0166-delegation-primitives/steps.md#0166s3-reference-extension-and-parent-controls) | Reference extension and parent controls | Blocked | 0166.S1, 0166.S2, 0139.S2; a part waits on 0135.S5, 0146.S2, 0122.S1, 0153.S5 |
 | [0166.S4](0166-delegation-primitives/steps.md#0166s4-removal-of-built-in-delegation) | Removal of built-in delegation | Blocked | 0166.S3 |
-| [0170.S1](0170-budgets/steps.md#0170s1-budget-objects) | Budget objects | Blocked | 0149.S3; a part waits on 0143.S1, 0149.S9, 0141.S1, 0149.S12, 0176.S6 |
+| [0170.S1](0170-budgets/steps.md#0170s1-budget-objects) | Budget objects | Blocked | 0149.S3; a part waits on 0143.S1, 0149.S9, 0141.S1, 0149.S12 |
 | [0170.S2](0170-budgets/steps.md#0170s2-price-lists-and-currency-limits) | Price lists and currency limits | Blocked | 0170.S1 |
 | [0170.S3](0170-budgets/steps.md#0170s3-compute-budgets) | Compute budgets | Blocked | 0170.S1, 0121.S1, 0121.S2, 0146.S1; a part waits on 0135.S5, 0146.S2 |
 | [0170.S4](0170-budgets/steps.md#0170s4-storage-budgets) | Storage budgets | Blocked | 0170.S1, 0131.S4, 0121.S4, 0146.S1; a part waits on 0170.S3, 0144.S1, 0135.S4, 0153.S2 |
@@ -263,6 +261,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0176.S3](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s3-the-periodic-writers-after-an-erasure-and-the-margin-ceiling) | The periodic writers after an erasure, and the margin ceiling | Landed |  |
 | [0176.S4](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s4-the-quota-fence-after-the-erasure-job-completes) | The quota fence after the erasure job completes | Landed |  |
 | [0176.S5](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s5-the-fail-open-restore-after-an-erasure) | The fail-open restore after an erasure | Landed |  |
+| [0176.S6](0176-erasure-waits-for-terminal-pipeline/steps.md#0176s6-the-fail-open-restore-writes-inside-the-fence-transaction) | The fail-open restore writes inside the fence transaction | Landed |  |
 | [0177.S1](0177-shared-upload-token-keys/steps.md#0177s1-shared-signing-keys-consumed-state-and-receipt-signing) | Shared signing keys, consumed state, and receipt signing | Landed |  |
 | [0177.S2](0177-shared-upload-token-keys/steps.md#0177s2-the-receipt-key-set-the-verification-time-of-replaced-keys-and-the-check-against-new_hash) | The receipt key set, the verification time of replaced keys, and the check against new_hash | Landed |  |
 | [0177.S3](0177-shared-upload-token-keys/steps.md#0177s3-the-append-after-a-redacted-tail-row) | The append after a redacted tail row | Landed |  |
@@ -335,7 +334,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0166](0166-delegation-primitives/change.md) | Delegation as session primitives | `Decided` | 0 of 4 | 0 |
 | [0170](0170-budgets/change.md) | Budgets | `Draft` | 0 of 6 | 0 |
 | [0175](0175-session-lifecycle-model/change.md) | A formal model of the session lifecycle | `In progress` | 2 of 2 | 3 |
-| [0176](0176-erasure-waits-for-terminal-pipeline/change.md) | Erasure waits for the terminal pipeline | `In progress` | 5 of 6 | 1 |
+| [0176](0176-erasure-waits-for-terminal-pipeline/change.md) | Erasure waits for the terminal pipeline | `In progress` | 6 of 6 | 1 |
 | [0177](0177-shared-upload-token-keys/change.md) | Shared signing keys for upload tokens and redaction receipts | `Implemented` | 4 of 5 | 0 |
 | [0178](0178-idempotency-keys-by-principal/change.md) | Idempotency keys scoped by principal | `Implemented` | 4 of 6 | 0 |
 | [0179](0179-upload-token-model/change.md) | A formal model of the upload-token keys and consumed state | `Implemented` | 2 of 2 | 0 |

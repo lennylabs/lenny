@@ -1,10 +1,12 @@
 ---
 id: ERASE-I22
-status: planned
+status: closed
 kind: build-gap
 severity: low
 requirements: []
 change: 0176.S6
+closed: fixed
+closed-by: 0176.S6
 ---
 
 # A restore's Redis command that reaches Redis after the client's timeout falls outside the fence ordering of 0176 decision 13
