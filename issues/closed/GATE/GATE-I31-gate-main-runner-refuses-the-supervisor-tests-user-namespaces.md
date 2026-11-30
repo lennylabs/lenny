@@ -1,9 +1,11 @@
 ---
 id: GATE-I31
-status: open
+status: closed
 kind: build-gap
 severity: high
 requirements: []
+closed: fixed
+closed-by: fix/gate-main-userns
 ---
 
 # The gate-main runner refuses the user namespaces the runtime supervisor tests create
@@ -26,3 +28,7 @@ Every gate-main run that selects `tests/contract/adapter_supervise` fails determ
 ## Suggested resolution
 
 The workflow sets `kernel.apparmor_restrict_unprivileged_userns=0` on the runner before it runs the gate, when the setting exists. Branch `fix/gate-main-userns` adds that step. The issue closes when a gate-main run that selects the package passes on a commit with the step.
+
+## Resolution
+
+Branch `fix/gate-main-userns` merged as `185658c9f`. Gate-main workflow run 46407161145, a selected run on `185658c9f` with base `8ee1fd354`, logged `kernel.apparmor_restrict_unprivileged_userns = 1` before the step and `= 0` after it, and passed: its contract tier ran the same 43 packages as the failed run 46369647978 on the same base, with 850 tests passed and none failed, where that run had 842 passed and the 8 tests of `tests/contract/adapter_supervise` failed.
