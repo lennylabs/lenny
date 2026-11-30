@@ -40,13 +40,13 @@ Held rows break nothing: the chain stays verifiable, and no audit data is lost. 
 
 ## Trigger
 
-`AuditRetentionHeld` fires when `lenny_audit_retention_held_rows > 0` holds for 24 hours. The gauge carries the `tenant_id` label of the affected tenant. The gateway replica that runs the leader-elected retention sweep sets it after each sweep of the tenant and after a forced partition drop. A tenant that has never held a row has no series, and a tenant whose count returns to zero is set to zero once.
+`AuditRetentionHeld` fires when `lenny_audit_retention_held_rows > 0` holds for 24 hours. The gauge carries the `tenant_id` label of the affected tenant. The gateway replica that runs the leader-elected retention sweep sets it after each sweep of the tenant; a forced partition drop leaves it to the next sweep. A tenant that has never held a row has no series, and a tenant whose count returns to zero, or that the sweep no longer covers, is set to zero once.
 
 A hold by the SIEM delivery guard also fires `AuditPartitionDropBlocked`.
 
 ## Diagnosis
 
-Identify the tenant from the alert's `tenant_id` label and the retention window in days from the deployment's `audit.retentionPreset` (`soc2` 365, `fedramp-high` 1095, `hipaa` 2190, `nis2-dora` 1825) or, for `custom`, `audit.retentionDays`. The queries below are read-only. Each starts a short-lived Postgres client pod with the DSN that the chart's `lenny-datastore-conn` Secret holds, because the gateway image carries no Postgres client; any Postgres client that reaches the gateway's database runs the same SQL. Replace `<tenant_id>` and `<retention_days>` in each query.
+Identify the tenant from the alert's `tenant_id` label and the retention window in days from the deployment's `audit.retentionPreset` (`soc2` 365, `fedramp-high` 1095, `hipaa` 2190, `nis2-dora` 1825) or, for `custom`, `audit.retentionDays`. The queries below are read-only. Each starts a short-lived Postgres client pod with the DSN that the chart's `lenny-datastore-conn` Secret holds, because the gateway image carries no Postgres client; any Postgres client that reaches the gateway's database runs the same SQL. Replace `<tenant_id>` and `<retention_days>` in each query. Each query first sets `app.current_tenant` to the tenant, because row-level security on `audit_log` admits only the rows of the tenant a session names.
 
 ### Step 1: List the held rows
 
@@ -56,7 +56,8 @@ DSN=$(kubectl -n lenny-system get secret lenny-datastore-conn \
   -o jsonpath='{.data.postgres-dsn}' | base64 -d)
 kubectl -n lenny-system run -it --rm pg-client --image=postgres:16 --restart=Never -- \
   psql "$DSN" -c \
-  "SELECT sequence_number, event_type, created_at
+  "SET app.current_tenant = '<tenant_id>';
+   SELECT sequence_number, event_type, created_at
      FROM audit_log
     WHERE tenant_id = '<tenant_id>'
       AND event_type NOT LIKE 'gdpr.%'
@@ -77,7 +78,8 @@ Skip this step when `audit.siem.endpoint` is not set, because the guard is then 
 ```bash
 kubectl -n lenny-system run -it --rm pg-client --image=postgres:16 --restart=Never -- \
   psql "$DSN" -c \
-  "SELECT last_acked_sequence, last_acked_created_at, updated_at
+  "SET app.current_tenant = '<tenant_id>';
+   SELECT last_acked_sequence, last_acked_created_at, updated_at
      FROM siem_delivery_state
     WHERE tenant_id = '<tenant_id>'"
 ```
@@ -90,7 +92,8 @@ kubectl -n lenny-system run -it --rm pg-client --image=postgres:16 --restart=Nev
 ```bash
 kubectl -n lenny-system run -it --rm pg-client --image=postgres:16 --restart=Never -- \
   psql "$DSN" -c \
-  "SELECT sequence_number, event_type, created_at,
+  "SET app.current_tenant = '<tenant_id>';
+   SELECT sequence_number, event_type, created_at,
           created_at > now() AS created_at_in_future,
           created_at + interval '<retention_days> days' - now() AS ages_out_in
      FROM audit_log

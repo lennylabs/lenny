@@ -83,9 +83,11 @@ The `lenny_audit_immutability` trigger checks every INSERT into `audit_log` unde
 | `prev_hash of the first row is not the genesis sentinel` | The tenant holds no row, and the new row's `prev_hash` is not the genesis sentinel. | The same as the row above. |
 | `sequence_number N is not above tail row M` | The new row would sit at or before the tenant's tail row `M`. The trigger refused a row written anywhere but after the tail, such as a reinsertion at an earlier position. | Find the writer, as above. |
 | `created_at ... is more than S seconds ahead of the database clock` | The new row's `created_at` is more than `audit.maxCreatedAtSkewSeconds` (default 300) seconds ahead of the database clock at the INSERT. | Compare the clocks of the writing gateway replica and the database, and correct the one that is wrong; the [gateway-clock-drift](gateway-clock-drift.md) runbook covers the gateway side. The setting covers the expected clock difference; raising it lengthens how long a row with a future `created_at` can hold the retention sweep. |
+| `the transaction is not READ COMMITTED` | The writer inserted in a `REPEATABLE READ` or `SERIALIZABLE` transaction, whose snapshot could hide rows committed while it waited for the lock. The gateway writes audit rows only in `READ COMMITTED` transactions. | Find the writer, as above. |
+| `created_at ... is not finite` | The new row's `created_at` is `infinity` or `-infinity`. | Find the writer, as above. |
 | `audit_integrity_settings holds no max_created_at_skew_seconds` | The settings row the trigger reads the bound from is missing, so the trigger refuses every audit INSERT. | Run the `lenny-migrate` Job again with `helm upgrade`; `lenny-migrate up` writes the row from `audit.maxCreatedAtSkewSeconds`, and only the migration role holds a privilege on that table. |
 
-A database superuser can disable the trigger. The gateway's startup check, the `lenny-preflight` Job, and the periodic integrity check report a disabled audit trigger.
+A database superuser can disable or replace the trigger. The gateway's startup check and the periodic integrity check report an audit trigger that is disabled, no longer fires on INSERT, has lost its INSERT checks, or no longer puts `pg_temp` last in its `search_path`.
 
 ## Remediation
 
