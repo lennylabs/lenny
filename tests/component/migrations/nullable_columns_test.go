@@ -57,6 +57,23 @@ var addColumnSplit = regexp.MustCompile(`(?i)add column`)
 // column with no default breaks the rolling deploy because an old-version
 // replica issues INSERTs that omit it.
 func violatesNullableRule(src string) bool {
+	return violatesNullableRuleExcept(src, "")
+}
+
+// nullableRuleExemptions names, per migration file, the one column the
+// owner exempted from the expand-contract rule. audit_log.row_hash of
+// migration 0211 is NOT NULL from the start because SQL cannot compute a
+// row's stored hash, so an upgrade across 0211 is not rolling (change 0180,
+// decision 14). Any other NOT NULL column, in that file or elsewhere, is
+// still reported.
+var nullableRuleExemptions = map[string]string{
+	"0211_audit_log_row_hash.up.sql": "row_hash",
+}
+
+// violatesNullableRuleExcept is violatesNullableRule with the ADD COLUMN
+// clause of the column named exempt left out; an empty exempt leaves none
+// out.
+func violatesNullableRuleExcept(src, exempt string) bool {
 	var buf strings.Builder
 	for _, line := range strings.Split(src, "\n") {
 		buf.WriteString(lineComment.ReplaceAllString(line, ""))
@@ -69,6 +86,9 @@ func violatesNullableRule(src string) bool {
 				seg = seg[:i]
 			}
 			low := strings.ToLower(seg)
+			if f := strings.Fields(low); exempt != "" && len(f) > 0 && f[0] == exempt {
+				continue
+			}
 			if strings.Contains(low, "not null") && !strings.Contains(low, "default") {
 				return true
 			}
@@ -105,7 +125,7 @@ func TestPhase1ColumnsAreNullableOrDefaulted_spec_10_5_415(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", up, err)
 		}
-		if violatesNullableRule(string(b)) {
+		if violatesNullableRuleExcept(string(b), nullableRuleExemptions[filepath.Base(up)]) {
 			t.Errorf("%s adds a NOT NULL column with no DEFAULT, violating the §10.5 "+
 				"expand-contract rolling-deploy invariant (old replicas omitting the "+
 				"column on INSERT will fail). Make it NULLable or give it a server-side "+
@@ -150,5 +170,31 @@ func TestViolatesNullableRule_spec_10_5_415(t *testing.T) {
 				t.Errorf("violatesNullableRule(%q) = %v, want %v", tc.sql, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestTheRowHashExemptionCoversOneColumnOfOneMigration pins that the
+// exemption of change 0180, decision 14, leaves out audit_log.row_hash of
+// migration 0211 alone: the same NOT NULL column in another migration, and
+// another NOT NULL column in 0211, are still reported.
+//
+// spec: §10.5.
+// diagnosis: the exemption is wider than one column of one migration, so a
+// later migration could add a NOT NULL column that breaks a rolling upgrade.
+func TestTheRowHashExemptionCoversOneColumnOfOneMigration(t *testing.T) {
+	t.Parallel()
+	exempt := nullableRuleExemptions["0211_audit_log_row_hash.up.sql"]
+	if exempt != "row_hash" || len(nullableRuleExemptions) != 1 {
+		t.Fatalf("exemptions = %v, want only row_hash of 0211", nullableRuleExemptions)
+	}
+	rowHash := `ALTER TABLE audit_log ADD COLUMN row_hash BYTEA NOT NULL;`
+	if violatesNullableRuleExcept(rowHash, exempt) {
+		t.Error("row_hash of 0211 is reported despite the exemption")
+	}
+	if !violatesNullableRuleExcept(rowHash, nullableRuleExemptions["0212_other.up.sql"]) {
+		t.Error("row_hash in another migration is not reported")
+	}
+	if !violatesNullableRuleExcept(`ALTER TABLE audit_log ADD COLUMN row_hash BYTEA NOT NULL, ADD COLUMN other TEXT NOT NULL;`, exempt) {
+		t.Error("another NOT NULL column in 0211 is not reported")
 	}
 }

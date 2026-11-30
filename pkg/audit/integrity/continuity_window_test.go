@@ -73,10 +73,10 @@ func buildChainSeqs(tenantID string, seqs []uint64) []audit.Row {
 }
 
 func TestVerifyChainWindowEmptyAndFullVerified(t *testing.T) {
-	if res, _ := verifyChainWindow("acme", nil, 0); res.Integrity != audit.ChainVerified {
+	if res, _ := verifyChainWindow("acme", nil, 0, nil); res.Integrity != audit.ChainVerified {
 		t.Errorf("empty window = %q, want verified", res.Integrity)
 	}
-	res, _ := verifyChainWindow("acme", buildChain("acme", 5), 1)
+	res, _ := verifyChainWindow("acme", buildChain("acme", 5), 1, nil)
 	if res.Integrity != audit.ChainVerified {
 		t.Errorf("intact full chain = %q (%s), want verified", res.Integrity, res.Detail)
 	}
@@ -89,7 +89,7 @@ func TestVerifyChainWindowEmptyAndFullVerified(t *testing.T) {
 func TestVerifyChainWindowPartialDoesNotAssertGenesis(t *testing.T) {
 	full := buildChain("acme", 10)
 	window := full[5:] // sequences 6..10; window[0].PrevHash != genesis.
-	res, _ := verifyChainWindow("acme", window, 1)
+	res, _ := verifyChainWindow("acme", window, 1, nil)
 	if res.Integrity != audit.ChainVerified {
 		t.Errorf("partial window = %q (%s), want verified — genesis must not be asserted on a windowed head", res.Integrity, res.Detail)
 	}
@@ -108,7 +108,7 @@ func TestVerifyChainWindowCommittedRowRemovalIsBroken(t *testing.T) {
 	// Drop the committed sequence 4: rows now run 1,2,3,5,6, but row 5's
 	// stored prev_hash still links to the removed row 4.
 	gapped := append(append([]audit.Row{}, full[:3]...), full[4:]...)
-	res, gap := verifyChainWindow("acme", gapped, 1)
+	res, gap := verifyChainWindow("acme", gapped, 1, nil)
 	if res.Integrity != audit.ChainBroken {
 		t.Fatalf("removed committed row = %q, want broken", res.Integrity)
 	}
@@ -140,7 +140,7 @@ func TestVerifyChainWindowBenignNextvalGapNotBroken(t *testing.T) {
 	// nextval allocated 4 but its transaction rolled back, so the committed
 	// chain runs 1,2,3,5,6 with row 5 linking to the committed tail row 3.
 	rows := buildChainSeqs("acme", []uint64{1, 2, 3, 5, 6})
-	res, gap := verifyChainWindow("acme", rows, 1)
+	res, gap := verifyChainWindow("acme", rows, 1, nil)
 	if res.Integrity != audit.ChainVerified {
 		t.Fatalf("benign nextval-rollback gap = %q (%s), want verified — an intact-link sequence gap is not a broken chain", res.Integrity, res.Detail)
 	}
@@ -160,7 +160,7 @@ func TestVerifyChainWindowBenignNextvalGapNotBroken(t *testing.T) {
 func TestVerifyChainWindowBenignNextvalGapPartialWindow(t *testing.T) {
 	// A window of committed rows 12,13,15,16 (nextval skipped 14).
 	rows := buildChainSeqs("acme", []uint64{12, 13, 15, 16})
-	res, gap := verifyChainWindow("acme", rows, 1)
+	res, gap := verifyChainWindow("acme", rows, 1, nil)
 	if res.Integrity != audit.ChainVerified {
 		t.Fatalf("partial-window benign gap = %q (%s), want verified", res.Integrity, res.Detail)
 	}
@@ -186,7 +186,7 @@ func TestVerifyChainWindowDroppedBatchBufferedLossNotBroken(t *testing.T) {
 	// commit was lost to a crash, so the committed chain runs
 	// 1,2,3,4,9,10 and row 9 links to the committed tail row 4.
 	rows := buildChainSeqs("acme", []uint64{1, 2, 3, 4, 9, 10})
-	res, gap := verifyChainWindow("acme", rows, 1)
+	res, gap := verifyChainWindow("acme", rows, 1, nil)
 	if res.Integrity != audit.ChainVerified {
 		t.Fatalf("dropped-batch buffered-loss gap = %q (%s), want verified — an intact-link gap is not a broken chain and buffered T2 loss is unsignaled", res.Integrity, res.Detail)
 	}
@@ -206,7 +206,7 @@ func TestVerifyChainWindowTamperAcrossGap(t *testing.T) {
 	rows := buildChainSeqs("acme", []uint64{1, 2, 4, 5})
 	rows[2].Payload = json.RawMessage(`{"seq":4,"tampered":true}`)
 	rows[2].Hash = audit.ComputeHash(rows[2])
-	res, gap := verifyChainWindow("acme", rows, 1)
+	res, gap := verifyChainWindow("acme", rows, 1, nil)
 	if res.Integrity != audit.ChainBroken {
 		t.Fatalf("tamper across gap = %q, want broken", res.Integrity)
 	}
@@ -228,7 +228,7 @@ func TestVerifyChainWindowLinkBreakOnTamper(t *testing.T) {
 	// prev_hash pointing at the pre-tamper row 3.
 	chain[2].Payload = json.RawMessage(`{"i":3,"tampered":true}`)
 	chain[2].Hash = audit.ComputeHash(chain[2])
-	res, gap := verifyChainWindow("acme", chain, 1)
+	res, gap := verifyChainWindow("acme", chain, 1, nil)
 	if res.Integrity != audit.ChainBroken {
 		t.Fatalf("tampered chain = %q, want broken", res.Integrity)
 	}
@@ -245,7 +245,7 @@ func TestVerifyChainWindowLinkBreakOnTamper(t *testing.T) {
 func TestVerifyChainWindowGenesisBreak(t *testing.T) {
 	chain := buildChain("acme", 3)
 	chain[0].PrevHash = "deadbeef" // not the genesis sentinel
-	res, _ := verifyChainWindow("acme", chain, 1)
+	res, _ := verifyChainWindow("acme", chain, 1, nil)
 	if res.Integrity != audit.ChainBroken {
 		t.Fatalf("bad genesis = %q, want broken", res.Integrity)
 	}
@@ -259,7 +259,7 @@ func TestVerifyChainWindowGenesisBreak(t *testing.T) {
 // adjacent pair to link-check, so it verifies.
 func TestVerifyChainWindowSingleRowWindow(t *testing.T) {
 	full := buildChain("acme", 4)
-	res, _ := verifyChainWindow("acme", full[3:], 1) // just sequence 4
+	res, _ := verifyChainWindow("acme", full[3:], 1, nil) // just sequence 4
 	if res.Integrity != audit.ChainVerified {
 		t.Errorf("single-row window = %q, want verified", res.Integrity)
 	}
@@ -353,7 +353,7 @@ func TestVerifyChainWindowStartsAtTheFirstOrdinaryRow(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			res, _ := verifyChainWindow("acme", c.rows, c.start)
+			res, _ := verifyChainWindow("acme", c.rows, c.start, nil)
 			if c.broken == 0 {
 				if res.Integrity != audit.ChainVerified {
 					t.Fatalf("window = %q (%s), want verified", res.Integrity, res.Detail)

@@ -1546,6 +1546,14 @@ func (m *Metrics) SetAuditPartitionDropBlocked(partition string, blocked bool) {
 	m.auditPartitionDropBlocked.WithLabelValues(partition).Set(v)
 }
 
+// SetAuditRetentionHeldRows sets the §16.1 lenny_audit_retention_held_rows
+// gauge of a tenant to the rows the audit retention sweep held past the
+// cutoff, other than the tenant's newest row. The §16.5 AuditRetentionHeld
+// alert reads it.
+func (m *Metrics) SetAuditRetentionHeldRows(tenantID string, rows int) {
+	m.auditRetentionHeldRows.WithLabelValues(tenantID).Set(float64(rows))
+}
+
 // RecordCircuitBreakerRejection increments the §11.6
 // lenny_circuit_breaker_rejections_total counter for one admission
 // rejection caused by a tripped breaker. Every rejection is counted,

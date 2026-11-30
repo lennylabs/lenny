@@ -11,6 +11,7 @@ components:
 symptoms:
   - "an audit hash chain reports a missing sequence number or a hash mismatch, breaking §11.7 chain integrity"
   - "GET /v1/admin/audit-events returns a chainIntegrityReport with broken or gap_suspected rows"
+  - "an audit write fails with a database error that begins lenny_audit_immutability: INSERT rejected;"
 tags:
   - audit
   - compliance
@@ -48,6 +49,8 @@ Read the `chainIntegrityReport.summary` counts and the per-row `chainIntegrity` 
 - **`redacted_gdpr`** — a row was rewritten in place by the §12.8 `DeleteByUser` PII redaction step under GDPR Article 17. This is authorized only when the corresponding signed `RedactionReceipt` is present and its signature verifies; the verifier raises `broken` otherwise.
 - **`broken`** — a mismatch not attributable to a known outage or a receipted redaction. Treat this as a potential tamper event and escalate.
 
+Each `audit_log` row stores its own hash in the `row_hash` column, which no database role can change, and every verifier compares the hash it recomputes from a row's columns with that row's `row_hash`. A rewrite of a row's payload without a matching redaction receipt therefore reads `broken` at the rewritten row itself, wherever it sits in the chain, including the tenant's newest row and a `gdpr.*` row kept before the start of the link checks. The `broken` row is the rewritten row, rather than the row after it.
+
 The verifiers check links from the tenant's first row that is not a `gdpr.*` row. A retention sweep deletes only rows before that row, so the first row after the rows the sweep removed, and a `gdpr.*` row it kept among them, read as `verified`. A removal of rows before that row, by the sweep or by a database role that holds `DELETE`, is not detectable in the chain; compare with the SIEM copy when one is configured.
 
 ### Step 2 — Confirm the outage boundary for a gap or rechain verdict
@@ -68,7 +71,25 @@ For a `broken` verdict, recompute the chain against the canonical Postgres tuple
 GET /v1/admin/audit-events/<sequence_number>?format=raw-canonical
 ```
 
-Compare the recomputed hash against the stored `prev_hash` of the next row. If the platform has an external SIEM configured (`audit.siem.endpoint`), compare the Postgres rows against the independent SIEM copy: a database superuser can alter Postgres but cannot alter the SIEM stream, so a divergence localizes the tampered rows.
+Compare the recomputed hash against the row's stored `row_hash` and against the stored `prev_hash` of the next row. A recomputed hash that differs from the row's own `row_hash` places the change in that row. If the platform has an external SIEM configured (`audit.siem.endpoint`), compare the Postgres rows against the independent SIEM copy: a database superuser can alter Postgres but cannot alter the SIEM stream, so a divergence localizes the tampered rows.
+
+### Step 4 — Read a refused audit INSERT
+
+The `lenny_audit_immutability` trigger checks every INSERT into `audit_log` under the tenant's audit advisory lock, for every database role and also in erasure mode. A refused INSERT writes nothing: its transaction rolls back and the audit write fails with a database error whose message begins `lenny_audit_immutability: INSERT rejected;` and names the check that refused it. The gateway's own appends hold the lock across the tail read and the INSERT, so in normal operation the trigger refuses none of them, and a refusal points to a writer that bypassed the lock, to a defect, or to a clock or configuration problem. Search the gateway logs and the Postgres server log for the message. The message texts below are illustrative; the check each one names is the stable part.
+
+| Message names | Meaning | What to check |
+|:--|:--|:--|
+| `prev_hash does not link to the row_hash of tail row N` | The new row's `prev_hash` is not the `row_hash` of the tenant's tail row `N`. The trigger refused a fork of the chain. | Find the writer: a client that connects to the database outside the gateway, or a gateway defect that read the tail without the lock. Treat a writer outside the gateway as a potential tamper attempt. |
+| `prev_hash of the first row is not the genesis sentinel` | The tenant holds no row, and the new row's `prev_hash` is not the genesis sentinel. | The same as the row above. |
+| `sequence_number N is not above tail row M` | The new row would sit at or before the tenant's tail row `M`. The trigger refused a row written anywhere but after the tail, such as a reinsertion at an earlier position. | Find the writer, as above. |
+| `created_at ... is more than S seconds ahead of the database clock` | The new row's `created_at` is more than `audit.maxCreatedAtSkewSeconds` (default 300) seconds ahead of the database clock at the INSERT. | Compare the clocks of the writing gateway replica and the database, and correct the one that is wrong; the [gateway-clock-drift](gateway-clock-drift.md) runbook covers the gateway side. The setting covers the expected clock difference; raising it lengthens how long a row with a future `created_at` can hold the retention sweep. |
+| `sequence_number N is above the last value M of the tenant's audit sequence` | The new row's sequence number lies ahead of the tenant's audit sequence, which would leave every later append of the tenant refused. | Find the writer, as above; a writer that inserts rows without drawing `nextval` on the tenant's sequence is outside the gateway. |
+| `the audit sequence of tenant T does not exist` or `has handed out no value` | The tenant's audit sequence, which tenant creation provisions, is missing, or no append has drawn from it. | Check that tenant creation provisioned the sequence; the gateway's own appends draw `nextval` before the INSERT. |
+| `the transaction is not READ COMMITTED` | The writer inserted in a `REPEATABLE READ` or `SERIALIZABLE` transaction, whose snapshot could hide rows committed while it waited for the lock. The gateway writes audit rows only in `READ COMMITTED` transactions. | Find the writer, as above. |
+| `created_at ... is not finite` | The new row's `created_at` is `infinity` or `-infinity`. | Find the writer, as above. |
+| `audit_integrity_settings holds no max_created_at_skew_seconds` | The settings row the trigger reads the bound from is missing, so the trigger refuses every audit INSERT. | Run the `lenny-migrate` Job again with `helm upgrade`; `lenny-migrate up` writes the row from `audit.maxCreatedAtSkewSeconds`, and only the migration role holds a privilege on that table. |
+
+A database superuser can disable or replace the trigger. The gateway's startup check and the periodic integrity check report an audit trigger that is disabled, no longer fires on INSERT, has lost its INSERT checks, or no longer puts `pg_temp` last in its `search_path`.
 
 ## Remediation
 

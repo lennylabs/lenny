@@ -559,7 +559,7 @@ Unlike the other commands in this section, the `lenny-ctl audit` family targets 
 | `lenny-ctl audit summary --since <time>` | Aggregate counts (by caller kind, operation ID, severity) | `platform-admin` |
 | `lenny-ctl audit retranslate <id> [--translator-version <semver>]` | Retry OCSF translation on a `retry_pending` or `dead_lettered` row | `platform-admin` |
 | `lenny-ctl audit chain-verify --partition <YYYY-MM>` | Re-hash a partition's records and verify the `prev_hash` chain end-to-end | `platform-admin` |
-| `lenny-ctl audit drop-partition <partition> --force --acknowledge-data-loss` | Force-drop an audit partition held by the SIEM delivery guard — permanently discards any events not yet forwarded. The drop deletes past-retention rows only up to the tenant's first non-`gdpr.*` row that is still inside the retention window, so a past-retention row after it stays. | `platform-admin` |
+| `lenny-ctl audit drop-partition <partition> --force --acknowledge-data-loss` | Force-drop an audit partition held by the SIEM delivery guard — permanently discards any events not yet forwarded. The drop deletes past-retention rows only up to the tenant's first non-`gdpr.*` row that is still inside the retention window, so a past-retention row after it stays. The drop never deletes the tenant's newest row. | `platform-admin` |
 
 ### Drift detection (`lenny-ctl drift`)
 
