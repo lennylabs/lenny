@@ -198,4 +198,3 @@ func TestTheRowHashExemptionCoversOneColumnOfOneMigration(t *testing.T) {
 		t.Error("another NOT NULL column in 0211 is not reported")
 	}
 }
-
