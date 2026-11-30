@@ -1,9 +1,10 @@
 ---
 id: ERASE-I17
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0176.S5
 ---
 
 # The fail-open accumulator of another replica can restore an erased user's Redis counter after the erasure completed
@@ -28,3 +29,5 @@ When the erased user's sessions were served on a replica other than the one that
 ## Suggested resolution
 
 Options: (a) the reconcile reads the user's marker and completed erasure jobs on the primary before each per-user restore, as the periodic checkpoint's write transaction does, and skips a user whose processing is restricted or whose erasure job completed at or after the start of the accumulated window (recommended, because it reuses the fence of step 0176.S4 and needs no cross-replica protocol); (b) fan the accumulator's `DeleteByUser` out to every replica with an acknowledgement the erasure job waits on before it verifies, as ERASE-I4 suggests for the billing buffer; (c) state the residue in §12.8 *Periodic writers.*
+
+Decision 12 of change 0176, the owner's answer to O10 in chat on 2026-11-29 ("EW-11: ok"), chose (a). Step 0176.S5 builds it.
