@@ -25,3 +25,5 @@ On a Redis recovery edge every replica runs one primary transaction, with a shar
 ## Suggested resolution
 
 Read the fence for a tenant's users in one transaction, as `WriteUnlessRestricted` groups its writes per tenant: the `users` rows `WHERE subject = ANY($2) FOR SHARE` and the completed `erasure_jobs` of that set, with each window's cutoff applied in Go.
+
+Under decision 13 of change 0176 (2026-11-29), step 0176.S6 writes each per-user window to Redis inside the transaction that reads its fence, so the erasure's `Start` and `Complete` wait for the write. A per-tenant read keeps that order only when its transaction stays open across the Redis writes of the users it locks, which holds several users' rows for several Redis calls.

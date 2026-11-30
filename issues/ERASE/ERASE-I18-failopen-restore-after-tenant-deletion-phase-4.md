@@ -18,6 +18,7 @@ requirements: []
 - `cmd/lenny-gateway/quota_erasure_wiring.go`, `buildQuotaEraser`: Phase 4's `DeleteByTenant` on the `failopen_accumulator` backend clears only the accumulator of the replica that runs it.
 - `pkg/quota/quotacheckpoint/service.go`, `Reconcile` with `AllTenants`, calls no `TenantExists`, and `reconcileNoCheckpointWindows` restores each window of `FailOpen.Snapshot`, the tenant rollup included.
 - `pkg/quota/quotacheckpoint/pgstore/pgstore.go`, `RestoreFenced`, reads the user's row and erasure jobs and no tenant state. Tenant deletion restricts no user, and Phase 4 deletes the tenant's `users` rows (ERASE-I11).
+- Change 0170 replaces the restore with the rebuild after a Redis loss and the flush of fail-open sums, whose fences under its decision 87 (2026-11-29) read the user's row and erasure jobs and no tenant state, so the answer to this issue also applies to those writers (noted on 2026-11-29).
 
 ## Gap
 

@@ -19,6 +19,7 @@ requirements: []
 - `pkg/quota/quotacheckpoint/pgstore/pgstore.go`, `WriteUnlessRestricted`, reads the user marker and no tenant marker, and writes the per-tenant rollup row unconditionally.
 - `pkg/billing/billingcheckpoint/billingcheckpoint.go`, `Checkpoint`, appends through `billingfanout.Emitter`, whose slow appends go to the failover tiers and are flushed later.
 - The completed-erasure check of the periodic quota checkpoint (step 0176.S4) serializes with the job's completion through the lock on the user row, so it holds only for a user with a registry row; a Phase 4 deletion of the tenant's `users` rows leaves the per-user rows of a pass in progress unfenced (found by the reviews of step 0176.S4 on 2026-11-29).
+- Change 0170 replaces the periodic quota checkpoint with the `budget_checkpoints` writer, whose fences under its decision 87 (2026-11-29) read the user's row and erasure jobs and no tenant state, so the answer to this issue also applies to that writer (noted on 2026-11-29).
 
 ## Gap
 
