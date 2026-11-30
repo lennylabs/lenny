@@ -1,9 +1,11 @@
 ---
 id: GATE-I34
-status: open
+status: closed
 kind: test-gap
 severity: low
 requirements: []
+closed: fixed
+closed-by: fix/gate-i34-sanitized-fuzz-required
 ---
 
 # The supervisor fuzz driver falls back to an unsanitized build without a record
@@ -30,3 +32,9 @@ This needs the owner's decision on how strict the gate is about the sanitized bu
 1. Record and require (recommended). The fuzz target writes the flag set it chose next to the driver, the test logs it, and the test fails when it runs in the gate image (`LENNY_GATE_IMAGE` set) and the fallback was chosen. Outside the gate image the fallback stays allowed and is logged.
 2. Record only. The fuzz target writes the flag set it chose, and the test logs it without failing.
 3. Keep the current behavior and close the issue as declined.
+
+## Resolution
+
+The owner chose option 1 in chat on 2026-11-30, "LS-17 and GS-26: go with your recommendation", where GS-26 is this issue on the M3 readiness decision page.
+
+Branch `fix/gate-i34-sanitized-fuzz-required` makes the fuzz target of `supervisor/Makefile` write the flag set it chose to `$(OUT)/fuzz.flags` once the driver links, and keep the sanitizer check's output in `$(OUT)/fuzz.sancheck.log` when the check fails. `ReadFuzzBuild` and `RequireSanitizedFuzz` in `tests/testinfra/supervisorbuild/fuzzbuild.go` read that record. `TestRuntimeSupervisorBoundedFuzz_spec_28_5_3` fails when the record is missing or empty, logs the flag set, and fails when `LENNY_GATE_IMAGE` is set and the build chose the fallback, printing the check's output. `lenny-test gate`, `lenny-test gate --rerun-failed`, and `lenny-test run --container` set that variable in every container of the gate image (`gateDockerRunArgs` in `cmd/lenny-test/cmd_gate.go`). Outside the gate image the fallback is allowed and logged. `TESTING.md` describes the record and the check beside the gate container's options.
