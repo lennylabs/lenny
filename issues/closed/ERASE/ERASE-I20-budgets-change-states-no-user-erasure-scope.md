@@ -1,9 +1,11 @@
 ---
 id: ERASE-I20
-status: open
+status: closed
 kind: question
 severity: medium
 requirements: []
+closed: fixed
+closed-by: 0170
 ---
 
 # Change 0170 does not state what user erasure deletes of budget data
@@ -24,3 +26,5 @@ No change states which of these records user erasure deletes, pseudonymizes, or 
 ## Suggested resolution
 
 The owner decides the erasure scope of budget data, and a records step writes it into 0170's design, its "Specification changes" section (the §12.8 erasure scope table and `DeleteByUser` step 6), and its tests. Options: (a) the `QuotaStore` step deletes every principal budget of the user with its counters, checkpoints, periods, and adjustments, deletes the counters, checkpoints, and adjustments of every `per: user` partition of the user, rewrites the partition key in closed `budget_periods` rows to the erasure pseudonym, and pseudonymizes `external_charges.owner`, and the verification checks each (recommended); (b) the same deletions, with closed periods and charges deleted rather than pseudonymized; (c) state that budget data is kept and why.
+
+The owner chose that resolution on 2026-11-29 (EW-14, option (a)). Decision 88 of change 0170 records it, "BG-9" **User erasure.** (**What the step deletes.** and **Verification.**) and BGR-16 of 0170's design state it, and steps 0170.S1 and 0170.S6 build it. The budget data the decision does not name is issue ERASE-I25.
