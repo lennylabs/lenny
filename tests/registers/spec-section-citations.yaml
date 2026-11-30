@@ -44,7 +44,7 @@ packages:
     - package: cmd/lenny-gateway
       count: 1538
     - package: cmd/lenny-migrate
-      count: 4
+      count: 6
     - package: cmd/lenny-ocsf-mapping-gen
       count: 1
     - package: cmd/lenny-ops
@@ -132,7 +132,7 @@ packages:
     - package: pkg/alerting/inproceval
       count: 7
     - package: pkg/alerting/rules
-      count: 116
+      count: 118
     - package: pkg/api/errorclassify
       count: 86
     - package: pkg/api/openapi
@@ -150,17 +150,17 @@ packages:
     - package: pkg/audit/adminaudit
       count: 2
     - package: pkg/audit/auditretention
-      count: 12
+      count: 19
     - package: pkg/audit/auditscope
       count: 2
     - package: pkg/audit/auditstore
-      count: 78
+      count: 83
     - package: pkg/audit/auditstore/auditbatch
       count: 7
     - package: pkg/audit/deploymentconfigstore
       count: 3
     - package: pkg/audit/integrity
-      count: 68
+      count: 73
     - package: pkg/audit/jcs
       count: 4
     - package: pkg/audit/jwtaudit
@@ -572,7 +572,7 @@ packages:
     - package: pkg/gateway/replica/gatewayleader
       count: 4
     - package: pkg/gateway/replica/gatewaymetrics
-      count: 197
+      count: 199
     - package: pkg/gateway/replica/pdbwatcher
       count: 7
     - package: pkg/gateway/replica/tlsprobe
@@ -846,7 +846,7 @@ packages:
     - package: pkg/sandbox/state
       count: 5
     - package: pkg/schemamigrate
-      count: 7
+      count: 13
     - package: pkg/session/interactionstore
       count: 12
     - package: pkg/session/interactionstore/pgstore
@@ -1004,7 +1004,7 @@ packages:
     - package: tests/component/auditintegrity
       count: 5
     - package: tests/component/auditstore
-      count: 74
+      count: 97
     - package: tests/component/breakers
       count: 3
     - package: tests/component/controllers
@@ -1034,7 +1034,7 @@ packages:
     - package: tests/component/lifecycle
       count: 9
     - package: tests/component/migrations
-      count: 92
+      count: 94
     - package: tests/component/observability
       count: 17
     - package: tests/component/opsaudit

@@ -16,6 +16,7 @@ requirements: []
 
 - `pkg/audit/chain.go`: `GenesisPrevHash` is 64 zeros, and `sealAndInsert` in `pkg/audit/auditstore/auditstore.go` stamps it on the first row of every tenant's chain.
 - `Chain.Verify`, `Chain.VerifyRows`, and `verifyChainWindow` in `pkg/audit/integrity/continuity.go` compare the first row's `prev_hash` with `GenesisPrevHash`.
+- Since step 0180.S3, the `lenny_audit_immutability` trigger of migration 0211 refuses a tenant's first row unless its `prev_hash` is the all-zero sentinel, so a change to a per-tenant genesis link also changes the trigger, or every tenant's first append is refused.
 - `pkg/tenancy/tenantstore/pgstore/pgstore.go` generates and stores `tenants.genesis_nonce`, and no audit code reads it to derive a genesis hash.
 - Found while building step 0180.S1 on 2026-11-27, reading the code the model maps. The model treats the genesis link as a constant and does not depend on its value.
 

@@ -15,6 +15,7 @@ type breakerUpgradeMetrics struct {
 	circuitBreakerOpen             *prometheus.GaugeVec
 	poolDrainingSessions           *prometheus.GaugeVec
 	auditPartitionDropBlocked      *prometheus.GaugeVec
+	auditRetentionHeldRows         *prometheus.GaugeVec
 	runtimeUpgradeState            *prometheus.GaugeVec
 	runtimeUpgradePhaseDuration    *prometheus.GaugeVec
 	runtimeUpgradeDrainingSessions *prometheus.GaugeVec
@@ -70,6 +71,18 @@ func newBreakerUpgradeMetrics(reg *prometheus.Registry) (breakerUpgradeMetrics, 
 		Name: "lenny_audit_partition_drop_blocked",
 		Help: "1 when an audit-partition drop is blocked by SIEM lag, labelled by partition (read by AuditPartitionDropBlocked).",
 	}, []string{"partition"})
+	if err != nil {
+		return m, err
+	}
+	// The rows older than the
+	// retention cutoff that are not gdpr.* and that the sweep kept, other
+	// than the tenant's newest row, labelled by tenant_id. Set by the
+	// auditretention pruner after each sweep of a tenant; the §16.5
+	// AuditRetentionHeld alert reads it.
+	auditRetentionHeldRows, err := metrics.NewGauge(prometheus.GaugeOpts{
+		Name: "lenny_audit_retention_held_rows",
+		Help: "Audit rows past the retention cutoff that the retention sweep keeps, other than the newest row, labelled by tenant_id (read by AuditRetentionHeld).",
+	}, []string{"tenant_id"})
 	if err != nil {
 		return m, err
 	}
@@ -154,6 +167,7 @@ func newBreakerUpgradeMetrics(reg *prometheus.Registry) (breakerUpgradeMetrics, 
 		circuitBreakerOpen,
 		poolDrainingSessions,
 		auditPartitionDropBlocked,
+		auditRetentionHeldRows,
 		runtimeUpgradeState,
 		runtimeUpgradePhaseDuration,
 		runtimeUpgradeDrainingSessions,
@@ -169,6 +183,7 @@ func newBreakerUpgradeMetrics(reg *prometheus.Registry) (breakerUpgradeMetrics, 
 	m.circuitBreakerOpen = circuitBreakerOpen
 	m.poolDrainingSessions = poolDrainingSessions
 	m.auditPartitionDropBlocked = auditPartitionDropBlocked
+	m.auditRetentionHeldRows = auditRetentionHeldRows
 	m.runtimeUpgradeState = runtimeUpgradeState
 	m.runtimeUpgradePhaseDuration = runtimeUpgradePhaseDuration
 	m.runtimeUpgradeDrainingSessions = runtimeUpgradeDrainingSessions

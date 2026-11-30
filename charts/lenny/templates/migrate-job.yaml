@@ -26,6 +26,13 @@ exists, so a secretKeyRef cannot resolve at hook time.
 {{- $hasPg := and $pg $pg.dsn (ne $pg.dsn "") -}}
 {{- $m := .Values.migrate -}}
 {{- if and $m.enabled $hasPg }}
+{{- /* spec: §11.7 — audit.maxCreatedAtSkewSeconds lies between 1 and 86400
+       seconds (change 0180, decision 15); lenny-migrate refuses any other
+       value, so the render refuses it first. */ -}}
+{{- $skew := .Values.audit.maxCreatedAtSkewSeconds | int64 }}
+{{- if or (lt $skew 1) (gt $skew 86400) }}
+{{- fail (printf "audit.maxCreatedAtSkewSeconds must lie between 1 and 86400, got %v" .Values.audit.maxCreatedAtSkewSeconds) }}
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -60,6 +67,9 @@ spec:
           image: {{ include "lenny.componentImage" (dict "root" $ "name" "lenny-migrate" "image" $m.image) | quote }}
           imagePullPolicy: {{ $m.image.pullPolicy }}
           args:
+            # §11.7: the bound the lenny_audit_immutability trigger applies
+            # to an audit row's created_at ahead of the database clock.
+            - --audit-max-created-at-skew-seconds={{ $skew }}
             - up
           env:
             - name: LENNY_POSTGRES_DSN

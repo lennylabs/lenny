@@ -275,7 +275,7 @@ var spec165WarningAlerts = []string{
 	"WarmPoolIdleCostHigh", "PodClaimOrphanRateHigh", "OrphanTasksPerTenantHigh",
 	"EtcdQuotaNearLimit", "EtcdWriteLatencyHigh", "ControllerWorkQueueDepthHigh", "WorkspaceSealStuck",
 	"InboxDrainFailure", "DurableInboxRedisUnavailable", "FinalizerStuck", "DedicatedDNSDegraded",
-	"AuditSIEMDeliveryLag", "AuditPartitionDropBlocked", "WarmPoolBootstrapping", "PoolSecurityDegraded",
+	"AuditSIEMDeliveryLag", "AuditPartitionDropBlocked", "AuditRetentionHeld", "WarmPoolBootstrapping", "PoolSecurityDegraded",
 	"CRDSSAConflictStuck",
 	"ExperimentTargetingCircuitOpen", "LLMUpstreamEgressAnomaly", "TokenUsageAnomaly",
 	"InterceptorMTLSHandshakeFailure",

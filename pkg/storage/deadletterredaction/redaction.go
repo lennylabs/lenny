@@ -185,9 +185,13 @@ func (s *Service) redactRow(ctx context.Context, tenantID, erasureJobID string, 
 	redactedAt := audit.ReceiptTimestamp(s.clock())
 	newPayload := audit.BuildRedactedPayload(row.EventType, errorClass, redactedAt)
 
-	// The pre-redaction content hash is the row's derived hash; the
-	// post-redaction hash is computed over the redacted canonical tuple.
-	originalHash := row.Hash
+	// The pre-redaction hash is recomputed from the row's columns as read,
+	// not taken from its stored row_hash, so the receipt cross-checks the
+	// stored hash: a row whose payload was rewritten before this redaction
+	// gets a receipt whose original_hash differs from its row_hash, and the
+	// verifiers read it broken. The post-redaction hash is computed over the
+	// redacted canonical tuple.
+	originalHash := audit.ComputeHash(row)
 	redactedRow := row
 	redactedRow.Payload = newPayload
 	newHash := audit.ComputeHash(redactedRow)

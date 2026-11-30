@@ -265,9 +265,8 @@ func TestReceiptCheckSurfacesDropChainRewriteBoundary(t *testing.T) {
 		t.Errorf("pkg/alerting/rules/rules.go AuditRedactionReceiptMissing Description not reconciled to the original_hash check")
 	}
 	redaction := readRepoFile(t, root, "pkg", "audit", "integrity", "redaction.go")
-	if !strings.Contains(redaction, "match of the receipt's original_hash against the redacted row's") ||
-		!strings.Contains(redaction, "preserved pre-redaction hash are performed by external verifiers") {
-		t.Errorf("pkg/audit/integrity/redaction.go external-verifier comment not reconciled to the original_hash match")
+	if !strings.Contains(redaction, "whose original_hash equals the row's stored row_hash") {
+		t.Errorf("pkg/audit/integrity/redaction.go receipt check comment not reconciled to the original_hash match against the stored row_hash")
 	}
 
 	// The three generated renders must carry the reconciled catalog string

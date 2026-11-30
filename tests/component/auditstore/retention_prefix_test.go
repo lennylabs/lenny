@@ -68,13 +68,14 @@ func TestRetentionSweepLeavesNoHoleAfterTheFirstRowItKeeps(t *testing.T) {
 		t.Fatalf("Verify after the sweep = %+v, %v; want verified", res, err)
 	}
 
-	// Once row 2 and row 4 age out, the next sweep deletes the prefix.
+	// Once row 2 and row 4 age out, the next sweep deletes the prefix and
+	// keeps the newest row, row 5, whatever its age (decision 10).
 	later := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	if n, err := store.PruneRetention(ctx, "acme", auditstore.PruneOptions{GeneralCutoff: later, Force: true}); err != nil || n != 4 {
-		t.Fatalf("the later sweep deleted %d rows, %v; want 4", n, err)
+	if n, err := store.PruneRetention(ctx, "acme", auditstore.PruneOptions{GeneralCutoff: later, Force: true}); err != nil || n != 3 {
+		t.Fatalf("the later sweep deleted %d rows, %v; want 3", n, err)
 	}
-	if seqs := remainingSeqs(t, ctx, store, "acme"); len(seqs) != 0 {
-		t.Fatalf("remaining seqs after the later sweep = %v, want none", seqs)
+	if seqs := remainingSeqs(t, ctx, store, "acme"); !equalSeqs(seqs, []uint64{5}) {
+		t.Fatalf("remaining seqs after the later sweep = %v, want [5], the newest row", seqs)
 	}
 }
 
