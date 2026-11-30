@@ -426,6 +426,8 @@ If the SIEM forwarder is stalled and audit partitions are being held:
 lenny-ctl audit drop-partition <partition-name> --force --acknowledge-data-loss
 ```
 
+The forced drop deletes past-retention rows only up to the tenant's first non-`gdpr.*` row that is still inside the retention window, because the chain verifiers need every row after that row. A past-retention row after it stays until the younger rows before it age out, and the SIEM held-row count no longer counts it.
+
 ---
 
 ## Diagnostic Commands Quick Reference

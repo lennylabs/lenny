@@ -73,10 +73,10 @@ func buildChainSeqs(tenantID string, seqs []uint64) []audit.Row {
 }
 
 func TestVerifyChainWindowEmptyAndFullVerified(t *testing.T) {
-	if res, _ := verifyChainWindow("acme", nil); res.Integrity != audit.ChainVerified {
+	if res, _ := verifyChainWindow("acme", nil, 0); res.Integrity != audit.ChainVerified {
 		t.Errorf("empty window = %q, want verified", res.Integrity)
 	}
-	res, _ := verifyChainWindow("acme", buildChain("acme", 5))
+	res, _ := verifyChainWindow("acme", buildChain("acme", 5), 1)
 	if res.Integrity != audit.ChainVerified {
 		t.Errorf("intact full chain = %q (%s), want verified", res.Integrity, res.Detail)
 	}
@@ -89,7 +89,7 @@ func TestVerifyChainWindowEmptyAndFullVerified(t *testing.T) {
 func TestVerifyChainWindowPartialDoesNotAssertGenesis(t *testing.T) {
 	full := buildChain("acme", 10)
 	window := full[5:] // sequences 6..10; window[0].PrevHash != genesis.
-	res, _ := verifyChainWindow("acme", window)
+	res, _ := verifyChainWindow("acme", window, 1)
 	if res.Integrity != audit.ChainVerified {
 		t.Errorf("partial window = %q (%s), want verified — genesis must not be asserted on a windowed head", res.Integrity, res.Detail)
 	}
@@ -108,7 +108,7 @@ func TestVerifyChainWindowCommittedRowRemovalIsBroken(t *testing.T) {
 	// Drop the committed sequence 4: rows now run 1,2,3,5,6, but row 5's
 	// stored prev_hash still links to the removed row 4.
 	gapped := append(append([]audit.Row{}, full[:3]...), full[4:]...)
-	res, gap := verifyChainWindow("acme", gapped)
+	res, gap := verifyChainWindow("acme", gapped, 1)
 	if res.Integrity != audit.ChainBroken {
 		t.Fatalf("removed committed row = %q, want broken", res.Integrity)
 	}
@@ -140,7 +140,7 @@ func TestVerifyChainWindowBenignNextvalGapNotBroken(t *testing.T) {
 	// nextval allocated 4 but its transaction rolled back, so the committed
 	// chain runs 1,2,3,5,6 with row 5 linking to the committed tail row 3.
 	rows := buildChainSeqs("acme", []uint64{1, 2, 3, 5, 6})
-	res, gap := verifyChainWindow("acme", rows)
+	res, gap := verifyChainWindow("acme", rows, 1)
 	if res.Integrity != audit.ChainVerified {
 		t.Fatalf("benign nextval-rollback gap = %q (%s), want verified — an intact-link sequence gap is not a broken chain", res.Integrity, res.Detail)
 	}
@@ -160,7 +160,7 @@ func TestVerifyChainWindowBenignNextvalGapNotBroken(t *testing.T) {
 func TestVerifyChainWindowBenignNextvalGapPartialWindow(t *testing.T) {
 	// A window of committed rows 12,13,15,16 (nextval skipped 14).
 	rows := buildChainSeqs("acme", []uint64{12, 13, 15, 16})
-	res, gap := verifyChainWindow("acme", rows)
+	res, gap := verifyChainWindow("acme", rows, 1)
 	if res.Integrity != audit.ChainVerified {
 		t.Fatalf("partial-window benign gap = %q (%s), want verified", res.Integrity, res.Detail)
 	}
@@ -186,7 +186,7 @@ func TestVerifyChainWindowDroppedBatchBufferedLossNotBroken(t *testing.T) {
 	// commit was lost to a crash, so the committed chain runs
 	// 1,2,3,4,9,10 and row 9 links to the committed tail row 4.
 	rows := buildChainSeqs("acme", []uint64{1, 2, 3, 4, 9, 10})
-	res, gap := verifyChainWindow("acme", rows)
+	res, gap := verifyChainWindow("acme", rows, 1)
 	if res.Integrity != audit.ChainVerified {
 		t.Fatalf("dropped-batch buffered-loss gap = %q (%s), want verified — an intact-link gap is not a broken chain and buffered T2 loss is unsignaled", res.Integrity, res.Detail)
 	}
@@ -206,7 +206,7 @@ func TestVerifyChainWindowTamperAcrossGap(t *testing.T) {
 	rows := buildChainSeqs("acme", []uint64{1, 2, 4, 5})
 	rows[2].Payload = json.RawMessage(`{"seq":4,"tampered":true}`)
 	rows[2].Hash = audit.ComputeHash(rows[2])
-	res, gap := verifyChainWindow("acme", rows)
+	res, gap := verifyChainWindow("acme", rows, 1)
 	if res.Integrity != audit.ChainBroken {
 		t.Fatalf("tamper across gap = %q, want broken", res.Integrity)
 	}
@@ -228,7 +228,7 @@ func TestVerifyChainWindowLinkBreakOnTamper(t *testing.T) {
 	// prev_hash pointing at the pre-tamper row 3.
 	chain[2].Payload = json.RawMessage(`{"i":3,"tampered":true}`)
 	chain[2].Hash = audit.ComputeHash(chain[2])
-	res, gap := verifyChainWindow("acme", chain)
+	res, gap := verifyChainWindow("acme", chain, 1)
 	if res.Integrity != audit.ChainBroken {
 		t.Fatalf("tampered chain = %q, want broken", res.Integrity)
 	}
@@ -245,7 +245,7 @@ func TestVerifyChainWindowLinkBreakOnTamper(t *testing.T) {
 func TestVerifyChainWindowGenesisBreak(t *testing.T) {
 	chain := buildChain("acme", 3)
 	chain[0].PrevHash = "deadbeef" // not the genesis sentinel
-	res, _ := verifyChainWindow("acme", chain)
+	res, _ := verifyChainWindow("acme", chain, 1)
 	if res.Integrity != audit.ChainBroken {
 		t.Fatalf("bad genesis = %q, want broken", res.Integrity)
 	}
@@ -259,8 +259,110 @@ func TestVerifyChainWindowGenesisBreak(t *testing.T) {
 // adjacent pair to link-check, so it verifies.
 func TestVerifyChainWindowSingleRowWindow(t *testing.T) {
 	full := buildChain("acme", 4)
-	res, _ := verifyChainWindow("acme", full[3:]) // just sequence 4
+	res, _ := verifyChainWindow("acme", full[3:], 1) // just sequence 4
 	if res.Integrity != audit.ChainVerified {
 		t.Errorf("single-row window = %q, want verified", res.Integrity)
+	}
+}
+
+// TestVerifyChainWindowStartsAtTheFirstOrdinaryRow pins decisions 3 and 8
+// of change 0180 on the window check: the link checks start at the
+// tenant's first row that is not a gdpr.* row, read with the window. A
+// kept gdpr.* row before it, beside rows the retention sweep removed, is
+// not link-checked; the start row carries the genesis sentinel only at
+// sequence number 1; a row after the start that does not link is broken.
+//
+// spec: §11.7 (Audit Logging), §12.3 (Postgres HA Requirements), §16.4 (Logging)
+func TestVerifyChainWindowStartsAtTheFirstOrdinaryRow(t *testing.T) {
+	gdprAt := func(rows []audit.Row, seqs ...uint64) []audit.Row {
+		// Rebuild the chain with the listed rows as gdpr.* rows, so each
+		// row's hash and its successor's link reflect the event type.
+		set := map[uint64]bool{}
+		for _, s := range seqs {
+			set[s] = true
+		}
+		var prev audit.Row
+		for i := range rows {
+			if set[rows[i].Seq] {
+				rows[i].EventType = "gdpr.erasure_deadletter_redacted"
+			}
+			if i > 0 {
+				rows[i].PrevHash = audit.LinkHash(prev)
+			}
+			rows[i].Hash = audit.ComputeHash(rows[i])
+			prev = rows[i]
+		}
+		return rows
+	}
+	drop := func(rows []audit.Row, seqs ...uint64) []audit.Row {
+		set := map[uint64]bool{}
+		for _, s := range seqs {
+			set[s] = true
+		}
+		var out []audit.Row
+		for _, r := range rows {
+			if !set[r.Seq] {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	cases := []struct {
+		name   string
+		rows   []audit.Row
+		start  uint64
+		broken uint64
+	}{
+		{
+			name:  "a kept gdpr row among swept rows",
+			rows:  drop(gdprAt(buildChain("acme", 5), 2), 1, 3),
+			start: 4,
+		},
+		{
+			name:  "the first row left by a sweep",
+			rows:  drop(buildChain("acme", 5), 1, 2, 3),
+			start: 4,
+		},
+		{
+			name:  "a chain of kept gdpr rows alone",
+			rows:  drop(gdprAt(buildChain("acme", 5), 2, 4), 1, 3, 5),
+			start: 0,
+		},
+		{
+			name: "a start at sequence number 1 without the sentinel",
+			rows: func() []audit.Row {
+				rows := buildChain("acme", 3)
+				rows[0].PrevHash = "deadbeef"
+				return rows
+			}(),
+			start:  1,
+			broken: 1,
+		},
+		{
+			name:   "a removal after the start",
+			rows:   drop(gdprAt(buildChain("acme", 6), 1), 4),
+			start:  2,
+			broken: 5,
+		},
+		{
+			name:   "a removal after a kept gdpr row inside the checked rows",
+			rows:   drop(gdprAt(buildChain("acme", 6), 4), 3),
+			start:  1,
+			broken: 4,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res, _ := verifyChainWindow("acme", c.rows, c.start)
+			if c.broken == 0 {
+				if res.Integrity != audit.ChainVerified {
+					t.Fatalf("window = %q (%s), want verified", res.Integrity, res.Detail)
+				}
+				return
+			}
+			if res.Integrity != audit.ChainBroken || res.BreakSeq != c.broken {
+				t.Fatalf("window = %q at %d (%s), want broken at %d", res.Integrity, res.BreakSeq, res.Detail, c.broken)
+			}
+		})
 	}
 }

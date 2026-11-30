@@ -18,6 +18,7 @@ requirements: []
 - `cmd/lenny-gateway/worker_seams.go`, `tenantsLister.ListTenants`, lists tenants with `tenantstore.ListFilter{}`, which keeps a tenant in `disabling` or `deleting`. `billingSessionLister.ListActiveSessions` and `pkg/quota/quotacheckpoint/adapters.go`, `SessionSubjectLister.ListActiveSubjects`, then list each tenant's sessions with `sessionstore.ListFilter{}`, which reads a replica, and keep every row that is not terminal.
 - `pkg/quota/quotacheckpoint/pgstore/pgstore.go`, `WriteUnlessRestricted`, reads the user marker and no tenant marker, and writes the per-tenant rollup row unconditionally.
 - `pkg/billing/billingcheckpoint/billingcheckpoint.go`, `Checkpoint`, appends through `billingfanout.Emitter`, whose slow appends go to the failover tiers and are flushed later.
+- The completed-erasure check of the periodic quota checkpoint (step 0176.S4) serializes with the job's completion through the lock on the user row, so it holds only for a user with a registry row; a Phase 4 deletion of the tenant's `users` rows leaves the per-user rows of a pass in progress unfenced (found by the reviews of step 0176.S4 on 2026-11-29).
 
 ## Gap
 

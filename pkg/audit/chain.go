@@ -162,6 +162,41 @@ func ComputeHash(r Row) string { return computeHash(r) }
 // appended row to the persisted tail.
 func LinkHash(prev Row) string { return linkHash(prev) }
 
+// gdprEventPrefix is the event-type prefix of the erasure-receipt rows,
+// which the retention sweep keeps under audit.gdprRetentionDays after it
+// has deleted the rows around them.
+const gdprEventPrefix = "gdpr."
+
+// IsGDPREvent reports whether eventType is a gdpr.* erasure-receipt event.
+func IsGDPREvent(eventType string) bool { return strings.HasPrefix(eventType, gdprEventPrefix) }
+
+// LinkCheckStart returns the index, in the sequence-ordered rows, of the
+// row the verifiers start their prev_hash link checks from: the first row
+// that is not a gdpr.* row. The retention sweep deletes only below that
+// row, so every row after it still has the row it linked to, while a
+// gdpr.* row before it may sit beside rows the sweep removed and is
+// checked alone. It returns len(rows) when every row is a gdpr.* row.
+//
+// spec: §11.7 (Audit Logging), §16.4 (Logging)
+func LinkCheckStart(rows []Row) int {
+	for i, r := range rows {
+		if !IsGDPREvent(r.EventType) {
+			return i
+		}
+	}
+	return len(rows)
+}
+
+// startLinkOK reports whether the row the link checks start from links as
+// it must: to the genesis sentinel when it is the first value of the
+// tenant's sequence, and to nothing the verifier can check otherwise,
+// because the rows before it were removed or are gdpr.* rows checked alone.
+//
+// spec: §11.7 (Audit Logging)
+func startLinkOK(row Row) bool {
+	return row.Seq != 1 || row.PrevHash == GenesisPrevHash
+}
+
 // Chain is a per-tenant append-only audit hash chain. The zero
 // value is not usable; construct with NewChain.
 type Chain struct {
@@ -285,8 +320,10 @@ type VerifyResult struct {
 //   - the content hash matches H(canonical_bytes(row)); a mismatch
 //     on a non-redacted row is ChainBroken; a mismatch on a redacted
 //     row carrying a valid receipt is ChainRedactedGDPR.
-//   - the prev_hash links to the predecessor via linkHash; a
-//     mismatch is ChainBroken.
+//   - from the row LinkCheckStart names on, the prev_hash links to
+//     the predecessor via linkHash, and the start row carries the
+//     sentinel at sequence number 1; a mismatch is ChainBroken. A
+//     gdpr.* row before the start has its content check alone.
 //
 // An empty chain is ChainVerified (nothing to break).
 func (c *Chain) Verify() VerifyResult {
@@ -298,6 +335,7 @@ func (c *Chain) Verify() VerifyResult {
 	}
 
 	redactionSeen := false
+	start := LinkCheckStart(c.rows)
 	for i, row := range c.rows {
 		// Cross-tenant rows must never appear in a tenant chain.
 		if row.TenantID != c.tenantID {
@@ -315,23 +353,26 @@ func (c *Chain) Verify() VerifyResult {
 		if detail != "" {
 			return VerifyResult{Integrity: ChainBroken, BreakSeq: row.Seq, Detail: detail}
 		}
-		// Link check. The genesis row links to the sentinel; every
-		// other row links to its predecessor's stored Hash. The check
-		// runs through a receipted redaction too: the redaction
-		// rewrites only the payload columns and keeps the predecessor's
-		// pre-redaction Hash, which the successor's prev_hash still
-		// carries, so a successor that does not link marks a removed
-		// or rewritten row even after a redaction (F-25.9.22).
-		// spec: §12.8 (OCSF dead-letter PII redaction); §11.7.
-		if i == 0 {
-			if row.PrevHash != GenesisPrevHash {
+		// Link check, from the first row that is not a gdpr.* row: a
+		// row before it is checked alone, the start row links to the
+		// sentinel only at sequence number 1, and every later row links
+		// to its predecessor's stored Hash. The check runs through a
+		// receipted redaction too: the redaction rewrites only the
+		// payload columns and keeps the predecessor's pre-redaction Hash,
+		// which the successor's prev_hash still carries, so a successor
+		// that does not link marks a removed or rewritten row even after
+		// a redaction (F-25.9.22).
+		switch {
+		case i < start:
+		case i == start:
+			if !startLinkOK(row) {
 				return VerifyResult{
 					Integrity: ChainBroken,
 					BreakSeq:  row.Seq,
 					Detail:    fmt.Sprintf("genesis row %d prev_hash is not the sentinel", row.Seq),
 				}
 			}
-		} else if row.PrevHash != linkHash(c.rows[i-1]) {
+		case row.PrevHash != linkHash(c.rows[i-1]):
 			return VerifyResult{
 				Integrity: ChainBroken,
 				BreakSeq:  row.Seq,
@@ -364,7 +405,9 @@ func (c *Chain) Verify() VerifyResult {
 //
 // Per-row classification:
 //   - verified              — content hash matches and the row links to
-//     its predecessor (or, for the genesis row, to the sentinel).
+//     its predecessor, or is the start of the link checks
+//     (LinkCheckStart) and carries the sentinel when it is sequence
+//     number 1, or is a gdpr.* row before the start.
 //   - redacted_gdpr         — content-hash break on a §12.8-redacted row
 //     carrying a valid signed receipt; the discontinuity is lawful.
 //   - gap_suspected         — the sequence number jumps relative to the
@@ -387,15 +430,16 @@ func (c *Chain) VerifyRows() map[uint64]ChainIntegrity {
 	defer c.mu.Unlock()
 
 	out := make(map[uint64]ChainIntegrity, len(c.rows))
+	start := LinkCheckStart(c.rows)
 	for i, row := range c.rows {
-		out[row.Seq] = c.classifyRow(i, row)
+		out[row.Seq] = c.classifyRow(i, start, row)
 	}
 	return out
 }
 
-// classifyRow returns the §11.7 ChainIntegrity for the row at index i.
-// The caller holds c.mu.
-func (c *Chain) classifyRow(i int, row Row) ChainIntegrity {
+// classifyRow returns the §11.7 ChainIntegrity for the row at index i,
+// where start is the index LinkCheckStart returned. The caller holds c.mu.
+func (c *Chain) classifyRow(i, start int, row Row) ChainIntegrity {
 	if row.TenantID != c.tenantID {
 		return ChainBroken
 	}
@@ -424,11 +468,16 @@ func (c *Chain) classifyRow(i int, row Row) ChainIntegrity {
 	//
 	// spec: §11.7 (Authoritative total order); §25.9 (Chain gap detection);
 	// §12.8 (OCSF dead-letter PII redaction).
-	if i == 0 {
-		if row.PrevHash != GenesisPrevHash {
+	//
+	// A row before start is checked alone, and the start row links to the
+	// sentinel only at sequence number 1 (LinkCheckStart, startLinkOK).
+	switch {
+	case i < start:
+	case i == start:
+		if !startLinkOK(row) {
 			return ChainBroken
 		}
-	} else {
+	default:
 		prev := c.rows[i-1]
 		if row.PrevHash != linkHash(prev) {
 			return ChainBroken

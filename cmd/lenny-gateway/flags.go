@@ -830,9 +830,12 @@ func (f *gatewayFlags) registerSessionFlags() {
 	// The pipeline wait margin: user erasure and tenant deletion wait on
 	// a drained session's terminal pipeline for the budget plus this margin,
 	// which covers clock skew between replicas and a pipeline write that
-	// commits just after the budget's deadline. Nothing else reads it.
+	// commits just after the budget's deadline. The periodic quota
+	// checkpoint subtracts it from its pass start for its completed-erasure
+	// check, which compares the pass start with an erasure job's completion
+	// time taken on another replica.
 	f.terminalPipelineWaitMargin = flag.Duration("terminal-pipeline-wait-margin", envDuration("LENNY_TERMINAL_PIPELINE_WAIT_MARGIN", admin.DefaultPipelineWaitMargin),
-		"§12.8 pipeline wait margin: the time user erasure and tenant deletion add to the terminal pipeline budget (the seal window plus --stream-failure-report-timeout) while they wait for a drained session's terminal pipeline. It covers clock skew between replicas and a pipeline write that commits just after the budget's deadline, and changes no other use of the budget. Must not be negative and must not be greater than the terminal pipeline budget. Default 30s. Override via LENNY_TERMINAL_PIPELINE_WAIT_MARGIN.")
+		"§12.8 pipeline wait margin: the time user erasure and tenant deletion add to the terminal pipeline budget (the seal window plus --stream-failure-report-timeout) while they wait for a drained session's terminal pipeline. It covers clock skew between replicas and a pipeline write that commits just after the budget's deadline, and changes no other use of the budget. The periodic quota checkpoint also skips a user whose erasure job completed at or after its pass start minus this margin. Must not be negative and must not be greater than the terminal pipeline budget. Default 30s. Override via LENNY_TERMINAL_PIPELINE_WAIT_MARGIN.")
 	f.sessionPrimaryReadTimeout = flag.Duration("session-primary-read-timeout", envDuration("LENNY_SESSION_PRIMARY_READ_TIMEOUT", sessionstore.DefaultPrimaryReadTimeout),
 		"§12.3 bound on each session-row read from the Postgres primary that a one-shot decision makes (a route, a skip, or a compare-and-swap's expected value), so a primary partition bounds the read rather than stalling it until the request ends. Operator-tunable; must be positive. Default 5s. Override via LENNY_SESSION_PRIMARY_READ_TIMEOUT.")
 	f.treeArchiveCacheEntries = flag.Int("tree-archive-cache-entries", envInt("LENNY_TREE_ARCHIVE_CACHE_ENTRIES", 128),

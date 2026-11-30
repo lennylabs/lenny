@@ -1,6 +1,6 @@
 # Client-chosen upload secret
 
-Status: `In progress`, revision 3, 2026-11-27.
+Status: `In progress`, revision 4, 2026-11-29.
 
 ## Problem
 
@@ -147,12 +147,13 @@ Removed in step 0182.S2, under decisions 2 and 3:
 - The admin surface: `POST /v1/admin/upload-token-keys/rotate`, `pkg/gateway/api/admin/upload_token_keys.go` and the rotator in `tenants.go`, the `lenny-ops` tool `admin.rotate_upload_token_keys`, the audit event `platform.upload_token_key_rotated`, the OpenAPI entries, and `docs/runbooks/upload-token-key-rotation.md` with its entry in `docs/runbooks/index.md`.
 - The chaos test `tests/chaos/upload_token_keys_postgres_outage_test.go`.
 - The specification: §7.1 **Cryptographic protection:**, **Shared signing keys:**, **Rotation with a publish lead:**, **Forced rotation:**, and **Key refresh failure:**; the §12.3 **Platform signing keys.** table; the §12.9 row for `platform_signing_keys`; the §15 admin route and its §15.1 row; and the audit event.
-- The model under `tests/formal/uploadtokens/` is reduced by step 0179.S2 of change 0179 to the properties of decision 4, and FV-2 is narrowed to them.
+- The model under `tests/formal/uploadtokens/` is reduced by step 0179.S2 of change 0179 to the properties of decision 4, and FV-2 is narrowed to them. Step 0182.S2 removes `SecretConsumedOncePerUser` from its checks and states P1 per session (0179 decision 4).
 
 ### US-7 The specification
 
 - §7.1, step 8 of the normal flow and **`uploadToken` format and security properties**: the client-chosen secret, its format, its digest, the routes of US-1 and the upload phase marker, the verifier of US-4, and the client's duty to persist the secret, or a seed, with the idempotency key; the bullets of US-6 removed in step 0182.S2. **Session scope binding:** states that the row binds the secret to its session, **Issued-token binding:** becomes the digest compare, and **Persistence:** states that the session row holds the digest and that no stored response holds the secret or a reference to it. The **Session isolation response (`sessionIsolationLevel`)** paragraph no longer names `uploadToken` beside `session_id`. **Transcript as downloadable artifact:** keeps the transcript upload into a derived session, which the client authorizes with the secret whose digest it sent on derive (decision 6).
 - §7.1 states that the `session.finalize_workspace` audit row carries no material derived from the upload secret (US-3).
+- §7.1 **Single-use invalidation:** states that single use holds per session: the consumed mark refuses the secret on the session that consumed it, a digest is refused across sessions only while another session of the user is in `created` or `finalizing` (**Digest in use:**), and a client that presents a consumed secret on a later session breaks the duty of **Format:**. The current sentence, "Any subsequent attempt to use the same token returns `410 UPLOAD_TOKEN_CONSUMED`", contradicts the code. Step 0182.S2 writes it (0179 decision 4, UPLOAD-I24).
 - §7.4 **Upload authorization:** names the secret.
 - §11.5: the `422` details without `storedHash`, and `digest_in_use` among the refusals that are not stored; **Stored credentials.** in step 0182.S2, as US-6 states.
 - §12.3: the column `sessions.upload_phase` and the partial unique index of US-2; §12.3 and §12.9 as US-6 states.

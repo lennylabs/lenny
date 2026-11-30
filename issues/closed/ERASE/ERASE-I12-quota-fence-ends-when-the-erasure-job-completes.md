@@ -1,10 +1,12 @@
 ---
 id: ERASE-I12
-status: planned
+status: closed
 kind: build-gap
 severity: medium
 requirements: []
 change: 0176.S4
+closed: fixed
+closed-by: 0176.S4
 ---
 
 # The periodic quota checkpoint's fence ends when the erasure job completes, so a late write can recreate the erased user's row

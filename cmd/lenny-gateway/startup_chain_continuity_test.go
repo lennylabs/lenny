@@ -112,6 +112,14 @@ func (r *chainScanRows) Scan(dest ...any) error {
 	*dest[4].(*[]byte) = prevBytes
 	*dest[5].(*string) = row.ID
 	*dest[6].(*string) = row.EventSchemaVersion
+	if len(dest) > 7 {
+		// The start_seq column: the first row that is not a gdpr.* row.
+		var start int64
+		if i := audit.LinkCheckStart(r.rows); i < len(r.rows) {
+			start = int64(r.rows[i].Seq)
+		}
+		*dest[7].(*int64) = start
+	}
 	return nil
 }
 

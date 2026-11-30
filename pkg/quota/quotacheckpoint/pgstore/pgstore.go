@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -68,17 +69,33 @@ func (s *Store) Write(ctx context.Context, rows []quotacheckpoint.Row) error {
 // read and a marker write serialize.
 const readUserRestrictedSQL = `SELECT processing_restricted FROM users WHERE tenant_id = $1 AND subject = $2 FOR SHARE`
 
+// readCompletedErasureSQL reports whether the user has an erasure job that
+// completed at or after a time. It runs after readUserRestrictedSQL in the
+// same READ COMMITTED transaction. erasurejob/pgstore.Store.Complete writes
+// the job row and then locks the user row FOR UPDATE before it clears the
+// restriction, so a FOR SHARE read that runs while a Complete is open either
+// reads the restriction still set or blocks until Complete commits, and this
+// statement's snapshot, taken after that read returns, then includes the job
+// row Complete wrote. A user with no user row takes no lock, so the
+// ordering holds only for a user with a row; Start refuses a user without
+// one, and user erasure deletes no user row.
+const readCompletedErasureSQL = `SELECT EXISTS (
+    SELECT 1 FROM erasure_jobs
+     WHERE tenant_id = $1 AND user_id = $2 AND status = 'completed' AND completed_at >= $3)`
+
 // WriteUnlessRestricted upserts each checkpoint row as Write does, and skips
-// each per-user row whose user row has processing_restricted set. Each
-// tenant's rows run in one RLS transaction on the pool, the Postgres
-// primary, which reads a per-user row's user row FOR SHARE before it writes
-// that row. A user with no user row carries no marker and is written. A
-// failed marker read fails the tenant's transaction and is returned, so no
-// row of that tenant is written. The per-tenant rollup row names no user and
-// is written as before.
+// each per-user row whose user row has processing_restricted set, or whose
+// user has an erasure job with status completed and completed_at at or
+// after completedSince. Each tenant's rows run in one RLS transaction on the
+// pool, the Postgres primary, which reads a per-user row's user row FOR
+// SHARE and then the user's completed erasure jobs before it writes that
+// row. A user with no user row carries no marker, and the job read still
+// applies to it. A failed marker or job read fails the tenant's transaction
+// and is returned, so no row of that tenant is written. The per-tenant
+// rollup row names no user and is written as before.
 //
 // spec: §12.8 (Lifecycle fence and drain); §11.2.
-func (s *Store) WriteUnlessRestricted(ctx context.Context, rows []quotacheckpoint.Row) error {
+func (s *Store) WriteUnlessRestricted(ctx context.Context, rows []quotacheckpoint.Row, completedSince time.Time) error {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -95,6 +112,13 @@ func (s *Store) WriteUnlessRestricted(ctx context.Context, rows []quotacheckpoin
 						return err
 					}
 					if restricted {
+						continue
+					}
+					erased, err := completedErasureSince(ctx, tx, r.TenantID, r.SubjectID, completedSince)
+					if err != nil {
+						return err
+					}
+					if erased {
 						continue
 					}
 				}
@@ -123,6 +147,17 @@ func userRestricted(ctx context.Context, tx pgx.Tx, tenantID, userID string) (bo
 		return false, fmt.Errorf("quotacheckpoint/pgstore: read the processing restriction of user %q tenant %q: %w", userID, tenantID, err)
 	}
 	return restricted, nil
+}
+
+// completedErasureSince reports whether (tenantID, userID) has an erasure
+// job with status completed whose completed_at is at or after since, read on
+// tx after userRestricted. spec: §12.8 (Lifecycle fence and drain).
+func completedErasureSince(ctx context.Context, tx pgx.Tx, tenantID, userID string, since time.Time) (bool, error) {
+	var erased bool
+	if err := tx.QueryRow(ctx, readCompletedErasureSQL, tenantID, userID, since).Scan(&erased); err != nil {
+		return false, fmt.Errorf("quotacheckpoint/pgstore: read the completed erasure jobs of user %q tenant %q: %w", userID, tenantID, err)
+	}
+	return erased, nil
 }
 
 // upsertRow writes one checkpoint row, replacing token_total and

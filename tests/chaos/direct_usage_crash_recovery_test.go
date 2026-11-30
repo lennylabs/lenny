@@ -134,7 +134,7 @@ func (s *recoveryStore) Write(_ context.Context, rows []quotacheckpoint.Row) err
 
 // WriteUnlessRestricted writes every row: the crash-recovery test restricts
 // no user.
-func (s *recoveryStore) WriteUnlessRestricted(ctx context.Context, rows []quotacheckpoint.Row) error {
+func (s *recoveryStore) WriteUnlessRestricted(ctx context.Context, rows []quotacheckpoint.Row, _ time.Time) error {
 	return s.Write(ctx, rows)
 }
 

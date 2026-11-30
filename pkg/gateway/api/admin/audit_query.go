@@ -391,6 +391,38 @@ type receiptReader interface {
 	Receipts(ctx context.Context, tenantID string) (map[uint64]audit.RedactionReceipt, error)
 }
 
+// snapshotReader is the optional surface an AuditLog backend exposes when
+// it can read a tenant's rows and RedactionReceipts in one snapshot. The
+// Postgres-backed auditstore.Store satisfies it.
+type snapshotReader interface {
+	Snapshot(ctx context.Context, tenantID string) ([]audit.Row, map[uint64]audit.RedactionReceipt, error)
+}
+
+// auditChain loads the tenant's rows and the receipts the chainIntegrity
+// walk checks them against. A backend that reads both in one snapshot is
+// read that way, so a redaction that commits during the query is seen
+// whole or not at all; any other backend is read through Rows and
+// auditReceipts. A read failure writes the §25.9 degradation code and
+// returns ok=false.
+//
+// spec: §11.7 (Audit Logging), §12.8 (Compliance Interfaces)
+func (r *Router) auditChain(w http.ResponseWriter, req *http.Request, tenant string) ([]audit.Row, map[uint64]audit.RedactionReceipt, bool) {
+	if sr, ok := r.auditLog.(snapshotReader); ok {
+		rows, receipts, err := sr.Snapshot(req.Context(), tenant)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "AUDIT_STORE_UNAVAILABLE",
+				"audit store unreachable: "+err.Error(), nil)
+			return nil, nil, false
+		}
+		return rows, receipts, true
+	}
+	rows, ok := r.auditRows(w, req, tenant)
+	if !ok {
+		return nil, nil, false
+	}
+	return rows, r.auditReceipts(req.Context(), tenant), true
+}
+
 // auditReceipts loads the tenant's §12.8 RedactionReceipts when the audit
 // backend exposes them, so the chainIntegrity walk can distinguish a lawful
 // GDPR redaction from a tamper. A backend without receipts (or a load
@@ -466,14 +498,14 @@ func (r *Router) handleListAuditEvents(w http.ResponseWriter, req *http.Request)
 		return
 	}
 
-	rows, ok := r.auditRows(w, req, tenant)
+	rows, receipts, ok := r.auditChain(w, req, tenant)
 	if !ok {
 		return
 	}
 	// Per-row §11.7 integrity is computed over the full ordered chain so
 	// link and sequence-gap checks see every row; the filtered page reads
 	// each row's verdict out of this map by sequence number.
-	integrities := audit.ChainFromRows(tenant, rows, r.auditReceipts(req.Context(), tenant)).WithReceiptVerifier(r.receiptVerifier()).VerifyRows()
+	integrities := audit.ChainFromRows(tenant, rows, receipts).WithReceiptVerifier(r.receiptVerifier()).VerifyRows()
 
 	items := make([]json.RawMessage, 0, limit)
 	report := ChainIntegrityReport{}
@@ -574,11 +606,11 @@ func (r *Router) handleGetAuditEvent(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 	}
-	rows, ok := r.auditRows(w, req, tenant)
+	rows, receipts, ok := r.auditChain(w, req, tenant)
 	if !ok {
 		return
 	}
-	integrities := audit.ChainFromRows(tenant, rows, r.auditReceipts(req.Context(), tenant)).WithReceiptVerifier(r.receiptVerifier()).VerifyRows()
+	integrities := audit.ChainFromRows(tenant, rows, receipts).WithReceiptVerifier(r.receiptVerifier()).VerifyRows()
 	for _, row := range rows {
 		if row.Seq == seq {
 			integrity := integrities[row.Seq]
@@ -719,12 +751,15 @@ const gapReasonNextvalRollback = "nextval_rollback"
 // A receipted redaction of the row before the gap gets no tolerance,
 // because the redaction keeps the Hash its successor links to, matching
 // the chain classifier. The window spans the timestamps of the rows
-// bracketing the gap.
+// bracketing the gap. A gap before the start of the link checks
+// (audit.LinkCheckStart) is not reported, as classifyRow does not.
 //
 // spec: §25.9.
 func gapWindows(rows []audit.Row) []AuditGapWindow {
 	var out []AuditGapWindow
-	for i := 1; i < len(rows); i++ {
+	// The link checks start at audit.LinkCheckStart, as in classifyRow,
+	// so no window is reported before or at the start row.
+	for i := audit.LinkCheckStart(rows) + 1; i < len(rows); i++ {
 		if rows[i].Seq == rows[i-1].Seq+1 {
 			continue
 		}
