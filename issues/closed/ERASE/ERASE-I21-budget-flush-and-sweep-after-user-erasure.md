@@ -1,9 +1,11 @@
 ---
 id: ERASE-I21
-status: open
+status: closed
 kind: question
 severity: medium
 requirements: []
+closed: fixed
+closed-by: 0170
 ---
 
 # The regular flush, the recovery sweep, and late charges of change 0170 can write an erased user's partition after the erasure's quota step
@@ -27,3 +29,5 @@ A regular flush, a recovery sweep, or the flush of a late charge accepted for a 
 ## Suggested resolution
 
 Options: (a) the erasure job runs the budget part of its `QuotaStore` step only after one `budgets.shared.flushSeconds` plus the pipeline wait margin have passed since the drain's pipeline wait ended, the recovery sweep takes the fence of decision 87, and charge ingestion counts a charge for a session of a user whose processing is restricted in no partition that names the user (recommended); (b) every flush takes the fence of decision 87 for each partition that names a user, which reads Postgres for each such partition at every flush; (c) state the residue in §12.8 *Periodic writers.*
+
+The owner chose that resolution on 2026-11-29 (EW-15, option (a)). Decision 89 of change 0170 records it, "BG-9" **User erasure.** (**The wait before the budget part.**, **The recovery sweep.**, and **Charges for a restricted user.**), BGR-15, and BGR-17 of 0170's design state it, and steps 0170.S1 and 0170.S6 build it. The writers the decision leaves out are issue ERASE-I26.
