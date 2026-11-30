@@ -846,7 +846,7 @@ packages:
     - package: pkg/sandbox/state
       count: 5
     - package: pkg/schemamigrate
-      count: 11
+      count: 13
     - package: pkg/session/interactionstore
       count: 12
     - package: pkg/session/interactionstore/pgstore
@@ -1034,7 +1034,7 @@ packages:
     - package: tests/component/lifecycle
       count: 9
     - package: tests/component/migrations
-      count: 93
+      count: 94
     - package: tests/component/observability
       count: 17
     - package: tests/component/opsaudit
