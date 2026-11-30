@@ -44,6 +44,7 @@ CONSTANTS
   WithExpiry,     \* whether the expiry timers of SL-10 fire (Expire); FALSE narrows a configuration to other concerns
   WithSessionAge, \* whether maxSessionAge may expire a running or idle session (AgeOut) when WithExpiry is FALSE
   WithAcaExpiry,  \* whether maxAwaitingClientActionSeconds may expire a session in awaiting_client_action whose clock runs (AcaOut) when WithExpiry is FALSE
+  WithSuspendExpiry, \* whether maxSuspendedSessionSeconds may expire a suspended or blocked session (SuspendOut) when WithExpiry is FALSE
   TrackActor      \* whether the state records the actor of the last step, which OnlyRootClientLifts reads
 
 (***************************************************************************)
@@ -745,6 +746,20 @@ AcaOut(s) ==
   /\ ss' = FinishIn(ss, s, "expired", TRUE, ExpiryKind)
   /\ UNCHANGED n
 
+\* maxSuspendedSessionSeconds expires a suspended or blocked session, with or without its pod (SL-10
+\* "Timers").  With WithSuspendExpiry it is a step of its own, which FairSpecWake makes weakly fair, so
+\* paused sessions that keep their pods do not hold the cap's places for ever (decision 23 of 0175,
+\* which settled O18 after counterexample R10).  An end while paused closes the subtree (decision 7).
+\* The timer also runs in dormant and while a session carries suspension_requested; the step leaves
+\* those out, because a dormant session holds no place, and its own expiry would discharge L6 for
+\* it without a wake, and a session that carries the request holds no place in
+\* awaiting_client_action and leaves the recovering states by RetriesOut.
+SuspendOut(s) ==
+  /\ WithSuspendExpiry
+  /\ ss[s].st \in Paused
+  /\ ss' = FinishIn(ss, s, "expired", TRUE, ExpiryKind)
+  /\ UNCHANGED n
+
 \* A non-retryable failure (SL-2).
 Fail(s) ==
   /\ n.kill < MaxKill /\ NonTerm(ss[s].st)
@@ -809,7 +824,7 @@ GatewayStep(s) ==
   \/ StartCommit(s) \/ Deliver(s) \/ IdleClock(s) \/ WakeDormant(s) \/ PodLoss(s)
   \/ PodRelease(s) \/ RestoreStart(s) \/ RestoreCommit(s) \/ RetriesOut(s) \/ Repoint(s)
   \/ AncestorLive(s) \/ Unfreeze(s) \/ Sweep(s) \/ SweepStamp(s) \/ ExtLimit(s)
-  \/ (\E w \in Why : Expire(s, w)) \/ AgeOut(s) \/ AcaOut(s) \/ Fail(s)
+  \/ (\E w \in Why : Expire(s, w)) \/ AgeOut(s) \/ AcaOut(s) \/ SuspendOut(s) \/ Fail(s)
   \/ Cascade(s) \/ CascadeTimeout(s)
 
 Next ==
@@ -853,7 +868,9 @@ FairSpec ==
 \* cap's places, so that L3 and L6 can rely on room returning (decision 20 of 0175).  Under
 \* decision 22 of 0175 it also assumes weak fairness of RetriesOut, which stands for the bounds
 \* that maxResumeWindowSeconds and the resuming watchdog put on resume_pending and resuming, and
-\* of AcaOut, the expiry by maxAwaitingClientActionSeconds of a session whose clock runs.
+\* of AcaOut, the expiry by maxAwaitingClientActionSeconds of a session whose clock runs.  Under
+\* decision 23 of 0175 it also assumes weak fairness of SuspendOut, the expiry by
+\* maxSuspendedSessionSeconds of a suspended or blocked session.
 \* The configurations of the cascade use FairSpec, whose fewer fairness conditions keep TLC's
 \* liveness check short.
 FairSpecWake ==
@@ -864,6 +881,7 @@ FairSpecWake ==
                   /\ WF_vars(AgeOut(s) /\ by' = Actor("gateway"))
                   /\ WF_vars(RetriesOut(s) /\ by' = Actor("gateway"))
                   /\ WF_vars(AcaOut(s) /\ by' = Actor("gateway"))
+                  /\ WF_vars(SuspendOut(s) /\ by' = Actor("gateway"))
 
 (***************************************************************************)
 (* The fairness of each liveness property (decision 21 of 0175, which     *)
@@ -923,13 +941,16 @@ FairL5 ==
 \* idle one by AgeOut, a recovering one by RetriesOut into awaiting_client_action, which holds no
 \* place (decision 22 of 0175); under an ended ancestor the cascade closes it instead.  A
 \* suspended session that holds its pod and a message of the root's client is lifted by
-\* Backlog: the first run without it gave a trace that stutters while Backlog stays enabled.
+\* Backlog: the first run without it gave a trace that stutters while Backlog stays enabled.  A
+\* paused session that keeps its pod holds a place until SuspendOut ends it (decision 23 of 0175,
+\* after counterexample R10).
 FairL6 ==
   /\ Spec
   /\ \A s \in S : /\ SF_vars(WakeDormant(s) /\ by' = Actor("gateway"))
                   /\ SF_vars(Backlog(s) /\ by' = Actor("backlog"))
                   /\ WF_vars(AgeOut(s) /\ by' = Actor("gateway"))
                   /\ WF_vars(RetriesOut(s) /\ by' = Actor("gateway"))
+                  /\ WF_vars(SuspendOut(s) /\ by' = Actor("gateway"))
   /\ \A s \in NonRoot : SF_vars(Cascade(s) /\ by' = Actor("gateway"))
 
 \* L7: Unfreeze(d) is enabled exactly while StampedFree(d) holds.
