@@ -261,6 +261,16 @@ Output includes:
 - `appliedAt` -- timestamp
 - `gateCheckResult` -- Phase 3 gate (pass/fail)
 
+### Upgrade across migration 0211 (audit row hash)
+
+Migration 0211 adds the `row_hash` column to `audit_log`, which stores each audit row's own hash, and is the one migration that does not follow the expand-contract discipline: the column is `NOT NULL` from the start, because no SQL statement can compute the hash of an existing row. An upgrade from a release before migration 0211 is therefore not a rolling upgrade:
+
+1. Stop every gateway replica of the previous release, for example by scaling the gateway Deployment to zero, before `helm upgrade` runs the `lenny-migrate` Job. A replica of the previous release writes audit rows without `row_hash`, which the database refuses once 0211 applies.
+2. Confirm that `audit_log` holds no rows. Migration 0211 refuses to run on an `audit_log` that holds rows, and the `lenny-migrate` Job fails with `migration 0211: audit_log holds rows written before the row_hash column; this migration runs only on an empty audit_log`. A database that holds audit rows from an earlier release is reset before the upgrade.
+3. Run `helm upgrade`. The `lenny-migrate` Job applies 0211, and the gateway replicas of the new release start.
+
+The down migration of 0211 drops `row_hash`. Once any audit row exists, 0211 cannot be applied again after it, because the table is then not empty; a rollback across 0211 is one way.
+
 ### Phase 3 Gate
 
 Phase 3 migrations include a gate check that verifies all data has been migrated. Do not deploy Phase 3 until the gate passes:
