@@ -22,11 +22,13 @@
 # or the deadlock, with the behavior that reaches it.
 #
 # TLC_WORKERS sets the TLC worker count (default 8), TLC_HEAP the JVM heap
-# (default 12g). The runner uses TLC_JAVA, else $JAVA_HOME/bin/java, else
-# java on the PATH, and stops when that runtime does not start; TLC 1.7.4
-# needs Java 11 or later. TLC_DOCKER=1 runs TLC in the eclipse-temurin:21-jdk
-# container instead, with no network. With TLC_DOCKER=1,
-# TLC_DETACH=1 starts each container detached under the name
+# (default 12g), and TLC_LNCHECK TLC's -lncheck option (default final: the
+# liveness properties are checked once, after the state space is explored,
+# as decision 21 of change 0175 runs them). The runner uses TLC_JAVA, else
+# $JAVA_HOME/bin/java, else java on the PATH, and stops when that runtime
+# does not start; TLC 1.7.4 needs Java 11 or later. TLC_DOCKER=1 runs TLC
+# in the eclipse-temurin:21-jdk container instead, with no network. With
+# TLC_DOCKER=1, TLC_DETACH=1 starts each container detached under the name
 # tlc-sessionlifecycle-<configuration> and returns; read the log when it stops.
 set -eu
 
@@ -107,10 +109,12 @@ run_one() {
     echo "configuration=$name"
     echo "checks=${*:-all listed in $name.cfg}"
     echo "workers=${TLC_WORKERS:-8}"
+    echo "lncheck=${TLC_LNCHECK:-final}"
     echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   } > "$out/$name.receipt"
 
   deadlock=""
+  lncheck="-lncheck ${TLC_LNCHECK:-final}"
   if [ "${TLC_NODEADLOCK:-0}" = 1 ]; then
     deadlock="-deadlock"
   fi
@@ -121,7 +125,7 @@ cp /model/SessionLifecycle.tla /tmp/run/
 cp /out/$name.cfg /tmp/run/$name.cfg
 cd /tmp/run
 java -XX:+UseParallelGC -Xmx${TLC_HEAP:-12g} -cp /tla/tla2tools.jar tlc2.TLC \
-  -workers ${TLC_WORKERS:-8} -cleanup $deadlock \
+  -workers ${TLC_WORKERS:-8} -cleanup $deadlock $lncheck \
   -metadir /tmp/run/states -config $name.cfg SessionLifecycle.tla \
   > /out/$name.log 2>&1 || true
 tail -n 3 /out/$name.log"
@@ -132,7 +136,7 @@ tail -n 3 /out/$name.log"
     cp "$here/SessionLifecycle.tla" "$work/"
     cp "$out/$name.cfg" "$work/$name.cfg"
     (cd "$work" && "$java" -XX:+UseParallelGC -Xmx${TLC_HEAP:-12g} -cp "$jar_dir/$jar_name" tlc2.TLC \
-      -workers ${TLC_WORKERS:-8} -cleanup $deadlock \
+      -workers ${TLC_WORKERS:-8} -cleanup $deadlock $lncheck \
       -metadir "$work/states" -config "$name.cfg" SessionLifecycle.tla > "$out/$name.log" 2>&1) || true
     rm -rf "$work"
     tail -n 3 "$out/$name.log"

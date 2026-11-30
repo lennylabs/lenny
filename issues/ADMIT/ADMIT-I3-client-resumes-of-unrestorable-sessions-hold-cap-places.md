@@ -1,9 +1,10 @@
 ---
 id: ADMIT-I3
-status: open
+status: planned
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0146.S1
 ---
 
 # A client that keeps resuming sessions whose restores fail holds their places under the caps without bound
@@ -26,4 +27,6 @@ A session in `resume_pending` or `awaiting_client_action` holds a place under th
 
 ## Suggested resolution
 
-Open decision O16 of change 0175 holds the options: (a) a session in `awaiting_client_action` holds no place under the caps, and a resume from it passes resume admission with the caps (recommended); (b) the `maxAwaitingClientActionSeconds` clock runs across resumes until a restore commits; (c) 0146 "Limits" states the hold.
+Open decision O16 of change 0175 held the options: (a) a session in `awaiting_client_action` holds no place under the caps, and a resume from it passes resume admission with the caps (recommended); (b) the `maxAwaitingClientActionSeconds` clock runs across resumes until a restore commits; (c) 0146 "Limits" states the hold.
+
+The owner chose (a) in chat on 2026-11-30 ("LS-17 and GS-26: go with your recommendation"), recorded as decision 22 of change 0175 and L69 of change 0146. Step 0146.S1 lands it and closes this issue.
