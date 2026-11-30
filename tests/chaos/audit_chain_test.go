@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/lennylabs/lenny/pkg/audit"
+	"github.com/lennylabs/lenny/pkg/common/seqname"
 	"github.com/lennylabs/lenny/tests/testinfra/auditquery"
 	"github.com/lennylabs/lenny/tests/testinfra/kind"
 )
@@ -253,6 +254,17 @@ func seedAuditChain(t *testing.T, c *kind.Cluster, pgIP string, chain []audit.Ro
 	var b strings.Builder
 	b.WriteString("BEGIN;\n")
 	fmt.Fprintf(&b, "SET LOCAL app.current_tenant = '%s';\n", auditChainTenant)
+	// The lenny_audit_immutability trigger refuses a sequence number above
+	// the last value of the tenant's audit sequence (migration 0211), so the
+	// seed advances the sequence past the chain first.
+	var maxSeq uint64
+	for _, r := range chain {
+		if r.Seq > maxSeq {
+			maxSeq = r.Seq
+		}
+	}
+	fmt.Fprintf(&b, "CREATE SEQUENCE IF NOT EXISTS %s;\nSELECT setval('%s', %d);\n",
+		seqname.AuditSequenceName(auditChainTenant), seqname.AuditSequenceName(auditChainTenant), maxSeq)
 	for _, r := range chain {
 		// payload_canonical_json carries the RFC 8785 JCS bytes the §11.7
 		// hash was computed over; id and event_schema_version are hash-

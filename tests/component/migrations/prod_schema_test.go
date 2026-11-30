@@ -262,6 +262,16 @@ func TestLedgerImmutability(t *testing.T) {
 	); err != nil {
 		t.Fatalf("seed tenant: %v", err)
 	}
+	// The lenny_audit_immutability trigger refuses a sequence number above
+	// the last value of the tenant's audit sequence (migration 0211), so the
+	// sequence the direct INSERTs below use exists and has handed out 41.
+	if _, err := pg.Pool.Exec(ctx,
+		`DO $$ BEGIN
+		   EXECUTE format('CREATE SEQUENCE %I', lenny_audit_sequence_name('acme'));
+		   PERFORM setval(lenny_audit_sequence_name('acme'), 41);
+		 END $$`); err != nil {
+		t.Fatalf("seed the audit sequence: %v", err)
+	}
 
 	t.Run("audit_log rejects update and delete", func(t *testing.T) {
 		if err := execTenant(ctx, pg, "acme",

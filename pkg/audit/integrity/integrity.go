@@ -292,9 +292,9 @@ func VerifyErasureGuard(ctx context.Context, db Querier) error {
 
 // auditInsertCheckMarkers are the clauses of lenny_audit_immutability's
 // INSERT branch the startup and periodic checks require: the branch itself,
-// the comparison with the tail's stored row_hash, and the bound on
-// created_at.
-var auditInsertCheckMarkers = []string{"TG_OP = 'INSERT'", "row_hash", "lenny_audit_max_created_at_skew_seconds"}
+// the comparison with the tail's stored row_hash, the bound on created_at,
+// and the bound on the sequence number.
+var auditInsertCheckMarkers = []string{"TG_OP = 'INSERT'", "row_hash", "lenny_audit_max_created_at_skew_seconds", "pg_sequence_last_value"}
 
 // VerifyAuditInsertChecks reports an error when the lenny_audit_immutability
 // trigger no longer checks an INSERT into audit_log: the trigger is not on

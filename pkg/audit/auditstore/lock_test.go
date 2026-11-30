@@ -129,3 +129,24 @@ func TestNewLockMetrics_spec_11_7(t *testing.T) {
 		}
 	}
 }
+
+// TestAcquireBudgetCoversEveryAttemptAndTheLargestBackoff pins the margin
+// the retention sweep's held-rows count leaves out (change 0180, decision
+// 19): under the default lock configuration, four attempts of 5,000 ms and
+// the largest backoffs before the three retries, 20, 40, and 80 ms with
+// their 20% jitter, 20,168 ms in all; a zero configuration takes the
+// defaults.
+//
+// spec: §16.4 (Logging)
+func TestAcquireBudgetCoversEveryAttemptAndTheLargestBackoff(t *testing.T) {
+	want := 20168 * time.Millisecond
+	if got := DefaultLockConfig().AcquireBudget(); got != want {
+		t.Errorf("default budget = %v, want %v", got, want)
+	}
+	if got := (LockConfig{}).AcquireBudget(); got != want {
+		t.Errorf("zero-config budget = %v, want %v", got, want)
+	}
+	if got := (LockConfig{AcquireTimeoutMs: 100, MaxRetries: 1, RetryBaseMs: 10}).AcquireBudget(); got != 212*time.Millisecond {
+		t.Errorf("custom budget = %v, want 212ms", got)
+	}
+}

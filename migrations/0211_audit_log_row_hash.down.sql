@@ -40,6 +40,21 @@ CREATE TRIGGER lenny_audit_immutability
     FOR EACH ROW EXECUTE FUNCTION lenny_audit_immutability();
 
 DROP FUNCTION IF EXISTS lenny_audit_max_created_at_skew_seconds();
+DROP FUNCTION IF EXISTS lenny_audit_sequence_name(TEXT);
+ALTER DEFAULT PRIVILEGES FOR ROLE lenny_ddl IN SCHEMA public
+    REVOKE USAGE ON SEQUENCES FROM lenny_erasure;
+DO $$
+DECLARE
+    seq TEXT;
+BEGIN
+    FOR seq IN
+        SELECT c.relname FROM pg_catalog.pg_class c
+        WHERE c.relkind = 'S' AND c.relnamespace = 'public'::regnamespace
+          AND c.relname LIKE 'audit\_seq\_%'
+    LOOP
+        EXECUTE format('REVOKE USAGE ON SEQUENCE public.%I FROM lenny_erasure', seq);
+    END LOOP;
+END $$;
 DROP TABLE IF EXISTS audit_integrity_settings;
 
 ALTER TABLE audit_log DROP CONSTRAINT IF EXISTS audit_log_row_hash_length;

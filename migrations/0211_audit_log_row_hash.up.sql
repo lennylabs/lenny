@@ -65,13 +65,43 @@ CREATE FUNCTION public.lenny_audit_max_created_at_skew_seconds() RETURNS BIGINT
     SELECT s.value FROM public.audit_integrity_settings s WHERE s.name = 'max_created_at_skew_seconds'
 $$;
 
+-- lenny_audit_sequence_name derives the name of a tenant's audit sequence as
+-- seqname.AuditSequenceName does in Go (§10.2): audit_seq_ and the hex form
+-- of the first 20 bytes of the SHA-256 of the tenant id.
+CREATE FUNCTION public.lenny_audit_sequence_name(tenant TEXT) RETURNS TEXT
+    LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT 'audit_seq_' || pg_catalog.encode(
+        pg_catalog.substr(pg_catalog.sha256(pg_catalog.convert_to(tenant, 'UTF8')), 1, 20), 'hex')
+$$;
+
+-- The trigger reads the last value of the inserting tenant's sequence
+-- (change 0180, decision 18), which needs SELECT or USAGE on it. lenny_app
+-- holds USAGE through the default privileges of migration 0173; lenny_erasure,
+-- which INSERTs gdpr.* rows and draws their sequence numbers, gains USAGE on
+-- the sequences lenny_ddl creates and on the audit sequences that exist.
+ALTER DEFAULT PRIVILEGES FOR ROLE lenny_ddl IN SCHEMA public
+    GRANT USAGE ON SEQUENCES TO lenny_erasure;
+DO $$
+DECLARE
+    seq TEXT;
+BEGIN
+    FOR seq IN
+        SELECT c.relname FROM pg_catalog.pg_class c
+        WHERE c.relkind = 'S' AND c.relnamespace = 'public'::regnamespace
+          AND c.relname LIKE 'audit\_seq\_%'
+    LOOP
+        EXECUTE format('GRANT USAGE ON SEQUENCE public.%I TO lenny_erasure', seq);
+    END LOOP;
+END $$;
+
 -- lenny_audit_immutability now also fires on INSERT. The INSERT checks run
 -- before the erasure-mode bypass, because the erasure role sets
 -- lenny.erasure_mode itself: under the tenant's audit advisory lock, the
 -- trigger reads the tail and refuses a prev_hash other than the tail's
 -- row_hash (the genesis sentinel for an empty chain), a sequence_number
 -- not above the tail's, and a created_at more than the stated skew ahead of
--- the database's clock. The erasure-mode bypass clause of the UPDATE and
+-- the database's clock, or a sequence_number above the last value of the
+-- tenant's audit sequence. The erasure-mode bypass clause of the UPDATE and
 -- DELETE path is retained verbatim (the gateway startup check in
 -- pkg/audit/integrity inspects pg_proc.prosrc for it); an UPDATE that
 -- changes row_hash is refused in every mode.
@@ -90,6 +120,8 @@ DECLARE
     tail_seq  BIGINT;
     tail_hash BYTEA;
     skew      BIGINT;
+    seq_rel   REGCLASS;
+    seq_last  BIGINT;
 BEGIN
     IF TG_OP = 'INSERT' THEN
         IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
@@ -135,6 +167,25 @@ BEGIN
         IF NEW.created_at > pg_catalog.clock_timestamp() + pg_catalog.make_interval(secs => skew) THEN
             RAISE EXCEPTION
                 'lenny_audit_immutability: INSERT rejected; created_at % is more than % seconds ahead of the database clock', NEW.created_at, skew
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+        -- change 0180, decision 18: no row lies ahead of the tenant's
+        -- sequence, so every later nextval stays above the tail.
+        seq_rel := pg_catalog.to_regclass('public.' || public.lenny_audit_sequence_name(NEW.tenant_id));
+        IF seq_rel IS NULL THEN
+            RAISE EXCEPTION
+                'lenny_audit_immutability: INSERT rejected; the audit sequence of tenant % does not exist', NEW.tenant_id
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+        seq_last := pg_catalog.pg_sequence_last_value(seq_rel);
+        IF seq_last IS NULL THEN
+            RAISE EXCEPTION
+                'lenny_audit_immutability: INSERT rejected; the audit sequence of tenant % has handed out no value', NEW.tenant_id
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+        IF NEW.sequence_number > seq_last THEN
+            RAISE EXCEPTION
+                'lenny_audit_immutability: INSERT rejected; sequence_number % is above the last value % of the tenant''s audit sequence', NEW.sequence_number, seq_last
                 USING ERRCODE = 'integrity_constraint_violation';
         END IF;
         RETURN NEW;

@@ -911,8 +911,13 @@ func (s *Store) SIEMHeldCount(ctx context.Context, tenantID string, cutoff time.
 }
 
 // RetentionHeldCount reports how many of a tenant's audit rows that are
-// not gdpr.* and are older than cutoff remain, other than the tenant's
-// newest row, which PruneRetention keeps whatever its age. Called after a
+// not gdpr.* and are older than cutoff by more than a margin remain, other
+// than the tenant's newest row, which PruneRetention keeps whatever its age.
+// The margin is the skew the lenny_audit_immutability trigger allows, read
+// from the database, plus the store's advisory lock acquire budget
+// (LockConfig.AcquireBudget): a created_at out of order by less, as
+// concurrent writers that stamp created_at before the lock wait produce, is
+// not a hold the alert exists for, and a larger skew widens the margin. Called after a
 // sweep at cutoff, it counts the rows the sweep held: rows the prefix rule
 // keeps after a younger row that is not gdpr.*, which a created_at within
 // audit.maxCreatedAtSkewSeconds ahead of the clock or a created_at out of
@@ -939,10 +944,12 @@ func (s *Store) RetentionHeldCount(ctx context.Context, tenantID string, cutoff 
 			FROM audit_log
 			WHERE tenant_id = $1
 			  AND event_type NOT LIKE 'gdpr.%'
-			  AND created_at < $2
+			  AND created_at < $2::timestamptz
+			        - COALESCE(public.lenny_audit_max_created_at_skew_seconds(), 0) * interval '1 second'
+			        - $3::bigint * interval '1 millisecond'
 			  AND sequence_number < (
 			        SELECT max(t.sequence_number) FROM audit_log t WHERE t.tenant_id = $1)`,
-			tenantID, cutoff.UTC()).Scan(&held)
+			tenantID, cutoff.UTC(), s.lockCfg.AcquireBudget().Milliseconds()).Scan(&held)
 	})
 	if err != nil {
 		return 0, err

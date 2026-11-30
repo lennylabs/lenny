@@ -17,6 +17,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/audit"
 	"github.com/lennylabs/lenny/pkg/audit/auditstore"
 	"github.com/lennylabs/lenny/pkg/audit/integrity"
+	"github.com/lennylabs/lenny/pkg/common/seqname"
 	"github.com/lennylabs/lenny/pkg/schemamigrate"
 	"github.com/lennylabs/lenny/pkg/storage/pgtenant"
 	"github.com/lennylabs/lenny/tests/testinfra/containers"
@@ -41,6 +42,17 @@ func rawInsert(ctx context.Context, pg *containers.Postgres, tenant string, seq 
 			tenant, seq, prev, createdAt, rowHash)
 		return err
 	})
+}
+
+// drawSeq draws nextval on the tenant's audit sequence, as a writer does
+// before its INSERT, and returns it.
+func drawSeq(t *testing.T, ctx context.Context, pg *containers.Postgres, tenant string) int64 {
+	t.Helper()
+	var v int64
+	if err := pg.Pool.QueryRow(ctx, `SELECT nextval(lenny_audit_sequence_name($1))`, tenant).Scan(&v); err != nil {
+		t.Fatalf("nextval of %q: %v", tenant, err)
+	}
+	return v
 }
 
 // tailHash returns the sequence number and the stored row_hash of the
@@ -202,6 +214,7 @@ func TestTheTriggerRefusesAnInsertThatDoesNotFollowTheTail(t *testing.T) {
 	h[0] = 0x5a
 
 	wantRefused(t, rawInsert(ctx, pg, "globex", 1, h, h, now, false), "genesis sentinel")
+	drawSeq(t, ctx, pg, "globex")
 	if err := rawInsert(ctx, pg, "globex", 1, make([]byte, 32), h, now, false); err != nil {
 		t.Fatalf("a first row carrying the genesis sentinel was refused: %v", err)
 	}
@@ -216,6 +229,9 @@ func TestTheTriggerRefusesAnInsertThatDoesNotFollowTheTail(t *testing.T) {
 		wantRefused(t, rawInsert(ctx, pg, "acme", tailSeq+1, h, h, now, erasure), "does not link")
 		wantRefused(t, rawInsert(ctx, pg, "acme", 1, tail, h, now, erasure), "is not above tail row")
 		wantRefused(t, rawInsert(ctx, pg, "acme", tailSeq, tail, h, now, erasure), "is not above tail row")
+	}
+	for i := 0; i < 5; i++ {
+		drawSeq(t, ctx, pg, "acme")
 	}
 	if err := rawInsert(ctx, pg, "acme", tailSeq+5, tail, h, now, true); err != nil {
 		t.Fatalf("an INSERT linked to the tail's row_hash above the tail was refused: %v", err)
@@ -340,17 +356,21 @@ func TestTheSweepKeepsTheNewestRowSoARacingAppendIsNotRefused(t *testing.T) {
 	if n, err := store.PruneRetention(ctx, "acme", auditstore.PruneOptions{GeneralCutoff: sweepCutoff}); err != nil || n != 2 {
 		t.Fatalf("PruneRetention deleted %d rows, %v; want 2, every row but the newest", n, err)
 	}
+	var next int64
+	if err := tx.QueryRow(ctx, `SELECT nextval(lenny_audit_sequence_name($1))`, "acme").Scan(&next); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO audit_log (
 		tenant_id, sequence_number, prev_hash, event_type, payload, payload_canonical_json, created_at, row_hash
 	) VALUES ($1, $2, $3, 'session.created', '{}'::jsonb, '{}'::jsonb, now(), $4)`,
-		"acme", tailSeq+1, tail, make([]byte, 32)); err != nil {
+		"acme", next, tail, make([]byte, 32)); err != nil {
 		t.Fatalf("the append that read the tail before the sweep was refused: %v", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if seqs := remainingSeqs(t, ctx, store, "acme"); !equalSeqs(seqs, []uint64{uint64(tailSeq), uint64(tailSeq) + 1}) {
-		t.Fatalf("remaining seqs = %v, want [%d %d]", seqs, tailSeq, tailSeq+1)
+	if seqs := remainingSeqs(t, ctx, store, "acme"); !equalSeqs(seqs, []uint64{uint64(tailSeq), uint64(next)}) {
+		t.Fatalf("remaining seqs = %v, want [%d %d]", seqs, tailSeq, next)
 	}
 }
 
@@ -575,5 +595,156 @@ func TestTheIntegrityCheckPassesOnTheMigratedTrigger(t *testing.T) {
 	}
 	if err := integrity.VerifyAuditInsertChecks(ctx, pg.Pool); err == nil || !strings.Contains(err.Error(), "does not fire on INSERT") {
 		t.Fatalf("VerifyAuditInsertChecks after dropping INSERT = %v, want the INSERT error", err)
+	}
+}
+
+// TestTheTriggerRefusesASequenceNumberAheadOfTheTenantSequence pins decision
+// 18 of change 0180: the trigger refuses an INSERT linked to the tail whose
+// sequence_number is above the last value of the tenant's audit sequence, at
+// one above it and at the largest bigint, and admits one at exactly that
+// value after an extra nextval; the gateway's next append still succeeds,
+// because no row lies ahead of the sequence.
+//
+// spec: §11.7 (Audit Logging)
+// diagnosis: the trigger does not read the tenant's sequence, compares with
+// the wrong sequence, or admits a row ahead of it, so one INSERT can stop the
+// tenant's audit appends.
+func TestTheTriggerRefusesASequenceNumberAheadOfTheTenantSequence(t *testing.T) {
+	t.Parallel()
+	pg := startPG(t)
+	store := auditstore.New(pg.Router(t))
+	ctx := context.Background()
+	seedTenant(t, ctx, pg, "acme")
+	mustAppend(t, ctx, store, "acme", "session.created", time.Now().UTC())
+	tailSeq, tail := tailHash(t, ctx, pg, "acme")
+	h := make([]byte, 32)
+	now := time.Now().UTC()
+
+	wantRefused(t, rawInsert(ctx, pg, "acme", tailSeq+1, tail, h, now, false), "is above the last value")
+	wantRefused(t, rawInsert(ctx, pg, "acme", 9223372036854775807, tail, h, now, true), "is above the last value")
+	last := drawSeq(t, ctx, pg, "acme")
+	if err := rawInsert(ctx, pg, "acme", last, tail, h, now, false); err != nil {
+		t.Fatalf("an INSERT at the sequence's last value %d was refused: %v", last, err)
+	}
+	// The row above carries a row_hash of zeros, so the next row links to it.
+	if _, err := store.Append(ctx, "acme", "session.created", []byte(`{}`), time.Now().UTC()); err != nil {
+		t.Fatalf("the gateway's next append was refused: %v", err)
+	}
+}
+
+// TestTheTriggerRefusesAnInsertWithoutAUsableTenantSequence pins the
+// fail-closed ends of decision 18: a tenant with no audit sequence, and one
+// whose sequence has handed out no value, cannot have a row inserted.
+//
+// spec: §11.7 (Audit Logging)
+// diagnosis: the trigger skips the sequence check when the sequence is
+// missing or unused, so a row can be inserted ahead of a sequence that does
+// not yet exist.
+func TestTheTriggerRefusesAnInsertWithoutAUsableTenantSequence(t *testing.T) {
+	t.Parallel()
+	pg := startPG(t)
+	ctx := context.Background()
+	seedTenant(t, ctx, pg, "fresh")
+	genesis := make([]byte, 32)
+	now := time.Now().UTC()
+	wantRefused(t, rawInsert(ctx, pg, "nosequence", 1, genesis, genesis, now, false), "does not exist")
+	wantRefused(t, rawInsert(ctx, pg, "fresh", 1, genesis, genesis, now, false), "has handed out no value")
+}
+
+// TestTheTriggerDerivesTheSequenceNameAsTheGatewayDoes pins that the SQL
+// derivation the trigger reads the sequence through,
+// lenny_audit_sequence_name, names the sequence seqname.AuditSequenceName
+// names, for an ordinary tenant and for the platform tenant.
+//
+// spec: §11.7 (Audit Logging), §10.2 (Authentication)
+// diagnosis: the trigger derives another name than the gateway provisions,
+// so it reads no sequence and refuses every append, or another tenant's.
+func TestTheTriggerDerivesTheSequenceNameAsTheGatewayDoes(t *testing.T) {
+	t.Parallel()
+	pg := startPG(t)
+	ctx := context.Background()
+	for _, tenant := range []string{"acme", "platform"} {
+		var got string
+		if err := pg.Pool.QueryRow(ctx, `SELECT lenny_audit_sequence_name($1)`, tenant).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if want := seqname.AuditSequenceName(tenant); got != want {
+			t.Errorf("SQL name of %q = %q, want %q", tenant, got, want)
+		}
+	}
+}
+
+// TestTheErasureRoleReadsAndDrawsTheTenantSequence pins the grant decision
+// 18 needs: a sequence lenny_ddl creates, as tenant provisioning does, gives
+// lenny_erasure USAGE, so the erasure role draws a sequence number, the
+// trigger reads the sequence's last value under that role, and the erasure
+// role's gdpr.* INSERT is admitted.
+//
+// spec: §11.7 (Audit Logging), §12.8 (Compliance Interfaces)
+// diagnosis: lenny_erasure holds no USAGE on the sequences lenny_ddl
+// creates, so the trigger's read of the last value is refused and every
+// INSERT by the erasure role fails.
+func TestTheErasureRoleReadsAndDrawsTheTenantSequence(t *testing.T) {
+	t.Parallel()
+	pg := startPG(t)
+	ctx := context.Background()
+	const tenant = "erasure-acme"
+	if _, err := pg.Pool.Exec(ctx, `INSERT INTO tenants (id, genesis_nonce) VALUES ($1, '\x00')`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	err := pgtenant.InTx(ctx, pg.Pool, tenant, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL ROLE lenny_ddl"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "CREATE SEQUENCE "+seqname.AuditSequenceName(tenant))
+		return err
+	})
+	if err != nil {
+		t.Fatalf("create the sequence as lenny_ddl: %v", err)
+	}
+	err = pgtenant.InTx(ctx, pg.Pool, tenant, func(tx pgx.Tx) error {
+		for _, stmt := range []string{"SET LOCAL ROLE lenny_erasure", "SET LOCAL lenny.erasure_mode = 'true'"} {
+			if _, err := tx.Exec(ctx, stmt); err != nil {
+				return err
+			}
+		}
+		var seq int64
+		if err := tx.QueryRow(ctx, `SELECT nextval(lenny_audit_sequence_name($1))`, tenant).Scan(&seq); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO audit_log (
+			tenant_id, sequence_number, prev_hash, event_type, payload, payload_canonical_json, created_at, row_hash
+		) VALUES ($1, $2, $3, 'gdpr.erasure_completed', '{}'::jsonb, '{}'::jsonb, now(), $3)`, tenant, seq, make([]byte, 32))
+		return err
+	})
+	if err != nil {
+		t.Fatalf("the erasure role's gdpr.* INSERT: %v", err)
+	}
+}
+
+// TestTheRetentionHeldCountLeavesOutTheLockWaitMargin pins decision 19 of
+// change 0180: a row older than the cutoff by less than the margin, the
+// trigger's skew plus the store's lock acquire budget, is not counted, and
+// one older by more is.
+//
+// spec: §16.4 (Logging)
+// diagnosis: RetentionHeldCount counts every row older than the cutoff, so
+// the inversions concurrent writers produce keep AuditRetentionHeld firing,
+// or it leaves out a margin other than the skew and the lock budget.
+func TestTheRetentionHeldCountLeavesOutTheLockWaitMargin(t *testing.T) {
+	t.Parallel()
+	pg := startPG(t)
+	store := auditstore.New(pg.Router(t))
+	ctx := context.Background()
+	seedTenant(t, ctx, pg, "acme")
+	now := time.Now().UTC()
+	cutoff := now.Add(-time.Hour)
+	margin := 300*time.Second + auditstore.DefaultLockConfig().AcquireBudget()
+	mustAppend(t, ctx, store, "acme", "session.created", now)
+	mustAppend(t, ctx, store, "acme", "session.created", cutoff.Add(-margin+5*time.Second))
+	mustAppend(t, ctx, store, "acme", "session.created", cutoff.Add(-margin-5*time.Second))
+	mustAppend(t, ctx, store, "acme", "session.created", now)
+	if n, err := store.RetentionHeldCount(ctx, "acme", cutoff); err != nil || n != 1 {
+		t.Errorf("held count = %d, %v; want 1, the row older than the cutoff by more than the margin", n, err)
 	}
 }

@@ -188,7 +188,7 @@ type scriptQuerier struct {
 
 // defaultInsertCheckSrc carries every INSERT-branch clause
 // VerifyAuditInsertChecks requires.
-const defaultInsertCheckSrc = "IF TG_OP = 'INSERT' THEN ... a.row_hash ... public.lenny_audit_max_created_at_skew_seconds() ... lenny.erasure_mode"
+const defaultInsertCheckSrc = "IF TG_OP = 'INSERT' THEN ... a.row_hash ... public.lenny_audit_max_created_at_skew_seconds() ... pg_catalog.pg_sequence_last_value(seq_rel) ... lenny.erasure_mode"
 
 // insertCheckRow is the row VerifyAuditInsertChecks reads.
 type insertCheckRow struct {
