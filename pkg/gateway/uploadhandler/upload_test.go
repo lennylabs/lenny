@@ -24,7 +24,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/uploadhandler"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/uploadwire"
 )
@@ -38,7 +37,7 @@ func blobURL(ref string) string {
 
 // spec: §7.1 uploadToken, §4.5 blob URI, §15.1 upload + blobs.
 
-func newUploadServer(t *testing.T) (*sessionserver.Server, *secretIssuer, *uploadtoken.Verifier, blobstore.Store, sessionstore.Store, time.Time) {
+func newUploadServer(t *testing.T) (*sessionserver.Server, *secretIssuer, blobstore.Store, sessionstore.Store, time.Time) {
 	t.Helper()
 	store := memstore.New()
 	blobs := blobstore.NewMemoryStore(nil)
@@ -53,7 +52,7 @@ func newUploadServer(t *testing.T) (*sessionserver.Server, *secretIssuer, *uploa
 		Blobs:           blobs,
 	})
 	uploadwire.Attach(t, srv, uploadhandler.Options{Blobs: blobs})
-	return srv, issuer, nil, blobs, store, t0
+	return srv, issuer, blobs, store, t0
 }
 
 // secretIssuer stands in for a client that generates upload tokens: Issue
@@ -131,7 +130,7 @@ func uploadRequest(t *testing.T, h http.Handler, id, tenant, token string, body 
 }
 
 func TestUploadHappyPath(t *testing.T) {
-	srv, issuer, _, blobs, store, _ := newUploadServer(t)
+	srv, issuer, blobs, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
 	recordIssuedToken(t, store, "acme", "sess_upload", tok)
@@ -176,7 +175,7 @@ func TestUploadHappyPath(t *testing.T) {
 }
 
 func TestUploadRejectsMissingToken(t *testing.T) {
-	srv, _, _, _, store, _ := newUploadServer(t)
+	srv, _, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	rr := uploadRequest(t, asOwner(apifront.Handler(srv)), "sess_upload", "acme", "", []byte("data"), "text/plain")
 	if rr.Code != http.StatusUnauthorized {
@@ -185,7 +184,7 @@ func TestUploadRejectsMissingToken(t *testing.T) {
 }
 
 func TestUploadRejectsInvalidToken(t *testing.T) {
-	srv, _, _, _, store, _ := newUploadServer(t)
+	srv, _, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	rr := uploadRequest(t, asOwner(apifront.Handler(srv)), "sess_upload", "acme", "not-a-token", []byte("data"), "text/plain")
 	if rr.Code != http.StatusUnauthorized {
@@ -201,7 +200,7 @@ func TestUploadRejectsInvalidToken(t *testing.T) {
 // recognisable token string and verifies the §15.1 error envelope
 // (message, details, code, category) does not contain it.
 func TestUploadResponseNeverEchoesToken_spec_7_1_15(t *testing.T) {
-	srv, _, _, _, store, _ := newUploadServer(t)
+	srv, _, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	// A clearly-marked sentinel: if the gateway logs or echoes the
 	// supplied token bytes anywhere, this exact string will surface in
@@ -227,7 +226,7 @@ func TestUploadResponseNeverEchoesToken_spec_7_1_15(t *testing.T) {
 //
 // spec: §7.1 (Normal Flow)
 func TestUploadRejectsSessionMismatch(t *testing.T) {
-	srv, issuer, _, _, store, _ := newUploadServer(t)
+	srv, issuer, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	own, _ := issuer.Issue("sess_upload", 0)
 	recordIssuedToken(t, store, "acme", "sess_upload", own)
@@ -239,7 +238,7 @@ func TestUploadRejectsSessionMismatch(t *testing.T) {
 }
 
 func TestUploadRejectsWrongState(t *testing.T) {
-	srv, issuer, _, _, store, _ := newUploadServer(t)
+	srv, issuer, _, store, _ := newUploadServer(t)
 	// Session is `ready` — not in upload's precondition table.
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	if err := store.Create(context.Background(), sessionstore.Session{
@@ -258,7 +257,7 @@ func TestUploadRejectsWrongState(t *testing.T) {
 }
 
 func TestUploadRejectsMissingSession(t *testing.T) {
-	srv, issuer, _, _, _, _ := newUploadServer(t)
+	srv, issuer, _, _, _ := newUploadServer(t)
 	tok, _ := issuer.Issue("sess_upload", 0)
 	rr := uploadRequest(t, asOwner(apifront.Handler(srv)), "sess_upload", "acme", tok, []byte("data"), "text/plain")
 	if rr.Code != http.StatusNotFound {
@@ -267,7 +266,7 @@ func TestUploadRejectsMissingSession(t *testing.T) {
 }
 
 func TestUploadDefaultsMimeTypeWhenAbsent(t *testing.T) {
-	srv, issuer, _, _, store, _ := newUploadServer(t)
+	srv, issuer, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
 	recordIssuedToken(t, store, "acme", "sess_upload", tok)
@@ -297,7 +296,7 @@ func TestUploadDisabledWhenBlobsUnavailable(t *testing.T) {
 }
 
 func TestBlobGetHappyPath(t *testing.T) {
-	srv, _, _, blobs, _, _ := newUploadServer(t)
+	srv, _, blobs, _, _ := newUploadServer(t)
 	u := blobstore.URI{TenantID: "acme", SessionID: "sess_upload", PartID: "part_1", TTL: time.Hour}
 	if _, err := blobs.Put(u, "text/plain", strings.NewReader("blob-bytes")); err != nil {
 		t.Fatalf("seed blob: %v", err)
@@ -322,7 +321,7 @@ func TestBlobGetHappyPath(t *testing.T) {
 func TestBlobGetRejectsCrossTenant(t *testing.T) {
 	// Per §15.1: 403 when the caller's tenant_id does not match the
 	// URI's tenant_id.
-	srv, _, _, blobs, _, _ := newUploadServer(t)
+	srv, _, blobs, _, _ := newUploadServer(t)
 	u := blobstore.URI{TenantID: "globex", SessionID: "sess_upload", PartID: "part_1", TTL: time.Hour}
 	_, _ = blobs.Put(u, "text/plain", strings.NewReader("foreign"))
 
@@ -336,7 +335,7 @@ func TestBlobGetRejectsCrossTenant(t *testing.T) {
 }
 
 func TestBlobGetReturns404ForUnknown(t *testing.T) {
-	srv, _, _, _, _, _ := newUploadServer(t)
+	srv, _, _, _, _ := newUploadServer(t)
 	u := blobstore.URI{TenantID: "acme", SessionID: "sess_upload", PartID: "part_missing", TTL: time.Hour}
 
 	req := httptest.NewRequest(http.MethodGet, blobURL(u.String()), nil)
@@ -349,7 +348,7 @@ func TestBlobGetReturns404ForUnknown(t *testing.T) {
 }
 
 func TestBlobGetReturns400ForMalformedURI(t *testing.T) {
-	srv, _, _, _, _, _ := newUploadServer(t)
+	srv, _, _, _, _ := newUploadServer(t)
 	req := httptest.NewRequest(http.MethodGet, "/v1/blobs/not-a-blob-uri", nil)
 	req.Header.Set("X-Lenny-Tenant-ID", "acme")
 	rr := httptest.NewRecorder()
@@ -360,7 +359,7 @@ func TestBlobGetReturns400ForMalformedURI(t *testing.T) {
 }
 
 func TestUploadRejectsOversizedBody(t *testing.T) {
-	srv, issuer, _, _, store, _ := newUploadServer(t)
+	srv, issuer, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
 	recordIssuedToken(t, store, "acme", "sess_upload", tok)
@@ -383,7 +382,7 @@ func TestUploadRejectsOversizedBody(t *testing.T) {
 }
 
 func TestUploadAdmitsBodyAtCap(t *testing.T) {
-	srv, issuer, _, _, store, _ := newUploadServer(t)
+	srv, issuer, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
 	recordIssuedToken(t, store, "acme", "sess_upload", tok)
@@ -397,7 +396,7 @@ func TestUploadAdmitsBodyAtCap(t *testing.T) {
 
 func TestUploadRoundTripsThroughBlobGet(t *testing.T) {
 	// Upload a file, then GET it back via the blob endpoint.
-	srv, issuer, _, _, store, _ := newUploadServer(t)
+	srv, issuer, _, store, _ := newUploadServer(t)
 	seedCreatedSession(t, store, "sess_upload", "acme")
 	tok, _ := issuer.Issue("sess_upload", 0)
 	recordIssuedToken(t, store, "acme", "sess_upload", tok)

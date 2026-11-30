@@ -22,8 +22,8 @@ const DigestLen = 64
 
 // ValidSecret reports whether s has the §7.1 format of an upload token:
 // between MinSecretLen and MaxSecretLen bytes, each a letter, a digit, '-',
-// or '_'. The HMAC tokens of the signing-key ring contain '.', so ValidSecret
-// refuses every one of them.
+// or '_'. The HMAC tokens that earlier gateway versions issued contain '.',
+// so ValidSecret refuses every one of them.
 //
 // spec: §7.1 (uploadToken format and security properties)
 func ValidSecret(s string) bool {

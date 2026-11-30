@@ -278,9 +278,10 @@ TypeOK ==
            /\ row[s].consumed \in BOOLEAN
            /\ (row[s].phase = "secret") <=> (row[s].digest # NoDigest)
 
-\* P1. A secret is consumed at most once: a session's finalize reaches ready
-\* at most once, the consumed mark is set only by a finalize that reached
-\* ready or by create-and-start, and a set mark is never cleared.
+\* P1, per session (decision 4 of change 0179). A session's secret is
+\* consumed at most once: a session's finalize reaches ready at most once,
+\* the consumed mark is set only by a finalize that reached ready or by
+\* create-and-start, and a set mark is never cleared.
 FinalizeOnce == \A s \in Sessions : finOK[s] <= 1
 
 ConsumedOnlyByFinalizeOrStart ==
@@ -290,7 +291,10 @@ ConsumedOnlyByFinalizeOrStart ==
 ConsumedMarkKept ==
     [][\A s \in Sessions : row[s] # NoRow /\ row[s].consumed => row'[s].consumed]_vars
 
-\* P1, by value. No user consumes one secret on two sessions.
+\* No user consumes one secret on two sessions. No configuration checks it:
+\* section 7.1 states single use per session, and a client that reuses a
+\* secret for a later session breaks the duty of Format (decision 4 of
+\* change 0179, counterexample R4 in r2_digest).
 SecretConsumedOncePerUser ==
     \A e1, e2 \in consumedLog :
         e1.owner = e2.owner /\ e1.digest = e2.digest => e1.session = e2.session

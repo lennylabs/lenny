@@ -44,7 +44,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/runtime/runtimestore"
 	"github.com/lennylabs/lenny/pkg/session/interactionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionlogstore"
-	"github.com/lennylabs/lenny/pkg/signingkeys"
 	"github.com/lennylabs/lenny/pkg/storage/deadletterredaction"
 	"github.com/lennylabs/lenny/pkg/storerouter"
 	"github.com/lennylabs/lenny/pkg/tenancy/userstore"
@@ -144,7 +143,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantaccessstore"
 	"github.com/lennylabs/lenny/pkg/tenancy/tenantstore"
 	"github.com/lennylabs/lenny/pkg/tenantkms"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/pkg/workspaceplan/vcscred"
 )
 
@@ -415,7 +413,6 @@ type gatewayWiringFields struct {
 	tenants                   tenantstore.Store
 	tokenServiceSubsystem     *subsystem.Subsystem
 	transcripts               transcriptstore.Store
-	uploadKeyRing             *signingkeys.Ring
 	uploadSubsystem           *subsystem.Subsystem
 	wd                        *watchdog.Watchdog
 	billingTier               *redisstream.Tier
@@ -511,7 +508,6 @@ type gatewayWiringFields struct {
 	rateLimiter       ratelimit.Counter
 	readPool          *pgxpool.Pool
 	recycleBoundary   *recycle.RecycleBoundaryCoordinator
-	uploadKeys        uploadtoken.Keys
 	runtimes          runtimestore.Store
 	saTokenVerifier   leasecontrol.TokenVerifier
 	saUserVerifier    serviceidentity.SATokenAuthenticator

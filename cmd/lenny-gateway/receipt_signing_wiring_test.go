@@ -51,15 +51,13 @@ func TestBuildReceiptSigningTrustsTheRetiredKeysTheSettingLists(t *testing.T) {
 	}
 }
 
-// TestTheUploadTokenKeyRingSeesTheLifetimeTokensCarry checks the value the
-// gateway passes to the upload-token ring for a replaced key's
-// verification time: the configured --max-created-state-timeout-seconds,
-// and the issuer's default lifetime when the setting is not positive, so a
-// non-positive setting cannot shorten the verification time below the
-// lifetime tokens carry.
+// TestTheUploadTokenLifetimeIsTheCreatedStateTimeout checks the §7.1 upload
+// token lifetime the gateway records for the edge MCP tools: the configured
+// --max-created-state-timeout-seconds, and the default lifetime when the
+// setting is not positive.
 //
 // spec: §7.1 (Normal Flow)
-func TestTheUploadTokenKeyRingSeesTheLifetimeTokensCarry(t *testing.T) {
+func TestTheUploadTokenLifetimeIsTheCreatedStateTimeout(t *testing.T) {
 	for seconds, want := range map[int]time.Duration{
 		900: 15 * time.Minute,
 		300: 5 * time.Minute,

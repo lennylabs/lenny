@@ -405,50 +405,6 @@ func TestWrapWithoutAResolverRefusesAKeyedRequestEvenWithATenantHeader(t *testin
 	}
 }
 
-// TestTheCredentialWrapperPassesTheScopeThrough checks that a store wrapped
-// by WithCredentials files and finds records under the full scope: a record
-// put under alice's scope is found under it and not under bob's or under
-// a session of alice's, and Claim and Release address the same scope.
-//
-// spec: §11.5 (Idempotency)
-func TestTheCredentialWrapperPassesTheScopeThrough(t *testing.T) {
-	ctx := context.Background()
-	inner := NewMemoryStore()
-	store := WithCredentials(inner, passthroughRedactor{})
-	alice := aliceKey("k1")
-	bob := alice
-	bob.Subject = "bob"
-	aliceS1 := alice
-	aliceS1.SessionID = "s1"
-
-	if err := store.Put(ctx, idempotency.Record{Key: alice, BodyHash: "h", Response: idempotency.Response{StatusCode: 201, Body: []byte(`{}`)}}); err != nil {
-		t.Fatalf("Put: %v", err)
-	}
-	if _, found, err := store.Get(ctx, alice); err != nil || !found {
-		t.Fatalf("Get(alice) found=%v err=%v, want found", found, err)
-	}
-	for _, other := range []idempotency.Key{bob, aliceS1} {
-		if _, found, err := store.Get(ctx, other); err != nil || found {
-			t.Errorf("Get(%+v) found=%v err=%v, want not found", other, found, err)
-		}
-		if _, claimed, err := store.Claim(ctx, other, "h", time.Now().UTC()); err != nil || !claimed {
-			t.Errorf("Claim(%+v) claimed=%v err=%v, want claimed", other, claimed, err)
-		}
-	}
-	if _, claimed, err := store.Claim(ctx, alice, "h", time.Now().UTC()); err != nil || claimed {
-		t.Errorf("Claim(alice) claimed=%v err=%v, want the stored record", claimed, err)
-	}
-	if err := store.Release(ctx, bob); err != nil {
-		t.Fatalf("Release(bob): %v", err)
-	}
-	if _, found, _ := inner.Get(ctx, alice); !found {
-		t.Error("releasing bob's record removed alice's")
-	}
-	if _, found, _ := inner.Get(ctx, aliceS1); !found {
-		t.Error("releasing bob's record removed the record of alice's session")
-	}
-}
-
 // TestTheMemoryStoreRefusesAKeyWithNoSubject checks that the in-memory
 // store, like the Postgres store, files no record under an empty subject.
 //
@@ -528,12 +484,6 @@ func TestTheMemoryStoreDeletesOneUsersRecordsUnderEverySession(t *testing.T) {
 		t.Error("a refused deletion removed a record")
 	}
 }
-
-// passthroughRedactor is a CredentialRedactor that changes nothing.
-type passthroughRedactor struct{}
-
-func (passthroughRedactor) Strip(b []byte) []byte  { return b }
-func (passthroughRedactor) Remint(b []byte) []byte { return b }
 
 // envelopeCodeAndReason decodes a §15.1 error envelope and returns its code
 // and details.reason.

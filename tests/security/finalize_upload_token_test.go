@@ -24,7 +24,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/gateway/core/session/sessionserver"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore"
 	"github.com/lennylabs/lenny/pkg/session/sessionstore/memstore"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 	"github.com/lennylabs/lenny/pkg/uploadtoken/uploadtokentest"
 	"github.com/lennylabs/lenny/tests/testinfra/apifront"
 	"github.com/lennylabs/lenny/tests/testinfra/ownerprincipal"
@@ -96,10 +95,9 @@ func TestFinalizeRefusesForeignAndReplayedUploadTokens_spec_7_4(t *testing.T) {
 	victim, victimToken := p.create(t, "acme")
 	_, attackerToken := p.create(t, "acme")
 	guessed, _ := uploadtokentest.NewSecret()
-	hmacForm, err := uploadtoken.NewIssuer(uploadtoken.NewKeyRing(uploadtoken.SigningKey{KeyID: "k1", Secret: []byte("guessed")}), nil).Issue(victim, uploadtoken.DefaultTTL)
-	if err != nil {
-		t.Fatalf("forge: %v", err)
-	}
+	// The '.'-separated HMAC form earlier gateway versions issued: the
+	// session id, an expiry in Unix seconds, and 64 hexadecimal characters.
+	hmacForm := victim + ".1767225600." + strings.Repeat("0f", 32)
 	plan := `{"workspacePlan":{"schemaVersion":1,"sources":[{"type":"inlineFile","path":"evil.sh","content":"x"}]}}`
 
 	for _, tc := range []struct{ name, token string }{

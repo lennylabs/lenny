@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I24
-status: planned
+status: closed
 kind: spec-defect
 severity: low
 requirements: []
 change: 0182.S2
+closed: fixed
+closed-by: 0182.S2
 ---
 
 # A reused upload token is accepted on a later session

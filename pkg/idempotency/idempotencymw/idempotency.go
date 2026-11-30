@@ -214,7 +214,7 @@ type Metrics interface {
 	// inner handler) — the 24-hour-error-replay case F-11.5.3.
 	// reason is one of: "server_error", "streamed", "forward_refused" (a
 	// §29.3 Forwarding rule 6 or rule 7 refusal), "credential" (a response
-	// carrying a credential a replay cannot mint again), or "refusal" (a
+	// carrying a credential that is not stored), or "refusal" (a
 	// refusal whose condition can clear).
 	IncIdempotencyCacheSkipped(tenantID, reason string)
 
