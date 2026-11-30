@@ -93,6 +93,25 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
           df -h /
 
+      - name: Allow user namespaces for the runtime supervisor tests
+        run: |
+          set -euo pipefail
+          # The runner's Ubuntu sets kernel.apparmor_restrict_unprivileged_userns
+          # to 1 by default: an unprivileged process without an AppArmor
+          # profile that creates a user namespace gets no capabilities in it,
+          # so its write of uid_map fails. The gate container runs without an AppArmor profile
+          # (cmd/lenny-test, gateDockerRunArgs), and the runtime supervisor
+          # tests under tests/contract/adapter_supervise run unshare as the
+          # worktree's owner in it, so they fail with "write failed
+          # /proc/self/uid_map: Operation not permitted" (GATE-I31). The
+          # setting applies to the runner's kernel only for this job.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sysctl kernel.apparmor_restrict_unprivileged_userns
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          else
+            echo "kernel.apparmor_restrict_unprivileged_userns is absent; nothing to change"
+          fi
+
       - name: Resolve the base
         id: base
         env:
