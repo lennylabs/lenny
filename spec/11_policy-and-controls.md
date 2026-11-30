@@ -424,6 +424,7 @@ Every session/task/delegation produces durable records:
 
      - the new row's `prev_hash` differs from the tail's stored `row_hash`, or from the genesis sentinel when the tenant holds no row, which refuses a fork by an application-layer bug that bypasses the lock;
      - the new row's `sequence_number` is not above every row the tenant holds, so no role writes a row anywhere but after the tail;
+     - the new row's `sequence_number` is above the last value the tenant's `audit_seq_` sequence has handed out, read with `pg_sequence_last_value` on the name [§10.2](10_gateway-internals.md#102-authentication) derives, or that sequence is missing or has handed out no value, so no role writes a row ahead of the sequence, which would leave every later `nextval` below the tail and the tenant's appends refused;
      - the transaction is not `READ COMMITTED`, because the tail read of a transaction with an earlier snapshot would miss rows committed while it waited for the lock;
      - the new row's `created_at` is not finite, or is more than `audit.maxCreatedAtSkewSeconds` (default 300, between 1 and 86,400) ahead of the database's clock at the INSERT (`clock_timestamp()`). The bound covers the clock difference between a gateway replica and the database. A deferred write and a buffered write carry a `created_at` in the past and are not affected. The bound keeps a row with a future `created_at` from holding the retention sweep ([§16.4](16_observability.md#164-logging)) for longer than the bound.
 
