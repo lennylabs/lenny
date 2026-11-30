@@ -12,7 +12,6 @@ import (
 	"github.com/lennylabs/lenny/pkg/idempotency/idempotencymw"
 	idempgstore "github.com/lennylabs/lenny/pkg/idempotency/idempotencymw/pgstore"
 	"github.com/lennylabs/lenny/pkg/storage/erasure"
-	"github.com/lennylabs/lenny/pkg/uploadtoken"
 )
 
 // idempotencyRecordName is the §12.8 erasure store name of the idempotency
@@ -43,16 +42,6 @@ func (w *gatewayWiring) idempotencyStore() idempotencyRecordStore {
 		}
 	}
 	return w.idempotencyRecords
-}
-
-// idempotencyRequestStore returns the store the REST idempotency lookup and
-// the MCP idempotency hook drive: the gateway's idempotency record store
-// behind the upload-token redactor over the signing-key ring, so a stored
-// response holds no uploadToken on either path.
-//
-// spec: §11.5 (Idempotency)
-func (w *gatewayWiring) idempotencyRequestStore() idempotencymw.Store {
-	return idempotencymw.WithCredentials(w.idempotencyStore(), uploadtoken.NewRedactor(w.uploadKeys))
 }
 
 // idempotencyUserEraser is the user-erasure entry that deletes the erased

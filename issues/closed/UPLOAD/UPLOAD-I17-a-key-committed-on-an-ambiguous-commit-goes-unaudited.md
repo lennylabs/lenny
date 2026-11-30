@@ -1,10 +1,12 @@
 ---
 id: UPLOAD-I17
-status: planned
+status: closed
 kind: build-gap
 severity: low
 requirements: []
 change: 0182.S2
+closed: obsolete
+closed-by: 0182.S2
 ---
 
 # A forced rotation whose commit succeeds on the server but fails on the client writes a key without an audit event

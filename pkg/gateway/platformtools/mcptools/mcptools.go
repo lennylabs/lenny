@@ -1033,9 +1033,9 @@ func registerVCSTokenTool(srv *mcp.Server, deps Deps, defaultTenant string) {
 // markVCSTokenNotStored keeps a minted VCS token out of the idempotency
 // store. A JSON-RPC POST to /mcp that carries an Idempotency-Key header
 // passes through the REST idempotency middleware, which would otherwise
-// store the tool result with the token. A replay cannot mint a VCS token
-// again from a stored reference, so the result is not stored, and a retry
-// mints a new token.
+// store the tool result with the token. A stored response holds no
+// credential that the gateway issues, so the result is not stored, and a
+// retry mints a new token.
 //
 // spec: §11.5 (Idempotency)
 func markVCSTokenNotStored(ctx context.Context) {

@@ -42,7 +42,7 @@ packages:
     - package: cmd/lenny-egress-capture
       count: 1
     - package: cmd/lenny-gateway
-      count: 1545
+      count: 1538
     - package: cmd/lenny-migrate
       count: 4
     - package: cmd/lenny-ocsf-mapping-gen
@@ -354,7 +354,7 @@ packages:
     - package: pkg/experiment
       count: 10
     - package: pkg/gateway/api/admin
-      count: 1344
+      count: 1332
     - package: pkg/gateway/api/admintoken
       count: 25
     - package: pkg/gateway/api/admintoken/k8ssecret
@@ -454,7 +454,7 @@ packages:
     - package: pkg/gateway/core/session/sessioninbox
       count: 73
     - package: pkg/gateway/core/session/sessionserver
-      count: 3015
+      count: 3014
     - package: pkg/gateway/core/session/slotcounter
       count: 125
     - package: pkg/gateway/core/session/slothealth
@@ -546,7 +546,7 @@ packages:
     - package: pkg/gateway/platformtools/leasecontrol/leaseelicit
       count: 13
     - package: pkg/gateway/platformtools/mcp
-      count: 144
+      count: 143
     - package: pkg/gateway/platformtools/mcptools
       count: 686
     - package: pkg/gateway/platformtools/mcptools/internal/genmcpschemas
@@ -612,7 +612,7 @@ packages:
     - package: pkg/idempotency
       count: 16
     - package: pkg/idempotency/idempotencymw
-      count: 96
+      count: 90
     - package: pkg/idempotency/idempotencymw/pgstore
       count: 2
     - package: pkg/kms
@@ -873,10 +873,6 @@ packages:
       count: 7
     - package: pkg/sessionrecord
       count: 37
-    - package: pkg/signingkeys
-      count: 55
-    - package: pkg/signingkeys/pgstore
-      count: 3
     - package: pkg/spiffeid
       count: 8
     - package: pkg/storage/deadletterredaction
@@ -964,7 +960,7 @@ packages:
     - package: pkg/upload/archive
       count: 15
     - package: pkg/uploadtoken
-      count: 36
+      count: 8
     - package: pkg/uploadtoken/uploadtokentest
       count: 1
     - package: pkg/webhookdelivery
@@ -1002,7 +998,7 @@ packages:
     - package: sdks/runtime/go/runtime
       count: 129
     - package: tests/chaos
-      count: 346
+      count: 345
     - package: tests/component/admission
       count: 20
     - package: tests/component/auditintegrity
@@ -1038,7 +1034,7 @@ packages:
     - package: tests/component/lifecycle
       count: 9
     - package: tests/component/migrations
-      count: 90
+      count: 92
     - package: tests/component/observability
       count: 17
     - package: tests/component/opsaudit
@@ -1076,7 +1072,7 @@ packages:
     - package: tests/component/storagequota
       count: 1
     - package: tests/component/stores
-      count: 347
+      count: 331
     - package: tests/component/tenantsalt
       count: 4
     - package: tests/component/tokenproperties
@@ -1186,7 +1182,7 @@ packages:
     - package: tests/contract/rest_circuitbreaker
       count: 6
     - package: tests/contract/rest_idempotency
-      count: 27
+      count: 23
     - package: tests/contract/rest_mcp_consistency
       count: 74
     - package: tests/contract/rest_openai_chat
@@ -1242,7 +1238,7 @@ packages:
     - package: tests/load_local/usagemeter_contention
       count: 4
     - package: tests/security
-      count: 591
+      count: 589
     - package: tests/security/pentest
       count: 6
     - package: tests/static/build

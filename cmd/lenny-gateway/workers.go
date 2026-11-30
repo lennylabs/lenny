@@ -90,12 +90,6 @@ func (w *gatewayWiring) startBackgroundWorkers(pdb *pdbwatcher.Flags, leader *ga
 		}
 	})
 
-	// §7.1 shared uploadToken signing keys: reload the ring, write the
-	// next key one publish lead ahead when the active key is due for
-	// rotation, and delete keys past their verification time, on the
-	// --signing-key-refresh-interval cadence. spec: §7.1.
-	go w.uploadKeyRing.Run(w.watchdogCtx)
-
 	// ----- §9.3 connector OAuth state-store sweep -----
 	// F-9.3.16: the in-memory MemoryStateStore is bound by the
 	// state-TTL (10 min per §9.3) plus a `consumed` flag for

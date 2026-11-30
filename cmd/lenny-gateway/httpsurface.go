@@ -138,7 +138,7 @@ func (w *gatewayWiring) buildHTTPSurface(
 	// The idempotency lookup of the §11.5 stored REST routes runs inside
 	// the request pipeline, after each route's access check.
 	w.apiPipeline = mountRequestPipeline(front, sessionSrv, &pipeline.Idempotency{
-		Store: w.idempotencyRequestStore(),
+		Store: w.idempotencyStore(),
 		Options: idempotencymw.Options{
 			PrincipalFromRequest:  idempotencyPrincipal,
 			CredentialFromRequest: idempotencyCredential,
@@ -712,7 +712,7 @@ func (w *gatewayWiring) buildHTTPSurface(
 	// operations so a stray Idempotency-Key on an unrelated route
 	// cannot trap a non-mutating response for 24 hours. spec: §11.5; F-11.5.7.
 	// The store is the one the user and tenant erasers delete records from.
-	idemStore := w.idempotencyRequestStore()
+	idemStore := w.idempotencyStore()
 	// spec: §11.5 — when an MCP client supplies idempotencyKey
 	// inside a tool's arguments (lenny/create_session,
 	// lenny/delegate_task), the MCP server runs the call through the
