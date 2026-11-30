@@ -329,8 +329,8 @@ func seedLedgerRow(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tenant
 		t.Fatalf("seed billing_events row: %v", err)
 	}
 	if _, err := tx.Exec(ctx,
-		`INSERT INTO audit_log (tenant_id, sequence_number, event_type, payload, payload_canonical_json, prev_hash, row_hash)
-		 VALUES ($1, 5, 'test.event', '{}', '{}', '\x0000000000000000000000000000000000000000000000000000000000000000'::bytea, sha256('row-5'::bytea))`, tenant); err != nil {
+		`INSERT INTO audit_log (tenant_id, sequence_number, event_type, payload, payload_canonical_json)
+		 VALUES ($1, 5, 'test.event', '{}', '{}')`, tenant); err != nil {
 		t.Fatalf("seed audit_log row: %v", err)
 	}
 	if err := tx.Commit(ctx); err != nil {

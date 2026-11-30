@@ -197,7 +197,10 @@ TriggerAdmits(f, rc, s, prev, ts) ==
 (*                                                                         *)
 (* QBroken is Chain.VerifyRows (the audit query API) and Chain.Verify      *)
 (* (Store.Verify): rows hold their hash after applyReceipts over the       *)
-(* receipts read rcA; contentCheck reads the receipts read rcB.            *)
+(* receipts read rcA; contentCheck reads the receipts read rcB. With       *)
+(* StoredHash, the code since step 0180.S3, a row holds its stored         *)
+(* row_hash (markRedactedRows only flags the marked rows), so rcA does not *)
+(* change the links.                                                       *)
 (***************************************************************************)
 QHash(f, rcA, s) == VLink(f, rcA, s)
 QLawful(f, rcA, rcB, T, s) ==

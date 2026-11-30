@@ -363,7 +363,8 @@ func TestTheRetentionHeldCountCountsTheRowsTheSweepKeeps(t *testing.T) {
 	old := cutoff.Add(-24 * time.Hour)
 
 	// acme: row 2 carries a created_at 200 seconds ahead of the clock, so
-	// the prefix rule holds rows 3 and 4 after it; row 5 is the newest row.
+	// the prefix rule holds rows 3 and 5 after it (row 4 is a gdpr.* row);
+	// row 6 is the newest row.
 	mustAppend(t, ctx, store, "acme", "session.created", old)
 	mustAppend(t, ctx, store, "acme", "session.created", time.Now().UTC().Add(200*time.Second))
 	mustAppend(t, ctx, store, "acme", "session.created", old)

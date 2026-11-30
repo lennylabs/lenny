@@ -128,12 +128,12 @@ func TestARowAppendedAfterARedactedTailRowLinksToItsOriginalHash(t *testing.T) {
 	}
 }
 
-// TestARedactedTailRowWithoutAReceiptStillReadsBroken pins that the append
-// path takes a redacted tail row's link from its receipt alone: a tail row
+// TestARedactedTailRowWithoutAReceiptStillReadsBroken pins that a tail row
 // rewritten to the redacted form with no receipt, the rewrite §12.8 calls a
-// tamper, is linked by its current content, and both the chain verifier and
+// tamper, reads broken: the successor links to the row's stored row_hash,
+// the row's content no longer matches it, and both the chain verifier and
 // the periodic receipt scan report it, although the tenant has no receipt
-// at all and the successor links to the rewritten content.
+// at all.
 //
 // spec: §12.8 (Compliance Interfaces), §11.7 (Audit Logging)
 // diagnosis: a redaction-marked tail row with no receipt reads verified or

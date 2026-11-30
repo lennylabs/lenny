@@ -20,7 +20,12 @@
 
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM audit_log) THEN
+    -- audit_log is under FORCE ROW LEVEL SECURITY; the all-tenants sentinel
+    -- of migration 0057 lets a migration role that is not a superuser read
+    -- every tenant's rows, so a non-empty table raises the message below.
+    PERFORM set_config('app.current_tenant', '__all__', true);
+    PERFORM set_config('lenny.allow_all_sentinel', 'true', true);
+    IF EXISTS (SELECT 1 FROM public.audit_log) THEN
         RAISE EXCEPTION
             'migration 0211: audit_log holds rows written before the row_hash column; this migration runs only on an empty audit_log';
     END IF;
