@@ -40,13 +40,13 @@ Held rows break nothing: the chain stays verifiable, and no audit data is lost. 
 
 ## Trigger
 
-`AuditRetentionHeld` fires when `lenny_audit_retention_held_rows > 0` holds for 24 hours. The gauge carries the `tenant_id` label of the affected tenant. The gateway replica that runs the leader-elected retention sweep sets it after each sweep of the tenant; a forced partition drop leaves it to the next sweep. A tenant that has never held a row has no series, and a tenant whose count returns to zero, or that the sweep no longer covers, is set to zero once.
+`AuditRetentionHeld` fires when `lenny_audit_retention_held_rows > 0` holds for 24 hours. The chart bundles the rule with `for: 24h`; to change the duration, set `monitoring.alertOverrides.AuditRetentionHeld.for`, for example `for: 72h`, which the chart merges over the bundled rule and leaves its other fields as bundled. The gauge counts only rows older than the cutoff by more than a margin, `audit.maxCreatedAtSkewSeconds` plus the advisory lock's acquire budget (20.168 seconds under the default lock configuration, 320.168 seconds in all with the default skew), because concurrent writers stamp `created_at` before they wait for the lock and leave `created_at` out of order by up to that much; a larger skew widens the margin. The gauge carries the `tenant_id` label of the affected tenant. The gateway replica that runs the leader-elected retention sweep sets it after each sweep of the tenant; a forced partition drop leaves it to the next sweep. A tenant that has never held a row has no series, and a tenant whose count returns to zero, or that the sweep no longer covers, is set to zero once.
 
 A hold by the SIEM delivery guard also fires `AuditPartitionDropBlocked`.
 
 ## Diagnosis
 
-Identify the tenant from the alert's `tenant_id` label and the retention window in days from the deployment's `audit.retentionPreset` (`soc2` 365, `fedramp-high` 1095, `hipaa` 2190, `nis2-dora` 1825) or, for `custom`, `audit.retentionDays`. The queries below are read-only. Each starts a short-lived Postgres client pod with the DSN that the chart's `lenny-datastore-conn` Secret holds, because the gateway image carries no Postgres client; any Postgres client that reaches the gateway's database runs the same SQL. Replace `<tenant_id>` and `<retention_days>` in each query. Each query first sets `app.current_tenant` to the tenant, because row-level security on `audit_log` admits only the rows of the tenant a session names.
+Identify the tenant from the alert's `tenant_id` label and the retention window in days from the deployment's `audit.retentionPreset` (`soc2` 365, `fedramp-high` 1095, `hipaa` 2190, `nis2-dora` 1825) or, for `custom`, `audit.retentionDays`. The queries below are read-only. Each starts a short-lived Postgres client pod with the DSN that the chart's `lenny-datastore-conn` Secret holds, because the gateway image carries no Postgres client; any Postgres client that reaches the gateway's database runs the same SQL. Replace `<tenant_id>`, `<retention_days>`, and `<margin_seconds>` in each query; `<margin_seconds>` is `audit.maxCreatedAtSkewSeconds` plus 21, which covers the default lock acquire budget. Each query first sets `app.current_tenant` to the tenant, because row-level security on `audit_log` admits only the rows of the tenant a session names.
 
 ### Step 1: List the held rows
 
@@ -62,6 +62,7 @@ kubectl -n lenny-system run -it --rm pg-client --image=postgres:16 --restart=Nev
     WHERE tenant_id = '<tenant_id>'
       AND event_type NOT LIKE 'gdpr.%'
       AND created_at < now() - interval '<retention_days> days'
+                         - interval '<margin_seconds> seconds'
       AND sequence_number < (SELECT max(sequence_number) FROM audit_log
                               WHERE tenant_id = '<tenant_id>')
     ORDER BY sequence_number

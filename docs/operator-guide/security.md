@@ -466,6 +466,7 @@ The `lenny_audit_immutability` trigger also checks every INSERT into `audit_log`
 
 - The new row's `prev_hash` differs from the tail's `row_hash`, or, when the tenant has no row, from the genesis sentinel. This refuses a forked chain written by code that bypasses the lock.
 - The new row's `sequence_number` is not above the tail's, so no row is written anywhere but after the tail.
+- The new row's `sequence_number` is above the last value the tenant's audit sequence (`audit_seq_` followed by 40 hexadecimal digits derived from the tenant id) has handed out, or the sequence does not exist or has handed out no value, so no row is written ahead of the sequence, which would leave every later append of the tenant below the tail and refused.
 - The new row's `created_at` is more than `audit.maxCreatedAtSkewSeconds` (default 300, between 1 and 86400) seconds ahead of the database clock at the INSERT. The bound covers the clock difference between a gateway replica and the database, and it limits how long a row with a future `created_at` holds the audit retention sweep. Deferred and buffered writes carry a `created_at` in the past and are not affected.
 
 A refused INSERT fails the audit write in the same way as any failed INSERT: the transaction rolls back and the caller's audit write fails. The gateway's own appends hold the lock across the tail read and the INSERT, so in normal operation the trigger refuses none of them. The [audit-chain-gap runbook](../runbooks/audit-chain-gap.md) describes how a refusal appears and what each one means.
