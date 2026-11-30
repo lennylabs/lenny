@@ -1,10 +1,12 @@
 ---
 id: AUDIT-I12
-status: planned
+status: closed
 kind: build-gap
 severity: low
 requirements: []
 change: 0180.S2
+closed: fixed
+closed-by: 0180.S2
 ---
 
 # The audit query reads the rows and the receipts in separate transactions, so a redaction that commits between them reads broken

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/lennylabs/lenny/pkg/audit"
 )
 
 // spec: §11.7 item 2 — the periodic grant-check cadence is
@@ -62,6 +64,24 @@ func TestResolveGrantCheckIntervalSpec117Item2(t *testing.T) {
 // scriptRows replays a fixed set of typed rows to the periodic check's
 // catalog queries. Each inner slice is one row; Scan copies positionally
 // by destination pointer type.
+// withStartSeq appends to each scripted chain row (seq, type, ...) the
+// start_seq column loadRecentChainRows selects: the sequence number of the
+// first row whose type is not gdpr.*, or 0 when there is none.
+func withStartSeq(rows [][]any) [][]any {
+	var start int64
+	for _, r := range rows {
+		if !audit.IsGDPREvent(r[1].(string)) {
+			start = r[0].(int64)
+			break
+		}
+	}
+	out := make([][]any, len(rows))
+	for i, r := range rows {
+		out[i] = append(append([]any{}, r...), start)
+	}
+	return out
+}
+
 type scriptRows struct {
 	pgx.Rows
 	rows    [][]any
@@ -154,6 +174,9 @@ func (q *scriptQuerier) Query(ctx context.Context, sql string, args ...any) (pgx
 	case strings.Contains(sql, "DISTINCT tenant_id"):
 		return &scriptRows{rows: q.tenants}, nil
 	case strings.Contains(sql, "sequence_number, event_type"):
+		if strings.Contains(sql, "start_seq") {
+			return &scriptRows{rows: withStartSeq(q.chainRows)}, nil
+		}
 		return &scriptRows{rows: q.chainRows}, nil
 	case strings.Contains(sql, "audit_redaction_receipts"):
 		return &scriptRows{rows: q.redaction}, nil

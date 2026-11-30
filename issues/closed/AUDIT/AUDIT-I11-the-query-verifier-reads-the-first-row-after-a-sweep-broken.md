@@ -1,10 +1,12 @@
 ---
 id: AUDIT-I11
-status: planned
+status: closed
 kind: build-gap
 severity: medium
 requirements: []
 change: 0180.S2
+closed: fixed
+closed-by: 0180.S2
 ---
 
 # The query verifier asserts the genesis sentinel on whatever row comes first, so the first row left by a retention sweep reads broken
