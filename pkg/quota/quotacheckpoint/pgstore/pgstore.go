@@ -134,17 +134,22 @@ func (s *Store) WriteUnlessRestricted(ctx context.Context, rows []quotacheckpoin
 	return nil
 }
 
-// RestoreFenced reports whether the user row of (tenantID, userID) has
-// processing_restricted set, or the user has an erasure job with status
-// completed and completed_at at or after completedSince. It runs in one RLS
-// transaction of the tenant on the pool, the Postgres primary, which reads
-// the user row FOR SHARE and then the user's completed erasure jobs, the
-// reads WriteUnlessRestricted makes before it writes a per-user row. A user
-// with no user row carries no marker, and the job read still applies to it.
-// A failed read is returned with false.
+// RestoreUnlessFenced runs restore inside one RLS transaction of the tenant
+// on the pool, the Postgres primary, unless the user is fenced. The
+// transaction reads the user row of (tenantID, userID) FOR SHARE and then
+// the user's completed erasure jobs, the reads WriteUnlessRestricted makes
+// before it writes a per-user row, and reports the user fenced, running no
+// restore, when processing_restricted is set or a job with status completed
+// has completed_at at or after completedSince. Otherwise it calls restore
+// while the shared lock is held and commits after restore returns, so
+// erasurejob/pgstore.Store.Start and Complete, which lock the user row FOR
+// UPDATE, wait for the Redis write. A user with no user row carries no
+// marker and takes no lock, and the job read still applies to it. A failed
+// read is returned with false and runs no restore; an error from restore
+// rolls the transaction back and is returned unwrapped.
 //
 // spec: §12.8 (Lifecycle fence and drain); §12.4.
-func (s *Store) RestoreFenced(ctx context.Context, tenantID, userID string, completedSince time.Time) (bool, error) {
+func (s *Store) RestoreUnlessFenced(ctx context.Context, tenantID, userID string, completedSince time.Time, restore func(context.Context) error) (bool, error) {
 	var fenced bool
 	if err := pgtenant.InTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		restricted, err := userRestricted(ctx, tx, tenantID, userID)
@@ -155,8 +160,15 @@ func (s *Store) RestoreFenced(ctx context.Context, tenantID, userID string, comp
 			fenced = true
 			return nil
 		}
-		fenced, err = completedErasureSince(ctx, tx, tenantID, userID, completedSince)
-		return err
+		erased, err := completedErasureSince(ctx, tx, tenantID, userID, completedSince)
+		if err != nil {
+			return err
+		}
+		if erased {
+			fenced = true
+			return nil
+		}
+		return restore(ctx)
 	}); err != nil {
 		return false, err
 	}

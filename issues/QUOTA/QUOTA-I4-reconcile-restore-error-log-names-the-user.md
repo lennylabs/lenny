@@ -24,3 +24,5 @@ A restore or write that fails for a user whose erasure is running or completed w
 ## Suggested resolution
 
 Name the tenant, scope, and period in these lines, or a keyed hash of the user id when an operator needs to correlate lines.
+
+Step 0176.S6 (2026-11-29) reads a checkpoint row's sources before the fence, so a failed Redis read in the checkpoint-row pass can concern a user whose erasure is running; the step logs every failure of a user-scope row in that pass, a failed read or a failed write, without the user id. The `no-checkpoint restore %s/%s` line and `upsertRow`'s error still name the user.

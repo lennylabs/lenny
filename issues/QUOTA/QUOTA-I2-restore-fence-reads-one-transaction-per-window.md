@@ -16,7 +16,7 @@ requirements: []
 
 - Found by the security review of step 0176.S5 on 2026-11-29.
 - `pkg/gateway/meteringproxy/metering/recorder.go` records every proxied response into the fail-open accumulator, so each replica holds a window for every user it served in the current window.
-- `pkg/quota/quotacheckpoint/service.go`, `userWindowFenced`, calls `Store.RestoreFenced` once per per-user window in both passes of `Reconcile`, one after another, and `pkg/quota/quotacheckpoint/pgstore/pgstore.go`, `RestoreFenced`, opens one tenant transaction per call.
+- `pkg/quota/quotacheckpoint/service.go`, `restoreUserWindow`, calls `Store.RestoreUnlessFenced` once per per-user window in both passes of `Reconcile`, one after another, and `pkg/quota/quotacheckpoint/pgstore/pgstore.go`, `RestoreUnlessFenced`, opens one tenant transaction per call, which holds the fence reads and the window's Redis write (step 0176.S6 replaced `userWindowFenced` and `RestoreFenced`).
 
 ## Gap
 

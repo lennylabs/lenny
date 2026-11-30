@@ -6,6 +6,7 @@ package stores_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +14,9 @@ import (
 	"github.com/lennylabs/lenny/pkg/quota/quotacheckpoint"
 	quotacheckpointpg "github.com/lennylabs/lenny/pkg/quota/quotacheckpoint/pgstore"
 	"github.com/lennylabs/lenny/pkg/quota/quotafailopen"
+	"github.com/lennylabs/lenny/pkg/quota/quotastore"
+	"github.com/lennylabs/lenny/pkg/storage/erasurejob"
+	"github.com/lennylabs/lenny/tests/testinfra/containers"
 )
 
 // sharedQuotaCounter stands in for the shared Redis token counters that
@@ -141,5 +145,136 @@ func TestFailOpenRestoreOnAnotherReplicaAfterTheErasureLeavesNoCounterForTheUser
 	reconcile(gw4, nextWindow.Add(2*time.Minute))
 	if got := counter["alice"]; got != 80 {
 		t.Errorf("alice counter = %d after a reconcile of a window that started after the completion, want 80", got)
+	}
+}
+
+// heldRestorer is a quotacheckpoint.CounterRestorer over a quotastore.Counter
+// that holds the per-user restore of user until release is closed: it
+// closes entered when that restore starts, and sets wrote once the inner
+// Redis write has returned.
+type heldRestorer struct {
+	*quotastore.Counter
+	user    string
+	entered chan struct{}
+	release chan struct{}
+	wrote   atomic.Bool
+}
+
+func (r *heldRestorer) RestoreUserWindow(ctx context.Context, tenantID, userID string, period quota.ResetPeriod, at time.Time, v int64) (int64, error) {
+	if userID != r.user {
+		return r.Counter.RestoreUserWindow(ctx, tenantID, userID, period, at, v)
+	}
+	close(r.entered)
+	<-r.release
+	written, err := r.Counter.RestoreUserWindow(ctx, tenantID, userID, period, at, v)
+	r.wrote.Store(err == nil)
+	return written, err
+}
+
+// TestFailOpenRestoreHeldInsideItsFenceWritesBeforeTheErasureStarts runs a
+// reconcile on a replica whose fail-open accumulator holds alice's hourly
+// window, against Redis and the production migrations, and holds alice's
+// Redis write after the reconcile's fence read has found her unrestricted.
+// Meanwhile alice's erasure starts through erasurejob/pgstore.Store.Start,
+// which waits on her user row until the held write returns, so the counter
+// is written before the restriction commits. The job's QuotaStore deletion
+// of her Redis counter, run here through the Redis counter and Postgres
+// checkpoint backends that the job's quota eraser runs, in its order, then
+// leaves no counter for her, and a second
+// reconcile on the same replica, which reads the restriction, writes none
+// and drops her window.
+//
+// spec: §12.8 (Lifecycle fence and drain)
+// diagnosis: a failure means the restore's Redis write ran outside the
+// transaction that holds the user's row under the fence read, so an erasure
+// that starts after the read can commit and delete the user's counter
+// before the write recreates it under the raw user id.
+func TestFailOpenRestoreHeldInsideItsFenceWritesBeforeTheErasureStarts(t *testing.T) {
+	ctx := context.Background()
+	e := newErasureEnv(t)
+	rd := containers.StartRedis(t, containers.RedisOptions{})
+	counter := quotastore.New(rd.Client)
+	qs := quotacheckpointpg.New(e.pg.Pool)
+
+	const margin = 30 * time.Second
+	now := time.Now().UTC()
+	gw2 := quotafailopen.New()
+	gw2.Record(e.tenant, "alice", quota.ResetHourly, now, 300)
+	gw2.Record(e.tenant, "bob", quota.ResetHourly, now, 200)
+	restorer := &heldRestorer{Counter: counter, user: "alice", entered: make(chan struct{}), release: make(chan struct{})}
+	svc := &quotacheckpoint.Service{
+		Store: qs, Reader: counter, Restorer: restorer, FailOpen: gw2,
+		Now: func() time.Time { return now }, PipelineWaitMargin: margin,
+	}
+
+	reconciled := make(chan error, 1)
+	go func() {
+		_, err := svc.Reconcile(ctx, quotacheckpoint.ReconcileScope{TenantID: e.tenant})
+		reconciled <- err
+	}()
+	select {
+	case <-restorer.entered:
+	case err := <-reconciled:
+		t.Fatalf("Reconcile returned (%v) without restoring alice's window", err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the reconcile never reached alice's restore")
+	}
+
+	type started struct {
+		job        erasurejob.Job
+		err        error
+		afterWrite bool
+	}
+	startDone := make(chan started, 1)
+	go func() {
+		j, err := e.jobs.Start(ctx, e.job("erasure_held_"+e.tenant, "alice"))
+		startDone <- started{job: j, err: err, afterWrite: restorer.wrote.Load()}
+	}()
+	awaitLockWaiter(t, ctx, e.pg, startDone)
+	close(restorer.release)
+
+	var st started
+	select {
+	case st = <-startDone:
+	case <-time.After(30 * time.Second):
+		t.Fatal("Start did not return after the held restore returned")
+	}
+	if st.err != nil {
+		t.Fatalf("Start: %v", st.err)
+	}
+	if !st.afterWrite {
+		t.Error("Start committed before the held restore wrote alice's counter")
+	}
+	if err := <-reconciled; err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if u := e.user(t, "alice"); !u.ProcessingRestricted {
+		t.Fatalf("alice = %+v after Start, want her processing restricted", u)
+	}
+	if got, err := counter.Usage(ctx, e.tenant, "alice", quota.ResetHourly, now); err != nil || got != 300 {
+		t.Fatalf("alice counter after the held restore = (%d, %v), want 300", got, err)
+	}
+
+	// The job's QuotaStore step deletes her Redis counter and checkpoint rows.
+	if _, err := counter.DeleteByUser(ctx, e.tenant, "alice"); err != nil {
+		t.Fatalf("QuotaStore Redis DeleteByUser: %v", err)
+	}
+	if _, err := qs.DeleteByUser(ctx, e.tenant, "alice"); err != nil {
+		t.Fatalf("QuotaStore checkpoint DeleteByUser: %v", err)
+	}
+
+	// The second reconcile reads the restriction and writes no counter.
+	svc.Restorer = counter
+	if _, err := svc.Reconcile(ctx, quotacheckpoint.ReconcileScope{TenantID: e.tenant}); err != nil {
+		t.Fatalf("second Reconcile: %v", err)
+	}
+	if got, err := counter.Usage(ctx, e.tenant, "alice", quota.ResetHourly, now); err != nil || got != 0 {
+		t.Errorf("alice counter after the QuotaStore deletion and a second reconcile = (%d, %v), want 0", got, err)
+	}
+	if got := gw2.UserWindow(e.tenant, "alice", quota.ResetHourly, now); got != 0 {
+		t.Errorf("gw-2 alice window = %d after a reconcile that read her restriction, want 0 (dropped)", got)
+	}
+	if got, err := counter.Usage(ctx, e.tenant, "bob", quota.ResetHourly, now); err != nil || got != 200 {
+		t.Errorf("bob counter = (%d, %v), want 200 (bob was not erased)", got, err)
 	}
 }
