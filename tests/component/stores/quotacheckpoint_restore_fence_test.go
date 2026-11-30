@@ -178,7 +178,9 @@ func (r *heldRestorer) RestoreUserWindow(ctx context.Context, tenantID, userID s
 // Meanwhile alice's erasure starts through erasurejob/pgstore.Store.Start,
 // which waits on her user row until the held write returns, so the counter
 // is written before the restriction commits. The job's QuotaStore deletion
-// of her Redis counter then leaves no counter for her, and a second
+// of her Redis counter, run here through the Redis counter and Postgres
+// checkpoint backends that the job's quota eraser runs, in its order, then
+// leaves no counter for her, and a second
 // reconcile on the same replica, which reads the restriction, writes none
 // and drops her window.
 //

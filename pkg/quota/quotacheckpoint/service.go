@@ -442,8 +442,7 @@ func (s *Service) reconcileNoCheckpointWindows(ctx context.Context, scope Reconc
 // errFence wraps a failed read of Store.RestoreUnlessFenced, after which no
 // restore ran, and errFenceCommit a failed end of its transaction after the
 // restore wrote Redis, so a log line or a caller can tell either from a
-// failed Redis write, which restoreUserWindow returns unwrapped. The Redis
-// failure runbook quotes both texts.
+// failed Redis write, which restoreUserWindow returns unwrapped.
 var (
 	errFence       = errors.New("quotacheckpoint: read the erasure fence of a user window")
 	errFenceCommit = errors.New("quotacheckpoint: commit the erasure fence transaction of a user window after its Redis write")
