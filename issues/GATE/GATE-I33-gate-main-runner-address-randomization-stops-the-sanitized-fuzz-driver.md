@@ -1,0 +1,31 @@
+---
+id: GATE-I33
+status: open
+kind: build-gap
+severity: high
+requirements: []
+---
+
+# The gate-main runner's address randomization stops the sanitized supervisor fuzz driver
+
+## Specification
+
+`.claude/rules/git-workflow.md`, "The gate on `main`": the workflow `.github/workflows/gate-main.yml` runs `lenny-test gate` on `main` in the gate container on a GitHub-hosted runner, the scheduled run every Monday is a full run, and a branch merges only when the latest finished full run passed or its failure has been fixed or reverted. `supervisor/Makefile`, target `$(OUT)/fuzz`: the fuzz driver is built with `-fsanitize=address,undefined -fno-sanitize-recover=all` when a trivial program built with those options links and runs, and with stack protection otherwise.
+
+## Evidence
+
+- Gate-main workflow run 46420183848, the first full run (event `schedule`, head `28379e757`, gate run `a7a61cdac9362287bfbd7244`), failed in the unit tier on `TestRuntimeSupervisorBoundedFuzz_spec_28_5_3/parser` in `tests/testinfra/supervisorbuild/harness_test.go` after 0.12 s with `fuzz parser: exit -1, <nil>`, and output that holds only repeated `AddressSanitizer:DEADLYSIGNAL` lines. Every other test of every tier passed, the `walker` subtest of the same test and the same driver binary included. Selected runs had not reached the package, so this was its first run on a GitHub-hosted runner.
+- `runBounded` in the same file returns an exit code of -1 with a nil error when `ExitError.ExitCode` reports -1, which is the case for a process that a signal ended; a timeout returns the context's error instead. The driver therefore died of a signal before the parser loop reported anything.
+- The runner was `ubuntu-26.04`, image version `20261122.9.1` (Ubuntu 26.04.1 LTS), on Azure. The run log does not print `vm.mmap_rnd_bits`, so the kernel value is inferred, and the fix logs it before changing it.
+- The gate image (`tests/gate/Dockerfile`, base `python:3.12.12-bookworm`) supplies `cc` as Debian's GCC 12.2.0 (`12.2.0-14+deb12u1`) with `libasan8` and `libubsan1` at the same version, as `gcc --version` and `dpkg -l` print in the image built from that Dockerfile on the owner's workstation (tag `7d2b778c8f53`, the tag the run built; the workstation's image is the arm64 build of the same digest-pinned base index, and the runner builds the amd64 one). The image holds no clang.
+- AddressSanitizer runtimes taken from LLVM before commit `fb77ca05ffb4` ("ASan: move allocator base to avoid conflict with high-entropy ASLR for x86-64 Linux", review D148280, 2023-04-13) fail at random on a kernel whose `vm.mmap_rnd_bits` is above 28, with an endless series of `AddressSanitizer:DEADLYSIGNAL` lines or a segmentation fault at start; the failure depends on where the randomized layout places the program, so the same binary can run once and fail the next time. actions/runner-images issue 9491 (checked 2026-11-30) records the failure on its Ubuntu runners with clang 14 and with GCC's sanitizers, inside containers as well as on the host, a kernel that boots with `vm.mmap_rnd_bits = 32`, and the workaround `sudo sysctl vm.mmap_rnd_bits=28` on the host. GCC 12's `libsanitizer` was imported from LLVM before that commit.
+- The runner image sets the workaround by appending `vm.mmap_rnd_bits=28` to `/etc/sysctl.conf` in `images/ubuntu/scripts/build/configure-environment.sh` at tag `ubuntu26/20261122.9`, which the 26.04 template runs. actions/runner-images issue 15108 (open, checked 2026-11-30) reports that Ubuntu 26.04 no longer applies `/etc/sysctl.conf` at boot, because the `/etc/sysctl.d/99-sysctl.conf` link to it is gone, and names `vm.mmap_rnd_bits` as probably affected; pull request 15146 moves the settings to a `sysctl.d` drop-in and has not merged. The kernel therefore keeps its larger default on the run's image.
+- The Makefile's probe ran a sanitized trivial program successfully in the same run, since the driver was built with the sanitizers, which fits a failure that depends on the layout of each process.
+
+## Gap
+
+Every gate-main run that reaches `tests/testinfra/supervisorbuild`, which each full run does, can fail on the fuzz driver for a reason in the runner's kernel setting rather than in the change under test, so `main` reads red and merges are blocked. A local Linux host whose kernel sets `vm.mmap_rnd_bits` above 28 meets the same failure.
+
+## Suggested resolution
+
+The workflow logs `vm.mmap_rnd_bits` and sets it to 28 on the runner before it runs the gate, when the setting exists and is greater, beside the step that GATE-I31 added. Branch `fix/gate-main-asan-mmap` adds that step and documents it in TESTING.md (§20.8.1 and the gate container's options). The issue closes when a full run of the gate-main workflow passes on a commit with the step and logs the value before and after it. Moving the gate image to a toolchain whose sanitizer runtime carries the upstream fix would remove the dependency on the host setting, and is a separate decision that changes the image's pins.
