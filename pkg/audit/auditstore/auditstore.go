@@ -302,51 +302,94 @@ func (s *Store) appendOnPool(ctx context.Context, pool *pgxpool.Pool, tenantID, 
 // in place by a §12.8 step-14 dead-letter redaction is flagged Redacted
 // and carries its preserved pre-redaction hash (from the RedactionReceipt)
 // so the chain stays linked and the verifier classifies the break as a
-// lawful redacted_gdpr discontinuity.
+// lawful redacted_gdpr discontinuity. The rows and the receipts come from
+// one snapshot (Snapshot).
 func (s *Store) Rows(ctx context.Context, tenantID string) ([]audit.Row, error) {
+	rows, _, err := s.Snapshot(ctx, tenantID)
+	return rows, err
+}
+
+// Snapshot returns the tenant's audit rows in sequence order, with the
+// receipts applied as Rows applies them, and the tenant's RedactionReceipts
+// keyed by sequence number, both read in one read-only REPEATABLE READ
+// transaction. The erasure job commits a row's payload rewrite and its
+// receipt together, so a verifier that read them in two transactions could
+// see the row before the redaction beside the receipt written after it and
+// report a lawful redaction broken. Store.Verify and the audit query API
+// verify what one Snapshot returns.
+//
+// spec: §11.7 (Audit Logging), §12.8 (Compliance Interfaces)
+func (s *Store) Snapshot(ctx context.Context, tenantID string) ([]audit.Row, map[uint64]audit.RedactionReceipt, error) {
 	pool, err := s.readShard(ctx, tenantID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []audit.Row
-	err = pgtenant.InTx(ctx, pool, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx,
-			`SELECT `+selectList+` FROM audit_log WHERE tenant_id = $1
-			 ORDER BY sequence_number`, tenantID)
-		if err != nil {
+	var (
+		out      []audit.Row
+		receipts map[uint64]audit.RedactionReceipt
+	)
+	err = inSnapshot(ctx, pool, tenantID, func(tx pgx.Tx) error {
+		var err error
+		if out, err = queryRows(ctx, tx, tenantID); err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			r, err := scanRow(rows, tenantID)
-			if err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
+		receipts, err = queryReceipts(ctx, tx, tenantID)
+		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	receipts, err := s.Receipts(ctx, tenantID)
+	applyReceipts(out, receipts)
+	return out, receipts, nil
+}
+
+// inSnapshot runs fn in a read-only REPEATABLE READ transaction scoped to
+// tenantID, so every statement fn runs reads the same snapshot.
+func inSnapshot(ctx context.Context, pool *pgxpool.Pool, tenantID string, fn func(pgx.Tx) error) error {
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return fmt.Errorf("auditstore: begin snapshot: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := pgtenant.SetLocal(ctx, tx, tenantID); err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("auditstore: commit snapshot: %w", err)
+	}
+	return nil
+}
+
+// queryRows reads the tenant's audit rows in sequence order inside tx.
+func queryRows(ctx context.Context, tx pgx.Tx, tenantID string) ([]audit.Row, error) {
+	rows, err := tx.Query(ctx,
+		`SELECT `+selectList+` FROM audit_log WHERE tenant_id = $1
+		 ORDER BY sequence_number`, tenantID)
 	if err != nil {
 		return nil, err
 	}
-	applyReceipts(out, receipts)
-	return out, nil
+	defer rows.Close()
+	var out []audit.Row
+	for rows.Next() {
+		r, err := scanRow(rows, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // Verify walks the tenant's persisted chain and reports its §11.7
 // integrity state, using the same verification as the in-memory
-// pkg/audit chain. The §12.8 RedactionReceipts are loaded so a lawfully
-// redacted row is classified redacted_gdpr rather than broken.
+// pkg/audit chain. The rows and the §12.8 RedactionReceipts come from one
+// Snapshot, so a lawfully redacted row is classified redacted_gdpr rather
+// than broken, also while an erasure commits.
 func (s *Store) Verify(ctx context.Context, tenantID string) (audit.VerifyResult, error) {
-	rows, err := s.Rows(ctx, tenantID)
-	if err != nil {
-		return audit.VerifyResult{}, err
-	}
-	receipts, err := s.Receipts(ctx, tenantID)
+	rows, receipts, err := s.Snapshot(ctx, tenantID)
 	if err != nil {
 		return audit.VerifyResult{}, err
 	}
@@ -619,7 +662,13 @@ type PruneOptions struct {
 }
 
 // PruneRetention deletes the tenant's audit rows that have aged past
-// the §16.4 retention window and returns the count deleted. gdpr.*
+// the §16.4 retention window, below the first row that is not gdpr.* and
+// that the sweep keeps, and returns the count deleted. created_at is not
+// monotonic in sequence_number (a writer stamps it before it waits for the
+// advisory lock, and deferred writes keep their original timestamps), so a
+// row older than the cutoff that follows a younger row the sweep keeps
+// stays until that row ages out: the chain verifiers start their link
+// checks at the first row that is not gdpr.* and need every row after it. gdpr.*
 // erasure-receipt rows are held under the separate opts.GDPRCutoff
 // window (§16.4); every other row is eligible once it predates
 // opts.GeneralCutoff. When opts.SIEMConfigured is true and opts.Force is
@@ -641,7 +690,7 @@ type PruneOptions struct {
 // and never fails with a foreign-key violation (§12.8 RedactionReceipt
 // schema).
 //
-// spec: §16.4; §11.7; §12.8.
+// spec: §16.4 (Logging), §11.7 (Audit Logging), §12.8 (Compliance Interfaces)
 func (s *Store) PruneRetention(ctx context.Context, tenantID string, opts PruneOptions) (int, error) {
 	if tenantID == "" {
 		return 0, ErrEmptyScope
@@ -664,6 +713,9 @@ func (s *Store) PruneRetention(ctx context.Context, tenantID string, opts PruneO
 		// The SIEM guard, when active, caps the highest deletable
 		// sequence at the forwarder's acknowledged high-water mark
 		// (0 when the forwarder has acked nothing, holding everything).
+		// The last clause deletes only below the first row that is not
+		// gdpr.* and that this sweep keeps, so the
+		// sweep never removes a row between two rows it keeps.
 		tag, err := tx.Exec(
 			ctx, `
 			DELETE FROM audit_log
@@ -676,7 +728,15 @@ func (s *Store) PruneRetention(ctx context.Context, tenantID string, opts PruneO
 			        $4
 			     OR sequence_number <= COALESCE(
 			          (SELECT last_acked_sequence FROM siem_delivery_state WHERE tenant_id = $1), 0)
-			      )`,
+			      )
+			  AND sequence_number < COALESCE((
+			        SELECT min(k.sequence_number) FROM audit_log k
+			        WHERE k.tenant_id = $1 AND k.event_type NOT LIKE 'gdpr.%'
+			          AND NOT (k.created_at < $2 AND (
+			                $4
+			             OR k.sequence_number <= COALESCE(
+			                  (SELECT last_acked_sequence FROM siem_delivery_state WHERE tenant_id = $1), 0)))
+			      ), 9223372036854775807)`,
 			tenantID,
 			opts.GeneralCutoff.UTC(),
 			nullableTime(opts.GDPRCutoff),
@@ -717,9 +777,11 @@ type RetentionWindow struct {
 	SIEMStateExists bool
 }
 
-// RetentionWindowStats summarizes the tenant rows older than cutoff
-// (excluding gdpr.* erasure receipts, which are held under the separate
-// gdprRetentionDays floor) and reads the tenant's SIEM delivery
+// RetentionWindowStats summarizes the tenant rows older than cutoff that a
+// forced drop deletes (excluding gdpr.* erasure receipts, which are held
+// under the separate gdprRetentionDays floor, and the rows at or after the
+// first row that is not gdpr.* and is younger than cutoff, which
+// PruneRetention keeps) and reads the tenant's SIEM delivery
 // high-water mark, so the §16.4 force-drop override can record the
 // §16.7 audit.partition_drop_forced payload before it deletes the rows.
 //
@@ -743,7 +805,11 @@ func (s *Store) RetentionWindowStats(ctx context.Context, tenantID string, cutof
 		if err := tx.QueryRow(ctx, `
 			SELECT MIN(created_at), MAX(created_at), COUNT(*)
 			FROM audit_log
-			WHERE tenant_id = $1 AND event_type NOT LIKE 'gdpr.%' AND created_at < $2`,
+			WHERE tenant_id = $1 AND event_type NOT LIKE 'gdpr.%' AND created_at < $2
+			  AND sequence_number < COALESCE((
+			        SELECT min(k.sequence_number) FROM audit_log k
+			        WHERE k.tenant_id = $1 AND k.event_type NOT LIKE 'gdpr.%' AND k.created_at >= $2
+			      ), 9223372036854775807)`,
 			tenantID, cutoff.UTC()).Scan(&oldest, &newest, &count); err != nil {
 			return err
 		}
@@ -785,7 +851,10 @@ func (s *Store) RetentionWindowStats(ctx context.Context, tenantID string, cutof
 // because the forwarder has not consumed them. gdpr.* rows are excluded
 // (they are held under the separate gdprRetentionDays floor, not the
 // SIEM guard), and a tenant with no siem_delivery_state row has an
-// implicit high-water mark of 0, so every past-TTL row is held.
+// implicit high-water mark of 0, so every past-TTL row is held. A row at
+// or after the first non-gdpr.* row younger than cutoff is held by the
+// prefix rule of PruneRetention rather than by the guard, even when the
+// guard is bypassed, and is not counted.
 //
 // spec: §16.4; §16.5 (AuditPartitionDropBlocked).
 func (s *Store) SIEMHeldCount(ctx context.Context, tenantID string, cutoff time.Time) (int, error) {
@@ -808,7 +877,11 @@ func (s *Store) SIEMHeldCount(ctx context.Context, tenantID string, cutoff time.
 			  AND event_type NOT LIKE 'gdpr.%'
 			  AND created_at < $2
 			  AND sequence_number > COALESCE(
-			        (SELECT last_acked_sequence FROM siem_delivery_state WHERE tenant_id = $1), 0)`,
+			        (SELECT last_acked_sequence FROM siem_delivery_state WHERE tenant_id = $1), 0)
+			  AND sequence_number < COALESCE((
+			        SELECT min(k.sequence_number) FROM audit_log k
+			        WHERE k.tenant_id = $1 AND k.event_type NOT LIKE 'gdpr.%' AND k.created_at >= $2
+			      ), 9223372036854775807)`,
 			tenantID, cutoff.UTC()).Scan(&held)
 	})
 	if err != nil {

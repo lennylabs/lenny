@@ -146,7 +146,7 @@ packages:
     - package: pkg/apis/lenny/v1alpha1
       count: 35
     - package: pkg/audit
-      count: 67
+      count: 73
     - package: pkg/audit/adminaudit
       count: 2
     - package: pkg/audit/auditretention
@@ -154,13 +154,13 @@ packages:
     - package: pkg/audit/auditscope
       count: 2
     - package: pkg/audit/auditstore
-      count: 76
+      count: 78
     - package: pkg/audit/auditstore/auditbatch
       count: 7
     - package: pkg/audit/deploymentconfigstore
       count: 3
     - package: pkg/audit/integrity
-      count: 60
+      count: 68
     - package: pkg/audit/jcs
       count: 4
     - package: pkg/audit/jwtaudit
@@ -354,7 +354,7 @@ packages:
     - package: pkg/experiment
       count: 10
     - package: pkg/gateway/api/admin
-      count: 1327
+      count: 1332
     - package: pkg/gateway/api/admintoken
       count: 25
     - package: pkg/gateway/api/admintoken/k8ssecret
@@ -1004,7 +1004,7 @@ packages:
     - package: tests/component/auditintegrity
       count: 5
     - package: tests/component/auditstore
-      count: 63
+      count: 74
     - package: tests/component/breakers
       count: 3
     - package: tests/component/controllers

@@ -183,30 +183,39 @@ func (s *Store) Receipts(ctx context.Context, tenantID string) (map[uint64]audit
 	if err != nil {
 		return nil, err
 	}
-	out := map[uint64]audit.RedactionReceipt{}
+	var out map[uint64]audit.RedactionReceipt
 	err = pgtenant.InTx(ctx, pool, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx,
-			`SELECT receipt_id::text, audit_event_id::text, tenant_id, sequence_number,
-			        original_hash, new_hash, erasure_job_id::text, legal_basis,
-			        redactor_identity, "timestamp", signature, signature_kms_key_id
-			 FROM audit_redaction_receipts WHERE tenant_id = $1`, tenantID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			r, err := scanReceipt(rows)
-			if err != nil {
-				return err
-			}
-			out[r.RedactedSeq] = r
-		}
-		return rows.Err()
+		var err error
+		out, err = queryReceipts(ctx, tx, tenantID)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// queryReceipts reads the tenant's receipts inside tx, keyed by the
+// redacted row's sequence number.
+func queryReceipts(ctx context.Context, tx pgx.Tx, tenantID string) (map[uint64]audit.RedactionReceipt, error) {
+	rows, err := tx.Query(ctx,
+		`SELECT receipt_id::text, audit_event_id::text, tenant_id, sequence_number,
+		        original_hash, new_hash, erasure_job_id::text, legal_basis,
+		        redactor_identity, "timestamp", signature, signature_kms_key_id
+		 FROM audit_redaction_receipts WHERE tenant_id = $1`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uint64]audit.RedactionReceipt{}
+	for rows.Next() {
+		r, err := scanReceipt(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[r.RedactedSeq] = r
+	}
+	return out, rows.Err()
 }
 
 // scanReceipt reads one audit_redaction_receipts row in the column order
