@@ -46,7 +46,12 @@ ALTER TABLE audit_log
 CREATE TABLE audit_integrity_settings (
     name  TEXT   PRIMARY KEY,
     value BIGINT NOT NULL,
-    CONSTRAINT audit_integrity_settings_positive CHECK (value > 0)
+    CONSTRAINT audit_integrity_settings_positive CHECK (value > 0),
+    -- change 0180, decision 15: the bound on created_at lies between 1 and
+    -- 86,400 seconds, so it never overflows the trigger's comparison or turns
+    -- the check off.
+    CONSTRAINT audit_integrity_settings_skew_range CHECK (
+        name <> 'max_created_at_skew_seconds' OR value BETWEEN 1 AND 86400)
 );
 INSERT INTO audit_integrity_settings (name, value) VALUES ('max_created_at_skew_seconds', 300);
 REVOKE ALL ON audit_integrity_settings FROM PUBLIC;

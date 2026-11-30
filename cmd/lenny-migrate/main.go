@@ -80,7 +80,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// into audit_integrity_settings, which only the migration role writes.
 	// The chart wires it from audit.maxCreatedAtSkewSeconds.
 	auditSkew := fs.Int64("audit-max-created-at-skew-seconds", schemamigrate.DefaultAuditMaxCreatedAtSkewSeconds,
-		"seconds an audit row's created_at may lie ahead of the database clock (audit.maxCreatedAtSkewSeconds); written by up.")
+		"seconds, 1 to 86400, an audit row's created_at may lie ahead of the database clock (audit.maxCreatedAtSkewSeconds); written by up.")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: lenny-migrate [--postgres-dsn DSN] [--break-glass --confirm] <up|version|down|goto VERSION>")
 		fmt.Fprintln(stderr, "  (down and goto require --break-glass --confirm before the command; use `lenny-ctl migrate down` for audited rollbacks)")
@@ -103,9 +103,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return code
 		}
 	}
-	if cmd == "up" && *auditSkew <= 0 {
-		fmt.Fprintf(stderr, "lenny-migrate: --audit-max-created-at-skew-seconds must be positive, got %d\n", *auditSkew)
-		return 2
+	if cmd == "up" {
+		if err := schemamigrate.ValidateAuditMaxCreatedAtSkew(*auditSkew); err != nil {
+			fmt.Fprintf(stderr, "lenny-migrate: --audit-max-created-at-skew-seconds: %v\n", err)
+			return 2
+		}
 	}
 	if *dsn == "" {
 		fmt.Fprintln(stderr, "lenny-migrate: --postgres-dsn is required (or set LENNY_POSTGRES_DSN)")

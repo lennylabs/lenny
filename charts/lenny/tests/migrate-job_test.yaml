@@ -94,3 +94,31 @@ tests:
           value:
             - --audit-max-created-at-skew-seconds=120
             - up
+
+  # spec: §11.7 — the render refuses a skew outside 1 to 86400 (change 0180,
+  # decision 15) and accepts 86400.
+  - it: accepts audit.maxCreatedAtSkewSeconds of 86400
+    set:
+      postgres.dsn: "postgres://lenny:secret@db.acme.internal:5432/lenny?sslmode=require"
+      audit.maxCreatedAtSkewSeconds: 86400
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - --audit-max-created-at-skew-seconds=86400
+            - up
+  - it: refuses audit.maxCreatedAtSkewSeconds of 86401
+    set:
+      postgres.dsn: "postgres://lenny:secret@db.acme.internal:5432/lenny?sslmode=require"
+      audit.maxCreatedAtSkewSeconds: 86401
+    asserts:
+      - failedTemplate:
+          errorMessage: "audit.maxCreatedAtSkewSeconds must lie between 1 and 86400, got 86401"
+  - it: refuses audit.maxCreatedAtSkewSeconds of 0
+    set:
+      postgres.dsn: "postgres://lenny:secret@db.acme.internal:5432/lenny?sslmode=require"
+      audit.maxCreatedAtSkewSeconds: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "audit.maxCreatedAtSkewSeconds must lie between 1 and 86400, got 0"
+

@@ -8,17 +8,23 @@ import (
 	"testing"
 )
 
-// TestSetAuditMaxCreatedAtSkewRefusesANonPositiveBound pins that a bound of
-// zero or below is refused before the database is touched, so the
-// lenny_audit_immutability trigger never reads a bound that admits no row or
-// any row.
+// TestSetAuditMaxCreatedAtSkewRefusesABoundOutsideItsRange pins that a bound
+// of zero, below zero, or above 86,400 is refused before the database is
+// touched, so the lenny_audit_immutability trigger never reads a bound that
+// admits no row, turns the check off, or overflows its comparison, and that
+// 1 and 86,400 pass the check (change 0180, decision 15).
 //
 // spec: §11.7 (Audit Logging)
-func TestSetAuditMaxCreatedAtSkewRefusesANonPositiveBound(t *testing.T) {
-	for _, v := range []int64{0, -1} {
+func TestSetAuditMaxCreatedAtSkewRefusesABoundOutsideItsRange(t *testing.T) {
+	for _, v := range []int64{0, -1, 86401, 9200000000000} {
 		err := SetAuditMaxCreatedAtSkew(context.Background(), nil, v)
-		if err == nil || !strings.Contains(err.Error(), "must be positive") {
-			t.Errorf("bound %d: err = %v, want a positive-value error", v, err)
+		if err == nil || !strings.Contains(err.Error(), "must lie between 1 and 86400") {
+			t.Errorf("bound %d: err = %v, want the range error", v, err)
+		}
+	}
+	for _, v := range []int64{1, 86400} {
+		if err := ValidateAuditMaxCreatedAtSkew(v); err != nil {
+			t.Errorf("bound %d: %v, want nil", v, err)
 		}
 	}
 }

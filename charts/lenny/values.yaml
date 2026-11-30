@@ -1676,7 +1676,7 @@ audit:
   # the clock difference between a gateway replica and the database, and it
   # bounds how long a future created_at holds the §16.4 retention sweep. The
   # lenny-migrate Job writes it into the audit_integrity_settings table,
-  # which only the migration role writes. Must be positive.
+  # which only the migration role writes. Must lie between 1 and 86400.
   maxCreatedAtSkewSeconds: 300
   # §11.7 item 2 audit.grantCheckInterval (seconds): cadence of the
   # periodic background integrity check that re-verifies append-only

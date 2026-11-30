@@ -98,8 +98,19 @@ fi
 # that itself contains a comma (e.g. '{"a":1}'::jsonb) does not cause a false
 # positive. CREATE TABLE columns are exempt — a brand-new table has no
 # old-version replica writing NULL-omitting INSERTs against it.
+#
+# One column is exempt by an owner's decision: audit_log.row_hash of
+# migration 0211 (change 0180, decision 14). SQL cannot compute a row's
+# stored hash, so the column is NOT NULL from the start and the upgrade across
+# 0211 stops every gateway replica of the previous release. The exemption
+# names the file and the column, so any other NOT NULL column, in 0211 or
+# elsewhere, is still reported.
 while IFS= read -r up; do
-    if awk '
+    exempt=""
+    if [[ "$(basename "${up}")" == "0211_audit_log_row_hash.up.sql" ]]; then
+        exempt="row_hash"
+    fi
+    if awk -v exempt="${exempt}" '
         { line = $0; sub(/--.*/, "", line); buf = buf " " line }
         END {
             n = split(buf, stmts, ";")
@@ -110,6 +121,8 @@ while IFS= read -r up; do
                     seg = parts[j]
                     c = index(seg, ",")
                     if (c > 0) seg = substr(seg, 1, c - 1)
+                    col = seg; sub(/^[ \t]+/, "", col); sub(/[ \t].*$/, "", col)
+                    if (exempt != "" && col == exempt) continue
                     if (seg ~ /not null/ && seg !~ /default/) {
                         exit 1
                     }

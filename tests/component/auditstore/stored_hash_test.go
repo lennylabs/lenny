@@ -222,11 +222,12 @@ func TestTheTriggerRefusesAnInsertThatDoesNotFollowTheTail(t *testing.T) {
 	}
 }
 
-// TestTheTriggerBoundsCreatedAtAheadOfTheDatabaseClock pins decision 12 (a)
-// of change 0180 (AUDIT-I22): the trigger refuses an INSERT whose
+// TestTheTriggerBoundsCreatedAtAheadOfTheDatabaseClock pins decisions 12 (a)
+// and 15 of change 0180 (AUDIT-I22): the trigger refuses an INSERT whose
 // created_at is more than audit.maxCreatedAtSkewSeconds ahead of the
 // database clock and admits one within it, a created_at in the past
-// included, and it reads the bound that lenny-migrate writes.
+// included, it reads the bound that lenny-migrate writes, and the bound lies
+// between 1 and 86,400 seconds.
 //
 // spec: §11.7 (Audit Logging), §16.4 (Logging)
 // diagnosis: the trigger does not check created_at, compares it with the
@@ -267,6 +268,20 @@ func TestTheTriggerBoundsCreatedAtAheadOfTheDatabaseClock(t *testing.T) {
 	}
 	if _, err := store.Append(ctx, "acme", "session.created", []byte(`{}`), time.Now().UTC().Add(10*time.Second)); err != nil {
 		t.Fatalf("an append 10 seconds ahead under a 30-second bound was refused: %v", err)
+	}
+
+	// The bound lies between 1 and 86,400 seconds (change 0180, decision
+	// 15): the write accepts 86,400, refuses 86,401 before it reaches the
+	// database, and the table's CHECK refuses 86,401 written directly.
+	if err := schemamigrate.SetAuditMaxCreatedAtSkew(ctx, db, 86400); err != nil {
+		t.Errorf("SetAuditMaxCreatedAtSkew(86400): %v", err)
+	}
+	if err := schemamigrate.SetAuditMaxCreatedAtSkew(ctx, db, 86401); err == nil {
+		t.Error("SetAuditMaxCreatedAtSkew accepted 86401")
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE audit_integrity_settings SET value = 86401 WHERE name = 'max_created_at_skew_seconds'`); err == nil ||
+		!strings.Contains(err.Error(), "audit_integrity_settings_skew_range") {
+		t.Errorf("a direct UPDATE to 86401 = %v, want the CHECK violation", err)
 	}
 
 	// Without the settings row the trigger fails closed, and the write of
