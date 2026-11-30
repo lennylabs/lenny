@@ -1,10 +1,12 @@
 ---
 id: ERASE-I17
-status: planned
+status: closed
 kind: build-gap
 severity: medium
 requirements: []
 change: 0176.S5
+closed: fixed
+closed-by: 0176.S5
 ---
 
 # The fail-open accumulator of another replica can restore an erased user's Redis counter after the erasure completed
