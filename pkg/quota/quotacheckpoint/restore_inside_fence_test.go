@@ -5,6 +5,7 @@ package quotacheckpoint_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -195,8 +196,9 @@ func TestReconcileCallsNoRestoreOnAFailedFenceRead(t *testing.T) {
 	})
 	store2.commitErr = errors.New("connection reset by peer")
 	cnt2 := newFakeCounter()
-	var logs []string
-	svc2, _ := fenceService(store2, cnt2, &logs)
+	svc2, _ := fenceService(store2, cnt2, nil)
+	var lines []string
+	svc2.Logf = func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
 	res, err := svc2.Reconcile(context.Background(), quotacheckpoint.ReconcileScope{AllTenants: true})
 	if err != nil {
 		t.Fatalf("Reconcile with failing commits: %v", err)
@@ -208,9 +210,56 @@ func TestReconcileCallsNoRestoreOnAFailedFenceRead(t *testing.T) {
 	if res.CountersWritten != 1 {
 		t.Errorf("CountersWritten = %d, want 1 (the rollup)", res.CountersWritten)
 	}
-	for _, l := range logs {
-		if strings.Contains(l, "%s/%s") {
+	commitLines := 0
+	for _, l := range lines {
+		if strings.Contains(l, "commit the erasure fence transaction of a user window after its Redis write") {
+			commitLines++
+		}
+		if strings.Contains(l, "alice@acme.com") || strings.Contains(l, "bob@acme.com") {
 			t.Errorf("a fence log line names the user: %q", l)
 		}
+	}
+	if commitLines != 2 {
+		t.Errorf("log lines naming a failed commit after the Redis write = %d, want 2 (alice and bob): %q", commitLines, lines)
+	}
+}
+
+// TestReconcileLogsNoUserWhenAUserRowSourceReadFails pins that the log line
+// of a failed Redis read of a user-scope checkpoint row, which runs before
+// the fence read and can therefore concern a user whose erasure is running,
+// names no user, and that the window is neither restored nor counted.
+//
+// spec: §12.8 (Lifecycle fence and drain)
+func TestReconcileLogsNoUserWhenAUserRowSourceReadFails(t *testing.T) {
+	t.Parallel()
+	hourly := label(t, quota.ResetHourly)
+	store := newFakeStore()
+	_ = store.Write(context.Background(), []quotacheckpoint.Row{
+		{TenantID: "acme", Scope: quotacheckpoint.ScopeUser, SubjectID: "alice@acme.com", Period: "hourly", WindowLabel: hourly, TokenTotal: 200},
+	})
+	store.restricted["acme|alice@acme.com"] = true
+	cnt := newFakeCounter()
+	cnt.failUsage = map[string]error{"acme|alice@acme.com": errors.New("redis: connection refused")}
+	svc, _ := fenceService(store, cnt, nil)
+	var lines []string
+	svc.Logf = func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
+
+	if _, err := svc.Reconcile(context.Background(), quotacheckpoint.ReconcileScope{AllTenants: true}); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if v, ok := cnt.m[counterKey{"acme", "alice@acme.com", quota.ResetHourly}]; ok {
+		t.Errorf("alice counter = %d, want none", v)
+	}
+	failed := false
+	for _, l := range lines {
+		if strings.Contains(l, "alice@acme.com") {
+			t.Errorf("a log line names the user whose erasure is running: %q", l)
+		}
+		if strings.Contains(l, "connection refused") {
+			failed = true
+		}
+	}
+	if !failed {
+		t.Errorf("no log line reports the failed read: %q", lines)
 	}
 }

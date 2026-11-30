@@ -282,7 +282,7 @@ func (s *Service) Reconcile(ctx context.Context, scope ReconcileScope) (Reconcil
 			continue
 		}
 		rv, fenced, restoreErr := s.restoreRow(ctx, row, period, now)
-		if fenced || errors.Is(restoreErr, errFence) {
+		if fenced || isFenceErr(restoreErr) {
 			// Marking the window handled keeps the no-checkpoint pass below
 			// from restoring it from its other sources. The line names no
 			// user: the user's erasure state is unknown or the user is being
@@ -292,6 +292,13 @@ func (s *Service) Reconcile(ctx context.Context, scope ReconcileScope) (Reconcil
 				s.logf("quotacheckpoint: reconcile: restore of a %s user window tenant=%q: %v",
 					row.Period, row.TenantID, restoreErr)
 			}
+			continue
+		}
+		if restoreErr != nil && row.Scope == ScopeUser {
+			// The source reads precede the fence read, so the user can be one
+			// whose erasure is running: the line names no user.
+			s.logf("quotacheckpoint: reconcile: restore of a %s user window tenant=%q: %v",
+				row.Period, row.TenantID, restoreErr)
 			continue
 		}
 		if restoreErr != nil {
@@ -403,7 +410,7 @@ func (s *Service) reconcileNoCheckpointWindows(ctx context.Context, scope Reconc
 		} else {
 			written, err = s.Restorer.RestoreTenantRollupWindow(ctx, w.tenantID, w.period, now, seed)
 		}
-		if errors.Is(err, errFence) {
+		if isFenceErr(err) {
 			// The line names no user: the user's erasure state is unknown.
 			s.logf("quotacheckpoint: reconcile: no-checkpoint restore of a %s user window tenant=%q: %v",
 				w.period, w.tenantID, err)
@@ -432,11 +439,21 @@ func (s *Service) reconcileNoCheckpointWindows(ctx context.Context, scope Reconc
 	}
 }
 
-// errFence wraps a failed fence transaction of Store.RestoreUnlessFenced,
-// a failed read or a failed commit, so a log line or a caller can tell it
-// from a failed Redis write, which restoreUserWindow returns unwrapped. The
-// Redis failure runbook quotes its text.
-var errFence = errors.New("quotacheckpoint: read the erasure fence of a user window")
+// errFence wraps a failed read of Store.RestoreUnlessFenced, after which no
+// restore ran, and errFenceCommit a failed end of its transaction after the
+// restore wrote Redis, so a log line or a caller can tell either from a
+// failed Redis write, which restoreUserWindow returns unwrapped. The Redis
+// failure runbook quotes both texts.
+var (
+	errFence       = errors.New("quotacheckpoint: read the erasure fence of a user window")
+	errFenceCommit = errors.New("quotacheckpoint: commit the erasure fence transaction of a user window after its Redis write")
+)
+
+// isFenceErr reports whether err comes from the fence transaction of
+// Store.RestoreUnlessFenced rather than from the Redis write.
+func isFenceErr(err error) bool {
+	return errors.Is(err, errFence) || errors.Is(err, errFenceCommit)
+}
 
 // restoreUserWindow writes seed to the user-scope window of (tenantID,
 // userID, period) that contains now by the MAX rule, through
@@ -447,8 +464,9 @@ var errFence = errors.New("quotacheckpoint: read the erasure fence of a user win
 // PipelineWaitMargin before the window began (quotastore.WindowStart). When
 // the store reports the user fenced, nothing is written and the window is
 // dropped from this replica's accumulator, so a later reconcile here does
-// not offer it again. A failed fence transaction returns an error that wraps
-// errFence; a failed Redis write returns the Restorer's error. Either keeps
+// not offer it again. A failed fence read returns an error that wraps
+// errFence, a failed commit after the Redis write one that wraps
+// errFenceCommit, and a failed Redis write the Restorer's error. Each keeps
 // the window in the accumulator.
 //
 // spec: §12.8 (Lifecycle fence and drain)
@@ -459,18 +477,22 @@ func (s *Service) restoreUserWindow(ctx context.Context, tenantID, userID string
 	}
 	var (
 		written    int64
+		ran        bool
 		restoreErr error
 	)
 	fenced, err := s.Store.RestoreUnlessFenced(ctx, tenantID, userID, start.Add(-s.PipelineWaitMargin), func(ctx context.Context) error {
+		ran = true
 		written, restoreErr = s.Restorer.RestoreUserWindow(ctx, tenantID, userID, period, now, seed)
 		return restoreErr
 	})
 	switch {
 	case restoreErr != nil:
 		return 0, false, restoreErr
+	case err != nil && ran:
+		// Redis holds the write, and the transaction that held the user
+		// row did not commit; the window is not counted as restored.
+		return 0, false, fmt.Errorf("%w: %w", errFenceCommit, err)
 	case err != nil:
-		// A commit that fails after the write also lands here: the window
-		// is not counted as restored.
 		return 0, false, fmt.Errorf("%w: %w", errFence, err)
 	case fenced:
 		s.FailOpen.DropUserWindow(tenantID, userID, period, now)

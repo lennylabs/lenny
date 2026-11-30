@@ -32,17 +32,22 @@ type counterKey struct {
 // observable. When store is set, each per-user restore appends a
 // "restore:tenant|user" event to the store's events and records the pair in
 // outside when the store is not running that pair's fence transaction.
-// failUser fails the per-user restores of the tenant|user pairs it holds.
+// failUser fails the per-user restores, and failUsage the per-user reads,
+// of the tenant|user pairs they hold.
 type fakeCounter struct {
-	m        map[counterKey]int64
-	store    *fakeStore
-	outside  []string
-	failUser map[string]error
+	m         map[counterKey]int64
+	store     *fakeStore
+	outside   []string
+	failUser  map[string]error
+	failUsage map[string]error
 }
 
 func newFakeCounter() *fakeCounter { return &fakeCounter{m: map[counterKey]int64{}} }
 
 func (f *fakeCounter) Usage(_ context.Context, tenant, user string, period quota.ResetPeriod, _ time.Time) (int64, error) {
+	if err := f.failUsage[tenant+"|"+user]; err != nil {
+		return 0, err
+	}
 	return f.m[counterKey{tenant, user, period}], nil
 }
 
