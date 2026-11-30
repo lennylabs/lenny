@@ -124,7 +124,11 @@ func CheckChainContinuityRecent(ctx context.Context, auditDB, ctrlDB Querier, la
 		if err != nil {
 			return nil, err
 		}
-		res, gap := verifyChainWindow(tenantID, rows, start)
+		receipts, err := windowReceipts(ctx, auditDB, tenantID, rows)
+		if err != nil {
+			return nil, err
+		}
+		res, gap := verifyChainWindow(tenantID, rows, start, receipts)
 		out = append(out, ChainContinuityResult{
 			TenantID:   tenantID,
 			Rows:       len(rows),
@@ -147,7 +151,9 @@ type chainGap struct {
 }
 
 // verifyChainWindow walks a sequence-ordered window of a tenant's chain
-// and reports its §11.7 integrity state. start is the sequence number of
+// and reports its §11.7 integrity state. Each row's content is checked
+// against its stored row_hash first (rowContentBroken), with receipts
+// the tenant's RedactionReceipts. start is the sequence number of
 // the tenant's first row that is not a gdpr.* row, read with the window,
 // or 0 when the tenant has none: the link checks start there. A row of the
 // window before start is a gdpr.* row, one the retention sweep kept or one
@@ -164,8 +170,15 @@ type chainGap struct {
 // start that does not link marks a removed or rewritten row.
 //
 // spec: §11.7 (Audit Logging), §12.3 (Postgres HA Requirements), §16.4 (Logging)
-func verifyChainWindow(tenantID string, rows []audit.Row, start uint64) (audit.VerifyResult, chainGap) {
+func verifyChainWindow(tenantID string, rows []audit.Row, start uint64, receipts map[uint64]audit.RedactionReceipt) (audit.VerifyResult, chainGap) {
 	for i, cur := range rows {
+		if rowContentBroken(cur, receipts) {
+			return audit.VerifyResult{
+				Integrity: audit.ChainBroken,
+				BreakSeq:  cur.Seq,
+				Detail:    fmt.Sprintf("row %d content does not match its stored row_hash and no receipt explains it", cur.Seq),
+			}, chainGap{}
+		}
 		switch {
 		case start == 0 || cur.Seq < start:
 			// A kept gdpr.* row before the start is checked alone.
@@ -301,12 +314,11 @@ func tenantsInDeletion(ctx context.Context, ctrlDB Querier) (map[string]struct{}
 	return skip, nil
 }
 
-// loadChainRows reads a tenant's audit rows in sequence order and
-// recomputes each row's content hash, exactly as the in-memory chain
-// derives it (the audit_log table does not store the per-row hash).
+// loadChainRows reads a tenant's audit rows in sequence order, each with
+// its stored row_hash as its Hash.
 func loadChainRows(ctx context.Context, db Querier, tenantID string) ([]audit.Row, error) {
 	rows, err := db.Query(ctx, `
-		SELECT sequence_number, event_type, payload, created_at, prev_hash, id::text, event_schema_version
+		SELECT sequence_number, event_type, payload, created_at, prev_hash, id::text, event_schema_version, row_hash
 		FROM audit_log
 		WHERE tenant_id = $1
 		ORDER BY sequence_number`, tenantID)
@@ -317,7 +329,8 @@ func loadChainRows(ctx context.Context, db Querier, tenantID string) ([]audit.Ro
 	if err != nil {
 		return nil, err
 	}
-	return out, applyChainReceipts(ctx, db, tenantID, out)
+	markRedactedRows(out)
+	return out, nil
 }
 
 // loadRecentChainRows reads the most recent lastN rows of a tenant's
@@ -338,11 +351,11 @@ func loadRecentChainRows(ctx context.Context, db Querier, tenantID string, lastN
 		return rows, linkCheckStartSeq(rows), nil
 	}
 	rows, err := db.Query(ctx, `
-		SELECT sequence_number, event_type, payload, created_at, prev_hash, id::text, event_schema_version,
+		SELECT sequence_number, event_type, payload, created_at, prev_hash, id::text, event_schema_version, row_hash,
 		       COALESCE((SELECT min(s.sequence_number) FROM audit_log s
 		                 WHERE s.tenant_id = $1 AND s.event_type NOT LIKE 'gdpr.%'), 0) AS start_seq
 		FROM (
-			SELECT sequence_number, event_type, payload, created_at, prev_hash, id, event_schema_version
+			SELECT sequence_number, event_type, payload, created_at, prev_hash, id, event_schema_version, row_hash
 			FROM audit_log
 			WHERE tenant_id = $1
 			ORDER BY sequence_number DESC
@@ -356,63 +369,89 @@ func loadRecentChainRows(ctx context.Context, db Querier, tenantID string, lastN
 	if err != nil {
 		return nil, 0, err
 	}
-	return out, start, applyChainReceipts(ctx, db, tenantID, out)
+	markRedactedRows(out)
+	return out, start, nil
 }
 
-// applyChainReceipts sets the Hash of each redaction-marked row that has a
-// receipt to the receipt's original_hash, the preserved pre-redaction hash
-// that the row's successor carries as its prev_hash, as the audit store
-// does for the chain verifier and the append path. The link walk then
-// follows a receipted redaction, including one of a tenant's newest row,
-// rather than reporting a break at its successor. Whether the receipt
-// authorizes the rewrite is the receipt scan's check
-// (CheckRedactionReceipts), which reads the signature and new_hash. A
-// window with no redaction-marked row costs no receipt read.
-//
-// spec: §12.8 (Compliance Interfaces), §11.7 (Audit Logging)
-func applyChainReceipts(ctx context.Context, db Querier, tenantID string, rows []audit.Row) error {
-	marked := false
+// markRedactedRows flags each row whose payload carries the redaction
+// marker as Redacted. A row's Hash is its stored row_hash, which a redaction
+// leaves unchanged, so the link walk follows a receipted redaction, including
+// one of a tenant's newest row, without reading the receipts.
+func markRedactedRows(rows []audit.Row) {
+	for i := range rows {
+		if audit.IsRedactedPayload(rows[i].Payload) {
+			rows[i].Redacted = true
+		}
+	}
+}
+
+// windowReceipts reads the original_hash and new_hash of the tenant's
+// RedactionReceipts, keyed by sequence number, when a row of the window
+// needs one: a row that carries the redaction marker, or whose content hash
+// recomputed from its columns differs from its stored row_hash. A window
+// with no such row costs no receipt read.
+func windowReceipts(ctx context.Context, db Querier, tenantID string, rows []audit.Row) (map[uint64]audit.RedactionReceipt, error) {
+	needed := false
 	for _, r := range rows {
-		if audit.IsRedactedPayload(r.Payload) {
-			marked = true
+		if r.Redacted || audit.ComputeHash(r) != r.Hash {
+			needed = true
 			break
 		}
 	}
-	if !marked {
-		return nil
+	if !needed {
+		return nil, nil
 	}
 	res, err := db.Query(ctx, `
-		SELECT sequence_number, original_hash FROM audit_redaction_receipts
+		SELECT sequence_number, original_hash, new_hash FROM audit_redaction_receipts
 		WHERE tenant_id = $1`, tenantID)
 	if err != nil {
-		return fmt.Errorf("integrity: query redaction receipts for %q: %w", tenantID, err)
+		return nil, fmt.Errorf("integrity: query redaction receipts for %q: %w", tenantID, err)
 	}
 	defer res.Close()
-	orig := map[uint64]string{}
+	out := map[uint64]audit.RedactionReceipt{}
 	for res.Next() {
 		var (
-			seq int64
-			h   []byte
+			seq       int64
+			orig, nwh []byte
 		)
-		if err := res.Scan(&seq, &h); err != nil {
-			return fmt.Errorf("integrity: scan redaction receipt: %w", err)
+		if err := res.Scan(&seq, &orig, &nwh); err != nil {
+			return nil, fmt.Errorf("integrity: scan redaction receipt: %w", err)
 		}
-		orig[uint64(seq)] = hex.EncodeToString(h)
+		out[uint64(seq)] = audit.RedactionReceipt{
+			RedactedSeq:  uint64(seq),
+			OriginalHash: hex.EncodeToString(orig),
+			NewHash:      hex.EncodeToString(nwh),
+		}
 	}
 	if err := res.Err(); err != nil {
-		return fmt.Errorf("integrity: iterate redaction receipts for %q: %w", tenantID, err)
+		return nil, fmt.Errorf("integrity: iterate redaction receipts for %q: %w", tenantID, err)
 	}
-	for i := range rows {
-		if h, ok := orig[rows[i].Seq]; ok && h != "" && audit.IsRedactedPayload(rows[i].Payload) {
-			rows[i].Hash = h
-		}
+	return out, nil
+}
+
+// rowContentBroken reports whether a row's content does not match its
+// stored row_hash and no redaction explains it: a row whose recomputed hash
+// differs from row_hash, or that carries the redaction marker, must carry
+// the marker and a receipt whose original_hash is the row_hash and whose
+// new_hash is the recomputed hash. verifyChainWindow applies it to every row
+// of the window, a gdpr.* row before the start of the link checks included.
+// The receipt's signature, and a receipt of an unmarked row whose content
+// matches its row_hash, are the receipt scan's checks
+// (CheckRedactionReceipts).
+//
+// spec: §11.7 (Audit Logging), §12.8 (Compliance Interfaces)
+func rowContentBroken(r audit.Row, receipts map[uint64]audit.RedactionReceipt) bool {
+	content := audit.ComputeHash(r)
+	if content == r.Hash && !r.Redacted {
+		return false
 	}
-	return nil
+	rcpt, ok := receipts[r.Seq]
+	return !(r.Redacted && ok && rcpt.OriginalHash == r.Hash && rcpt.NewHash == content)
 }
 
 // scanChainRows scans a sequence-ordered audit_log result set into
-// audit.Row values, recomputing each row's content hash (the table
-// does not store it). It closes rows before returning.
+// audit.Row values, each with its stored row_hash as its Hash. It closes
+// rows before returning.
 func scanChainRows(rows pgx.Rows, tenantID string) ([]audit.Row, error) {
 	out, _, err := scanRows(rows, tenantID, false)
 	return out, err
@@ -437,9 +476,10 @@ func scanRows(rows pgx.Rows, tenantID string, withStart bool) ([]audit.Row, uint
 			r        audit.Row
 			payload  []byte
 			prevHash []byte
+			rowHash  []byte
 			created  time.Time
 		)
-		dest := []any{&seq, &r.EventType, &payload, &created, &prevHash, &r.ID, &r.EventSchemaVersion}
+		dest := []any{&seq, &r.EventType, &payload, &created, &prevHash, &r.ID, &r.EventSchemaVersion, &rowHash}
 		if withStart {
 			dest = append(dest, &start)
 		}
@@ -451,7 +491,7 @@ func scanRows(rows pgx.Rows, tenantID string, withStart bool) ([]audit.Row, uint
 		r.Payload = json.RawMessage(payload)
 		r.Timestamp = created.UTC()
 		r.PrevHash = hex.EncodeToString(prevHash)
-		r.Hash = audit.ComputeHash(r)
+		r.Hash = hex.EncodeToString(rowHash)
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {

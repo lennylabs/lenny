@@ -267,8 +267,11 @@ func TestLedgerImmutability(t *testing.T) {
 
 	t.Run("audit_log rejects update and delete", func(t *testing.T) {
 		if err := execTenant(ctx, pg, "acme",
-			`INSERT INTO audit_log (tenant_id, sequence_number, event_type, payload, payload_canonical_json)
-			 VALUES ('acme', 1, 'test.event', '{}', '{}')`); err != nil {
+			`INSERT INTO audit_log (tenant_id, sequence_number, event_type, payload, payload_canonical_json, prev_hash, row_hash)
+			 VALUES ('acme', 1, 'test.event', '{}', '{}',
+			         COALESCE((SELECT row_hash FROM audit_log WHERE tenant_id = 'acme' ORDER BY sequence_number DESC LIMIT 1),
+			                  '\x0000000000000000000000000000000000000000000000000000000000000000'::bytea),
+			         sha256('row-1'::bytea))`); err != nil {
 			t.Fatalf("audit insert should succeed: %v", err)
 		}
 		if err := execTenant(ctx, pg, "acme",
@@ -286,8 +289,11 @@ func TestLedgerImmutability(t *testing.T) {
 		// OCSF and TESTING.md §12.3.7 EventBus state machines can advance the
 		// bookkeeping columns while the hash-input payload stays frozen.
 		if err := execTenant(ctx, pg, "acme",
-			`INSERT INTO audit_log (tenant_id, sequence_number, event_type, payload, payload_canonical_json)
-			 VALUES ('acme', 41, 'test.event', '{}', '{}')`); err != nil {
+			`INSERT INTO audit_log (tenant_id, sequence_number, event_type, payload, payload_canonical_json, prev_hash, row_hash)
+			 VALUES ('acme', 41, 'test.event', '{}', '{}',
+			         COALESCE((SELECT row_hash FROM audit_log WHERE tenant_id = 'acme' ORDER BY sequence_number DESC LIMIT 1),
+			                  '\x0000000000000000000000000000000000000000000000000000000000000000'::bytea),
+			         sha256('row-41'::bytea))`); err != nil {
 			t.Fatalf("audit insert should succeed: %v", err)
 		}
 		if err := execTenant(ctx, pg, "acme",

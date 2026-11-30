@@ -37,7 +37,8 @@ func newReceiptFixture(t *testing.T) receiptFixture {
 }
 
 // redactedRow returns a redaction-marked audit row of tenant at seq with
-// id rowID, as the scan reads it from audit_log.
+// id rowID, as the scan reads it from audit_log: its Hash is the stored
+// row_hash, which the receipts signed builds name as original_hash.
 func redactedRow(tenant, rowID string, seq uint64) audit.Row {
 	return audit.Row{
 		ID: rowID, Seq: seq, TenantID: tenant, EventType: "session.created",
@@ -45,6 +46,7 @@ func redactedRow(tenant, rowID string, seq uint64) audit.Row {
 		Payload:            []byte(`{"redacted":true,"event_type":"session.created","error_class":"unknown"}`),
 		Timestamp:          time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC),
 		PrevHash:           "0a0b",
+		Hash:               "0a0c",
 	}
 }
 
@@ -82,6 +84,7 @@ func scanRow(row audit.Row, r audit.RedactionReceipt) []any {
 	orig, _ := hex.DecodeString(r.OriginalHash)
 	nh, _ := hex.DecodeString(r.NewHash)
 	prev, _ := hex.DecodeString(row.PrevHash)
+	stored, _ := hex.DecodeString(row.Hash)
 	ts := r.Timestamp
 	if ts.IsZero() {
 		ts = time.Unix(0, 0).UTC()
@@ -92,7 +95,7 @@ func scanRow(row audit.Row, r audit.RedactionReceipt) []any {
 	}
 	return []any{
 		row.TenantID, row.ID, int64(row.Seq), row.EventType, row.EventSchemaVersion,
-		[]byte(row.Payload), row.Timestamp, prev,
+		[]byte(row.Payload), row.Timestamp, prev, stored,
 		r.ReceiptID, r.AuditEventID, r.TenantID, int64(r.RedactedSeq),
 		orig, nh, r.ErasureJobID, r.LegalBasis, r.RedactorIdentity, ts, sig, r.KeyID,
 	}
@@ -119,8 +122,9 @@ func TestCheckRedactionReceiptsClean(t *testing.T) {
 // receipt is unsigned, signed under an untrusted key, altered after
 // signing, or bound to another row, and when the row was rewritten again
 // after its receipt was signed or restored to content without the marker,
-// so its content hash differs from the receipt's new_hash; a row whose
-// receipt verifies does not count. Results are per tenant and sorted by tenant.
+// so its content hash differs from the receipt's new_hash, and when its
+// stored row_hash is not the receipt's original_hash; a row whose receipt
+// verifies does not count. Results are per tenant and sorted by tenant.
 //
 // spec: §12.8 (Compliance Interfaces), §11.7 (Audit Logging)
 func TestCheckRedactionReceiptsCountsEveryReceiptThatDoesNotVerify(t *testing.T) {
@@ -144,6 +148,12 @@ func TestCheckRedactionReceiptsCountsEveryReceiptThatDoesNotVerify(t *testing.T)
 	restored := row("globex", "row-8", 8)
 	restoredReceipt := f.signed(t, restored)
 	restored.Payload = []byte(`{"user_id":"alice@acme.com"}`)
+	// A row whose stored row_hash is not the receipt's original_hash: the
+	// payload changed before the redaction, so the receipt's recomputed
+	// original_hash does not cross-check the stored hash.
+	unpinned := row("globex", "row-9", 9)
+	unpinned.Hash = "0a0d"
+	unpinnedReceipt := f.signed(t, unpinned)
 	q := &scriptQuerier{redaction: [][]any{
 		scanRow(row("acme", "row-1", 1), good),
 		scanRow(row("acme", "row-2", 2), audit.RedactionReceipt{}),
@@ -153,12 +163,13 @@ func TestCheckRedactionReceiptsCountsEveryReceiptThatDoesNotVerify(t *testing.T)
 		scanRow(row("globex", "row-6", 6), otherRow),
 		scanRow(rewritten, rewrittenReceipt),
 		scanRow(restored, restoredReceipt),
+		scanRow(unpinned, unpinnedReceipt),
 	}}
 	got, err := CheckRedactionReceipts(context.Background(), q, f.keys)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := []RedactionReceiptResult{{TenantID: "acme", Missing: 1}, {TenantID: "globex", Missing: 6}}
+	want := []RedactionReceiptResult{{TenantID: "acme", Missing: 1}, {TenantID: "globex", Missing: 7}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("CheckRedactionReceipts = %+v, want %+v", got, want)
 	}

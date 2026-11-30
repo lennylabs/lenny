@@ -1457,6 +1457,21 @@ func warningAlerts() []Rule {
 			SpecRef:     "§16.5",
 		},
 		{
+			// spec: §16.5 (Alerting Rules and SLOs), §16.4 (Logging). The
+			// gauge counts the rows the retention sweep held past the
+			// cutoff, other than the tenant's newest row, whatever holds
+			// them; a hold by the SIEM delivery guard also fires
+			// AuditPartitionDropBlocked, which the runbook tells apart.
+			Name:        "AuditRetentionHeld",
+			Expr:        `lenny_audit_retention_held_rows > 0`,
+			For:         24 * time.Hour,
+			Severity:    SeverityWarning,
+			Summary:     "Audit retention sweep holding rows past their retention window",
+			Description: "The audit retention sweep has kept, for a tenant, rows that are not gdpr.* and are older than the retention cutoff, other than the tenant's newest row, for 24 hours. A row is held by the prefix rule after a younger row the sweep keeps, by a created_at within audit.maxCreatedAtSkewSeconds ahead of the clock, or by the SIEM delivery guard.",
+			RunbookURL:  runbook("audit-retention-held"),
+			SpecRef:     "§16.5",
+		},
+		{
 			Name:        "WarmPoolBootstrapping",
 			Expr:        `lenny_pool_warming_up == 1`,
 			For:         5 * time.Minute,

@@ -75,6 +75,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// allowed (off-cluster / manual runs); the field is then omitted.
 	jobName := fs.String("job-name", os.Getenv("LENNY_MIGRATION_JOB_NAME"),
 		"name of the Kubernetes Job applying these migrations, recorded for `migrate status` (or set LENNY_MIGRATION_JOB_NAME).")
+	// §11.7: the bound the lenny_audit_immutability trigger applies to an
+	// audit row's created_at ahead of the database clock. `up` writes it
+	// into audit_integrity_settings, which only the migration role writes.
+	// The chart wires it from audit.maxCreatedAtSkewSeconds.
+	auditSkew := fs.Int64("audit-max-created-at-skew-seconds", schemamigrate.DefaultAuditMaxCreatedAtSkewSeconds,
+		"seconds an audit row's created_at may lie ahead of the database clock (audit.maxCreatedAtSkewSeconds); written by up.")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: lenny-migrate [--postgres-dsn DSN] [--break-glass --confirm] <up|version|down|goto VERSION>")
 		fmt.Fprintln(stderr, "  (down and goto require --break-glass --confirm before the command; use `lenny-ctl migrate down` for audited rollbacks)")
@@ -96,6 +102,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if code := requireBreakGlass(cmd, *breakGlass, *confirm, stderr); code != 0 {
 			return code
 		}
+	}
+	if cmd == "up" && *auditSkew <= 0 {
+		fmt.Fprintf(stderr, "lenny-migrate: --audit-max-created-at-skew-seconds must be positive, got %d\n", *auditSkew)
+		return 2
 	}
 	if *dsn == "" {
 		fmt.Fprintln(stderr, "lenny-migrate: --postgres-dsn is required (or set LENNY_POSTGRES_DSN)")
@@ -121,6 +131,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintln(stdout, "lenny-migrate: schema is up to date")
 		recordMigrationPhases(*dsn, *jobName, prev, hadPrev, m, stderr)
+		if err := setAuditSkew(*dsn, *auditSkew); err != nil {
+			fmt.Fprintf(stderr, "lenny-migrate: up: %v\n", err)
+			return 1
+		}
 	case "down":
 		if err := m.Down(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 			fmt.Fprintf(stderr, "lenny-migrate: down: %v\n", err)
@@ -209,6 +223,23 @@ func recordMigrationPhases(dsn, jobName string, prev uint, hadPrev bool, m *migr
 	if err := sm.RecordRun(context.Background(), prev, hadPrev, cur, jobName, time.Now().UTC()); err != nil {
 		fmt.Fprintf(stderr, "lenny-migrate: phase tracking (non-fatal): %v\n", err)
 	}
+}
+
+// setAuditSkew writes audit.maxCreatedAtSkewSeconds into the
+// audit_integrity_settings row the lenny_audit_immutability trigger reads.
+// A failure fails `up`, because the trigger would otherwise apply a bound
+// other than the deployment's.
+//
+// spec: §11.7 (Audit Logging)
+func setAuditSkew(dsn string, seconds int64) error {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return fmt.Errorf("open postgres: %w", err)
+	}
+	defer func() { _ = db.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return schemamigrate.SetAuditMaxCreatedAtSkew(ctx, db, seconds)
 }
 
 // newMigrator builds a migrate.Migrate over the embedded migrations

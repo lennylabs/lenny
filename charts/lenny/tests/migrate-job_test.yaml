@@ -39,6 +39,7 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].args
           value:
+            - --audit-max-created-at-skew-seconds=300
             - up
       - equal:
           path: spec.template.spec.containers[0].env[?(@.name == "LENNY_POSTGRES_DSN")].value
@@ -80,3 +81,16 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+  # spec: §11.7 — audit.maxCreatedAtSkewSeconds reaches lenny-migrate up,
+  # which writes the bound the lenny_audit_immutability trigger reads.
+  - it: passes audit.maxCreatedAtSkewSeconds to lenny-migrate up
+    set:
+      postgres.dsn: "postgres://lenny:secret@db.acme.internal:5432/lenny?sslmode=require"
+      audit.maxCreatedAtSkewSeconds: 120
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - --audit-max-created-at-skew-seconds=120
+            - up

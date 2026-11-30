@@ -27,6 +27,10 @@ type fakeStore struct {
 	heldErr error
 	// heldCalls records the tenants SIEMHeldCount was queried for.
 	heldCalls []string
+	// retained maps tenant -> held row count returned by
+	// RetentionHeldCount; retainedErr fails it.
+	retained    map[string]int
+	retainedErr error
 }
 
 func (f *fakeStore) PruneRetention(_ context.Context, tenantID string, opts auditstore.PruneOptions) (int, error) {
@@ -53,6 +57,13 @@ func (f *fakeStore) SIEMHeldCount(_ context.Context, tenantID string, _ time.Tim
 	return f.held[tenantID], nil
 }
 
+func (f *fakeStore) RetentionHeldCount(_ context.Context, tenantID string, _ time.Time) (int, error) {
+	if f.retainedErr != nil {
+		return 0, f.retainedErr
+	}
+	return f.retained[tenantID], nil
+}
+
 type staticTenants []string
 
 func (s staticTenants) ListTenants(context.Context) ([]string, error) { return []string(s), nil }
@@ -69,6 +80,13 @@ type recordingMetrics struct {
 	// the set-once / clear-once discipline.
 	blocked     map[string]bool
 	blockedSets []blockSet
+	// heldSets records every (tenant, rows) the held-rows gauge was set to.
+	heldSets []heldSet
+}
+
+type heldSet struct {
+	tenant string
+	rows   int
 }
 
 type blockSet struct {
@@ -85,6 +103,10 @@ func (m *recordingMetrics) IncAuditRetentionRun(out string) { m.runs[out]++ }
 func (m *recordingMetrics) SetAuditPartitionDropBlocked(partition string, blocked bool) {
 	m.blocked[partition] = blocked
 	m.blockedSets = append(m.blockedSets, blockSet{partition, blocked})
+}
+
+func (m *recordingMetrics) SetAuditRetentionHeldRows(tenant string, rows int) {
+	m.heldSets = append(m.heldSets, heldSet{tenant, rows})
 }
 
 var now = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
@@ -410,5 +432,69 @@ func TestClampInterval(t *testing.T) {
 	}
 	if got := clampInterval(2 * time.Hour); got != 2*time.Hour {
 		t.Errorf("clamp(2h) = %v, want 2h", got)
+	}
+}
+
+// TestTickSetsTheRetentionHeldRowsGauge pins the held-rows gauge over three
+// sweeps: a tenant whose sweep held rows is set to the count, whether or not
+// a SIEM is configured; a tenant that never held a row creates no series; a
+// tenant whose count returns to zero is set to zero once, and not again on
+// the next sweep.
+//
+// spec: §16.4 (Logging), §16.1 (Metrics)
+func TestTickSetsTheRetentionHeldRowsGauge(t *testing.T) {
+	store := &fakeStore{retained: map[string]int{"acme": 2}}
+	m := newMetrics()
+	p := New(store, staticTenants{"acme", "globex"}, nil, Options{RetentionDays: 30, Metrics: m})
+	if _, err := p.Tick(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	store.retained["acme"] = 0
+	for i := 0; i < 2; i++ {
+		if _, err := p.Tick(context.Background(), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []heldSet{{"acme", 2}, {"acme", 0}}
+	if len(m.heldSets) != len(want) || m.heldSets[0] != want[0] || m.heldSets[1] != want[1] {
+		t.Fatalf("held-rows gauge sets = %v, want %v", m.heldSets, want)
+	}
+}
+
+// TestTickHeldRowsCountErrorLeavesTheGaugeUntouched pins that a failed
+// count leaves the held-rows gauge as it was and does not fail the sweep,
+// whose delete already succeeded.
+//
+// spec: §16.4 (Logging)
+func TestTickHeldRowsCountErrorLeavesTheGaugeUntouched(t *testing.T) {
+	store := &fakeStore{retained: map[string]int{"acme": 1}}
+	m := newMetrics()
+	p := New(store, staticTenants{"acme"}, nil, Options{RetentionDays: 30, Metrics: m})
+	if _, err := p.Tick(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	store.retainedErr = errors.New("count failed")
+	if _, err := p.Tick(context.Background(), now); err != nil {
+		t.Fatalf("Tick failed on a count error: %v", err)
+	}
+	if len(m.heldSets) != 1 || m.heldSets[0] != (heldSet{"acme", 1}) {
+		t.Fatalf("held-rows gauge sets = %v, want only the first sweep's", m.heldSets)
+	}
+}
+
+// TestForceDropRefreshesTheRetentionHeldRowsGauge pins that the forced drop,
+// which is a sweep of the tenant, refreshes the held-rows gauge too.
+//
+// spec: §16.4 (Logging)
+func TestForceDropRefreshesTheRetentionHeldRowsGauge(t *testing.T) {
+	store := &fakeStore{retained: map[string]int{"acme": 4}}
+	m := newMetrics()
+	emit := func(context.Context, string, string, json.RawMessage, time.Time) error { return nil }
+	p := New(store, staticTenants{"acme"}, emit, Options{RetentionDays: 30, Metrics: m})
+	if _, err := p.ForceDrop(context.Background(), "acme", "alice", now); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.heldSets) != 1 || m.heldSets[0] != (heldSet{"acme", 4}) {
+		t.Fatalf("held-rows gauge sets = %v, want [{acme 4}]", m.heldSets)
 	}
 }

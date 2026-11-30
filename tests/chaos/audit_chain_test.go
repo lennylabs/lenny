@@ -262,10 +262,10 @@ func seedAuditChain(t *testing.T, c *kind.Cluster, pgIP string, chain []audit.Ro
 		canonical := string(audit.CanonicalPayload(r.Payload))
 		fmt.Fprintf(&b,
 			"INSERT INTO audit_log (id, tenant_id, sequence_number, prev_hash, event_type, "+
-				"event_schema_version, payload, payload_canonical_json, created_at) VALUES "+
-				"('%s'::uuid, '%s', %d, decode('%s','hex'), '%s', '%s', '%s'::jsonb, '%s'::jsonb, '%s');\n",
+				"event_schema_version, payload, payload_canonical_json, created_at, row_hash) VALUES "+
+				"('%s'::uuid, '%s', %d, decode('%s','hex'), '%s', '%s', '%s'::jsonb, '%s'::jsonb, '%s', decode('%s','hex'));\n",
 			r.ID, r.TenantID, r.Seq, r.PrevHash, r.EventType,
-			r.EventSchemaVersion, payload, canonical, r.Timestamp.UTC().Format(time.RFC3339Nano))
+			r.EventSchemaVersion, payload, canonical, r.Timestamp.UTC().Format(time.RFC3339Nano), r.Hash)
 	}
 	b.WriteString("COMMIT;\n")
 	runPsql(t, c, pgIP, "chaos-audit-seed", b.String())

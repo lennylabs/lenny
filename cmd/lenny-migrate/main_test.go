@@ -129,3 +129,21 @@ func TestMigrateUpAcceptsJobName_spec_24_13_150(t *testing.T) {
 		t.Errorf("--job-name must be a defined flag: %q", stderr)
 	}
 }
+
+// TestMigrateUpRefusesANonPositiveCreatedAtSkew pins that `up` refuses an
+// audit.maxCreatedAtSkewSeconds that is zero or negative before it opens a
+// database connection, and accepts a positive one through to the DSN check.
+//
+// spec: §11.7 (Audit Logging)
+func TestMigrateUpRefusesANonPositiveCreatedAtSkew(t *testing.T) {
+	for _, v := range []string{"0", "-5"} {
+		code, _, stderr := runMigrate(t, "--audit-max-created-at-skew-seconds", v, "up")
+		if code != 2 || !strings.Contains(stderr, "must be positive") {
+			t.Errorf("skew %s: exit %d stderr %q, want 2 and a positive-value error", v, code, stderr)
+		}
+	}
+	code, _, stderr := runMigrate(t, "--audit-max-created-at-skew-seconds", "120", "up")
+	if code != 2 || !strings.Contains(stderr, "--postgres-dsn is required") {
+		t.Errorf("skew 120: exit %d stderr %q, want the DSN check", code, stderr)
+	}
+}

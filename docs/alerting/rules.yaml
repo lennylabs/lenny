@@ -1069,6 +1069,15 @@ groups:
           annotations:
             description: An audit partition has exceeded its retention TTL but the SIEM forwarder has not consumed all events in the partition. The partition GC is holding the partition to prevent permanent data loss.
             summary: Audit partition drop blocked by SIEM backlog
+        - alert: AuditRetentionHeld
+          expr: lenny_audit_retention_held_rows > 0
+          for: 24h
+          labels:
+            severity: warning
+          annotations:
+            description: The audit retention sweep has kept, for a tenant, rows that are not gdpr.* and are older than the retention cutoff, other than the tenant's newest row, for 24 hours. A row is held by the prefix rule after a younger row the sweep keeps, by a created_at within audit.maxCreatedAtSkewSeconds ahead of the clock, or by the SIEM delivery guard.
+            runbook_url: https://docs.lenny.dev/runbooks/audit-retention-held
+            summary: Audit retention sweep holding rows past their retention window
         - alert: WarmPoolBootstrapping
           expr: lenny_pool_warming_up == 1
           for: 5m

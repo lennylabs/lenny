@@ -311,10 +311,10 @@ func expectOnePage(t *testing.T, ctx context.Context, pg *containers.Postgres, k
 // tail case of a planted receipt: a database writer rewrites the tenant's
 // newest audit row to the redacted form and inserts a receipt for it,
 // signed by a key outside the KMS under the trusted key identifier, before
-// the next append. The append links to the planted receipt's original_hash,
-// as it links to any redacted tail row's receipt, and the chain verifier
-// still reports the rewritten row broken and the receipt scan pages, so the
-// append path taking the link from the receipt gives the writer nothing.
+// the next append. The append links to the tail's stored row_hash, which the
+// planted receipt names as its original_hash, and the chain verifier still
+// reports the rewritten row broken and the receipt scan pages, so the planted
+// receipt gives the writer nothing.
 //
 // spec: §12.8 (Compliance Interfaces), §11.7 (Audit Logging), §16.5
 // (Alerting Rules and SLOs)
@@ -345,7 +345,7 @@ func TestAReceiptPlantedForARewrittenTailRowLeavesItBrokenAndPages(t *testing.T)
 		TenantID:         receiptForgeryTenant,
 		RedactedSeq:      tail.Seq,
 		OriginalHash:     tail.Hash,
-		NewHash:          rewritten.Hash,
+		NewHash:          audit.ComputeHash(rewritten),
 		ErasureJobID:     "00000000-0000-4000-8000-000000000002",
 		LegalBasis:       "gdpr_art17",
 		RedactorIdentity: "attacker",
@@ -367,7 +367,7 @@ func TestAReceiptPlantedForARewrittenTailRowLeavesItBrokenAndPages(t *testing.T)
 		t.Fatalf("append after the rewrite: %v", err)
 	}
 	if next.PrevHash != tail.Hash {
-		t.Errorf("the next row's prev_hash = %s, want the planted receipt's original_hash %s", next.PrevHash, tail.Hash)
+		t.Errorf("the next row's prev_hash = %s, want the tail's stored row_hash %s", next.PrevHash, tail.Hash)
 	}
 	vr, err := store.Verify(ctx, receiptForgeryTenant)
 	if err != nil {

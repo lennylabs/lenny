@@ -1675,6 +1675,14 @@ audit:
   # the gateway logs a WARN but does not refuse to start. A non-positive
   # value walks each tenant chain in full. F-12.3.9.
   startupChainCheckEntries: 1000
+  # §11.7 audit.maxCreatedAtSkewSeconds: how far, in seconds, an audit
+  # row's created_at may lie ahead of the database clock at its INSERT
+  # before the lenny_audit_immutability trigger refuses the write. It covers
+  # the clock difference between a gateway replica and the database, and it
+  # bounds how long a future created_at holds the §16.4 retention sweep. The
+  # lenny-migrate Job writes it into the audit_integrity_settings table,
+  # which only the migration role writes. Must be positive.
+  maxCreatedAtSkewSeconds: 300
   # §11.7 item 2 audit.grantCheckInterval (seconds): cadence of the
   # periodic background integrity check that re-verifies append-only
   # ledger grants/triggers/erasure guard and samples recent chain

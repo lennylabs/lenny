@@ -212,6 +212,31 @@ func TestAuditPartitionDropBlockedGauge(t *testing.T) {
 	}
 }
 
+// TestAuditRetentionHeldRowsGauge pins that the gauge the retention sweep
+// sets is exported per tenant with the count it was given, zero included.
+//
+// spec: §16.1 (Metrics), §16.4 (Logging)
+func TestAuditRetentionHeldRowsGauge(t *testing.T) {
+	m, err := gatewaymetrics.New()
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	m.SetAuditRetentionHeldRows("acme", 3)
+	m.SetAuditRetentionHeldRows("globex", 0)
+
+	rr := httptest.NewRecorder()
+	m.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := rr.Body.String()
+	for _, want := range []string{
+		`lenny_audit_retention_held_rows{tenant_id="acme"} 3`,
+		`lenny_audit_retention_held_rows{tenant_id="globex"} 0`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/metrics output missing %q\n---\n%s", want, body)
+		}
+	}
+}
+
 func TestAuditRedactionReceiptMissingMetric(t *testing.T) {
 	m, err := gatewaymetrics.New()
 	if err != nil {

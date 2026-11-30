@@ -17,7 +17,7 @@ requirements: []
 - `migrations/0001_initial_schema.up.sql`: `payload_canonical_json` is an ordinary `JSONB NOT NULL` column that the application fills, not a generated column.
 - `migrations/0165_audit_log_redaction_grant.up.sql` grants `lenny_erasure` `UPDATE (payload, payload_canonical_json)`, so the role writes either column alone.
 - `scanRow` in `pkg/audit/auditstore/auditstore.go`, `scanChainRows` in `pkg/audit/integrity/continuity.go`, and `scanRedactedRow` in `pkg/audit/integrity/redaction.go` read `payload` and recompute the canonical form with `audit.CanonicalPayload`; no reader selects `payload_canonical_json`. `rowToCanonical` in `pkg/gateway/api/admin/audit_query.go` serves `payload` as the raw-canonical form.
-- No `prev_hash` trigger exists (AUDIT-I8).
+- No `prev_hash` trigger exists (AUDIT-I8). Since step 0180.S3, the `lenny_audit_immutability` trigger checks the `prev_hash` of an INSERT against the tail's stored `row_hash` and reads neither payload column; the writer computes `row_hash` from `payload` canonicalized in Go.
 - Found while building step 0180.S1 on 2026-11-27. The model (`tests/formal/auditchain/`) treats the two columns as one.
 
 ## Gap
