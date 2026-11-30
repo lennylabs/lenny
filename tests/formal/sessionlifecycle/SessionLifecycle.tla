@@ -839,6 +839,64 @@ FairSpecWake ==
                   /\ WF_vars(AgeOut(s) /\ by' = Actor("gateway"))
 
 (***************************************************************************)
+(* The fairness of each liveness property (decision 21 of 0175, which     *)
+(* settled O17).  Each formula keeps only the conditions of FairSpec or   *)
+(* FairSpecWake that the property's argument uses, so a behavior of the   *)
+(* full specification satisfies it, and a property that holds under it    *)
+(* holds under the full one.  TLC's liveness check searches the behavior  *)
+(* graph's components against every condition, so fewer conditions check  *)
+(* faster.  README.md states the argument for each set.                   *)
+(*                                                                         *)
+(* NonRoot: the sessions other than the root the root's client created.   *)
+(* That root never has a parent link, so it is never blocked and never    *)
+(* has a cascade, and the conditions on its Cascade, CascadeTimeout,      *)
+(* Repoint, and AncestorLive steps hold in every behavior.  Inner: the    *)
+(* sessions that have a planned child, the only ones that can be a        *)
+(* paused ancestor, because a transfer re-links a session to its root and *)
+(* a release keeps a session's own children below it.                    *)
+(***************************************************************************)
+NonRoot == S \ {Root0}
+Inner   == {PlanParent[c] : c \in NonRoot}
+
+\* L1: under close_all or a force, the cascade of each child stays enabled until the child ends;
+\* under let_finish the child is closed by the cascade in a waiting state or in
+\* awaiting_client_action and by cascadeTimeoutSeconds in every other state, and a client that
+\* resumes it from awaiting_client_action again and again needs the strong fairness of Cascade.
+FairL1 ==
+  /\ Spec
+  /\ \A s \in NonRoot : /\ SF_vars(Cascade(s) /\ by' = Actor("gateway"))
+                        /\ WF_vars(CascadeTimeout(s) /\ by' = Actor("gateway"))
+
+\* L2: the cascade closes each recorded descendant at once, level by level; a session between
+\* them that ends by another step under let_finish leaves its children to the let_finish cascade
+\* and cascadeTimeoutSeconds, as for L1.
+FairL2 ==
+  /\ Spec
+  /\ \A s \in NonRoot : /\ SF_vars(Cascade(s) /\ by' = Actor("gateway"))
+                        /\ WF_vars(CascadeTimeout(s) /\ by' = Actor("gateway"))
+
+\* L3: the re-pointing and the tree resume move a blocked session whose paused ancestor entered a
+\* live state; that ancestor holds a place only while running or idle, which AgeOut ends, and an
+\* ancestor that ended under close_all leaves the session to the cascade.
+FairL3 ==
+  /\ Spec
+  /\ \A s \in NonRoot : /\ SF_vars(Cascade(s) /\ by' = Actor("gateway"))
+                        /\ WF_vars(Repoint(s) /\ by' = Actor("gateway"))
+                        /\ SF_vars(AncestorLive(s) /\ by' = Actor("gateway"))
+  /\ \A s \in Inner : WF_vars(AgeOut(s) /\ by' = Actor("gateway"))
+
+\* L5: under a close_all root, a paused ancestor that ended leaves the session under an ended
+\* ancestor, and the cascade closes it and every session between them.
+FairL5 ==
+  /\ Spec
+  /\ \A s \in NonRoot : SF_vars(Cascade(s) /\ by' = Actor("gateway"))
+
+\* L7: Unfreeze(d) is enabled exactly while StampedFree(d) holds.
+FairL7 ==
+  /\ Spec
+  /\ \A s \in S : WF_vars(Unfreeze(s) /\ by' = Actor("gateway"))
+
+(***************************************************************************)
 (* Properties.  README.md states each in plain words.                     *)
 (***************************************************************************)
 TypeOK ==
