@@ -47,3 +47,13 @@ Decisions 10 and 11. §12.8 **Lifecycle fence and drain.**, *Periodic writers.*,
 Decision 12. EW-8 in `change.md`. First the specification: §12.8 **Lifecycle fence and drain.**, *Periodic writers.*, and the restore by the MAX rule that §12.4 and §11.2 state for Redis recovery and `POST /v1/admin/quota/reconcile` gain the fence: a per-user window from the fail-open accumulator is not restored for a user whose processing is restricted or whose erasure job completed at or after the window's start minus the pipeline wait margin. Then the code: `reconcileNoCheckpointWindows` in `pkg/quota/quotacheckpoint/service.go` reads the fence through the store before each `RestoreUserWindow`, with the pass's clock and the margin the service already holds, and the Postgres store reads the `users` row `FOR SHARE` and the completed erasure jobs in one transaction; the tests of "Tests". Then `docs/operator-guide/security.md` ("Quota checkpoints") states that the restore skips the same users.
 
 The step closes [ERASE-I17](../../issues/closed/ERASE/ERASE-I17-failopen-accumulator-of-other-replicas-restores-erased-user-counter.md) as fixed.
+
+### 0176.S6 The fail-open restore writes inside the fence transaction
+- status: Planned
+- lanes: [specification, code, documentation]
+- depends-on: [0176.S5]
+- closes: [ERASE-I13]
+
+Decision 13. EW-9 in `change.md`. First the specification: §12.8 **Lifecycle fence and drain.**, *Periodic writers.*, states that the restore writes each per-user window to Redis inside the transaction that reads the user's row under a shared row lock and the user's completed erasure jobs, before that transaction commits, so the transaction that sets `processing_restricted` and the transaction that records the job `completed` wait for the write, and that a failed Redis write restores nothing of the window and keeps it in the accumulator for the next restore. Then the code: the quota checkpoint store gains the method of decision 13, which reads the fence and, when it is clear, runs the caller's restore before it commits, in place of `Store.RestoreFenced`; both passes of `Reconcile` in `pkg/quota/quotacheckpoint/service.go` call `RestoreUserWindow` through it; the Postgres store (`pkg/quota/quotacheckpoint/pgstore`) runs it in the tenant's transaction; the fakes in `service_test.go` and `reconciler_internal_test.go` follow; the tests of "Tests". Then `docs/operator-guide/security.md` ("Quota checkpoints") states that the restore writes the counter while it holds the user's row, so an erasure that starts meanwhile waits for the write.
+
+The step closes [ERASE-I13](../../issues/ERASE/ERASE-I13-quota-reconcile-restores-erased-user-redis-counter.md) as fixed.

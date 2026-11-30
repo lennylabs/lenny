@@ -1,9 +1,10 @@
 ---
 id: ERASE-I13
-status: open
+status: planned
 kind: build-gap
 severity: low
 requirements: []
+change: 0176.S6
 ---
 
 # The quota reconcile can restore an erased user's Redis counter between the erasure's Redis and Postgres deletes
@@ -28,3 +29,5 @@ A reconcile that reads the user's checkpoint row before the Postgres delete and 
 Options: (a) the reconcile reads the user's marker on the primary `FOR SHARE` before each per-user restore and skips a restricted user, and, as step 0176.S4 does for the periodic checkpoint, also skips a user whose erasure job completed at or after the reconcile's start minus the pipeline wait margin, because a restore that commits after the job completed finds the marker clear (recommended, the same fence as the periodic checkpoint); (b) the quota eraser deletes the Postgres rows before the Redis counter and deletes the Redis counter again last; (c) name the reconcile under *Periodic writers.* and state the residue.
 
 Step 0176.S5 (2026-11-29) fences every per-user restore of `Reconcile` on the user's marker and completed erasure jobs, read on the primary before the write, so a reconcile whose fence read follows the erasure's `Start` restores nothing for the user. What remains is the race in which the fence read precedes `Start` and the Redis write lands after the `QuotaStore` step, because the fence transaction commits before the write. Open decision O11 of change 0176 sets out the options; its recommendation, running each per-user restore inside the fence transaction, closes this issue.
+
+The owner chose that option on 2026-11-29 as decision 13 of change 0176, and step 0176.S6 builds it.

@@ -1,9 +1,11 @@
 ---
 id: ERASE-I19
-status: open
+status: closed
 kind: question
 severity: medium
 requirements: []
+closed: fixed
+closed-by: 0170
 ---
 
 # Change 0170 replaces the per-user quota counters and their checkpoint without the erasure fences of change 0176
@@ -24,3 +26,5 @@ When 0170 is built, its per-principal checkpoint writer and its counter rebuild 
 ## Suggested resolution
 
 The owner decides whether 0170's design states that its checkpoint writer and its rebuild take the fences of §12.8 *Periodic writers.* for every principal that names a user, and a records step writes that into 0170's design, its "Specification changes" section, and its tests.
+
+The owner chose that resolution on 2026-11-29 (EW-13, option (a)). Decision 87 of change 0170 records it, "BG-9" **User erasure.** and BGR-15 of 0170's design state the fences, and step 0170.S1 builds them. What the decision leaves open is issues ERASE-I20 and ERASE-I21.
