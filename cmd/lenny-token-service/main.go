@@ -218,7 +218,7 @@ func SPIFFEIDFromContext(ctx context.Context) (spiffeid.ID, bool) {
 // secret is served without a restart. A keypair that cannot be read at
 // startup is an error.
 //
-// spec: §4.3, §10.3 (mTLS PKI)
+// spec: §4.3 (Token Service), §10.3 (mTLS PKI)
 func tokenServiceCreds(certPath, keyPath, caPath string) (credentials.TransportCredentials, error) {
 	switch {
 	case certPath == "" && keyPath == "" && caPath == "":
