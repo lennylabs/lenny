@@ -1,6 +1,6 @@
 # Erasure tombstone model
 
-`ErasureTombstones.tla` is a TLA+ model of candidate B of the proposal "Erasure of quota and budget data: tombstones and one cleanup pass", which answers EW-20 (`issues/ERASE/ERASE-I27-writers-recreate-session-budget-after-erasure-step-16.md`) and EW-23 (`issues/ERASE/ERASE-I23-restore-row-lock-released-with-the-postgres-session.md`). The owner asked for the model before deciding the design. The model checks the guarantee that the proposal states under "Guarantee and bound" for user erasure, and the same mechanism for budget deletion and tenant deletion. Its constants select revision 2, 3, or 4 of the proposal, and the variants that the review of revision 2 and the section "For the model" of revision 3 ask about.
+`ErasureTombstones.tla` is a TLA+ model of candidate B of the proposal "Erasure of quota and budget data: tombstones and one cleanup pass", which answers EW-20 (`issues/ERASE/ERASE-I27-writers-recreate-session-budget-after-erasure-step-16.md`) and EW-23 (`issues/ERASE/ERASE-I23-restore-row-lock-released-with-the-postgres-session.md`). The owner asked for the model before deciding the design. The model checks the guarantee that the proposal states under "Guarantee and bound" for user erasure, and the same mechanism for budget deletion and tenant deletion. Its constants select revision 2, 3, 4, or 4.1 of the proposal, and the variants that the review of revision 2, the section "For the model" of revision 3, and the review of revision 4 ask about.
 
 The model is a design check. No tier of `lenny-test` runs it, and no Go test reads it. A change that adopts the design, or edits a rule the model describes, updates the model and reruns it, as "Formal models first" in `.claude/rules/working-practices.md` states.
 
@@ -12,6 +12,8 @@ The model is a design check. No tier of `lenny-test` runs it, and no Go test rea
 | The review of revision 2, "Part 1", findings H1 to H3 | 2026-11-30 |
 | The same proposal: "Terms", "Candidate B" (items 1 to 10, "Guarantee and bound", "Assumptions"), "Open decisions" (BE-5, BE-7, BE-8, and BE-10), and "For the model" | Revision 3, 2026-11-30 |
 | The same proposal: items 2 to 4 and 9 of "Candidate B", "Guarantee and bound", "Leftovers that can still exist", "Open decisions" (BE-7, BE-10, BE-13, and BE-14), and "Model coverage" | Revision 4, 2026-11-30 |
+| The review of revision 4, findings T1 to T13 | 2026-11-30 |
+| The same proposal: item 2 of "Candidate B", the receipt, "Open decisions" (BE-14 with option (d), and BE-15), and "Model coverage" | Revision 4.1, 2026-12-01 |
 
 The proposal is not in the repository. Nothing in `spec/` describes candidate B, and no code implements it.
 
@@ -33,7 +35,7 @@ The proposal's assumption is that every clock differs from the primary's by less
 
 ### Revisions and variants
 
-The constants select revision 2, 3, or 4 of the proposal and the variants that the reviews and revision 3's "For the model" asked about. Revision 4 is revision 3 with `Inputs = "snapcharges"` (F5), `RetireNeedsRun = TRUE` (F6), and, on a Redis backend without `WAIT` (BE-10), `RedisWait = "none"` with `Backing = "rows"`.
+The constants select revision 2, 3, 4, or 4.1 of the proposal and the variants that the reviews and revision 3's "For the model" asked about. Revision 4 is revision 3 with `Inputs = "snapcharges"` (F5), `RetireNeedsRun = TRUE` (F6), and, on a Redis backend without `WAIT` (BE-10), `RedisWait = "none"` with `Backing = "rows"`. Revision 4.1 adds the options that the owner is asked about: BE-14 (d) (`CreatedAt`) and BE-15 (b) (`Expire`, with `AssumedLag` and `LagBound`).
 
 | Constant | Revision 2 | Revision 3 | Other values |
 | :-- | :-- | :-- | :-- |
@@ -46,6 +48,11 @@ The constants select revision 2, 3, or 4 of the proposal and the variants that t
 | `Orphans` | `"none"` | `"run"`: the orphan scan runs at its interval and in every qualifying run (BE-5 (a)) | `"interval"`: only at its interval (BE-5 (c)) |
 | `RetireNeedsRun` | `FALSE` | `TRUE` in the configurations: a budget or tenant tombstone retires only after a qualifying run. Revision 3 makes the retention longer than the horizon plus S plus the scan interval, which makes such a run likely without requiring it (F6); revision 4 requires the run | |
 | `Backing` | `"none"` | `"none"` | `"rows"` (revision 4): a retired budget or tenant tombstone stays in the replicas' list, so the filter keeps dropping writes to the deleted budget or tenant. It changes nothing for a user tombstone, which the job deletes, because a user's ID can return |
+| `Expire` | `FALSE` | `FALSE` | `TRUE` (revision 4.1, BE-15 (b)): under `Backing = "rows"`, a retired tombstone's identifier leaves the replicas' list (the tombstone becomes `"expired"`) when an orphan scan finds no key of the subject at least `Max(AssumedLag, HorizonTicks)` after the latest deletion of one (`ExpireScan`) |
+| `AssumedLag` | 1, unused | 1, unused | The replication lag that the expiry rule of `Expire` assumes, in ticks |
+| `LagBound` | `0` | `0` | `0`: the replica applies the stream at any later instant or never. `n >= 1`: the replica applies each operation within `n` ticks of its append, which `Tick` enforces; it states BE-15 (b)'s assumption when it equals `AssumedLag`, and breaks it when it is `0` |
+| `ReceiptWait` | 2 | 2 (`StaleAge + M`) | 3 (revision 4.1, `StaleAge + 2M`): the wait from the user tombstone's deletion to the receipt, on the primary's clock, which covers a Postgres failover whose new primary's clock is ahead of the old one's (F8) |
+| `CreatedAt` | `"off"` | `"off"` | Revision 4.1, BE-14 (d): `"qualified"`, each key and row carries a `createdAt`, the qualifying run's start is recorded as the cutoff when the run qualifies, and a reader, a Postgres statement, and the orphan scan treat an erased user's key or row whose `createdAt` precedes the cutoff minus `M` as a leftover; `"completed"`, the same with the cutoff visible only once the job has completed |
 
 `ChargesUntil` states until when a source can accumulate an in-memory charge naming the subject: `"tombstone"`, until the tombstone commits, which the drain and the pipeline wait give user erasure; `"list"`, until the accumulating replica's list names the subject, as a replica keeps charging a deleted budget or tenant until its next refresh; and `"gone"`, until the subject is gone. `Fresh` adds the returning user's writes, which revision 2's configurations leave out. `Filter` and `Deadline` turn the write filter and the deadline off for the sensitivity checks, and both off is candidate D. `ListStamp` (`"send"` or `"recv"`) and `RunClock` (`"primary"` or `"leader"`) select which clock reading stamps the list and the run's start.
 
@@ -54,19 +61,21 @@ The constants select revision 2, 3, or 4 of the proposal and the variants that t
 | Action | Actor | Proposal |
 | :-- | :-- | :-- |
 | `Gen(r)` | writer on replica `r` | An in-memory charge naming the subject: a charge in flight, a late flush's sums, an accrual, an ingested charge, or a charge against a deleted budget, while `ChargesUntil` allows it. A new charge replaces the one the writer held, which stands for a flush of the older one. |
-| `Read(r)` | writer | A read of a record naming the subject from the Redis primary or from Postgres: a checkpoint, a rebuild or restore after a Redis loss, a void, a recovery, a period close, or the leave finisher. |
+| `Read(r)` | writer | A read of a record naming the subject from the Redis primary or from Postgres: a checkpoint, a rebuild or restore after a Redis loss, a void, a recovery, a period close, or the leave finisher. Under `CreatedAt # "off"` the writer picks the key or the row it reads, carries the earliest `createdAt` it read (`wc`), treats an erased user's leftover as absent, and reads nothing more once its Postgres statement has passed its check. |
 | `Refresh(r)` | replica | The replica reads the live tombstones from the primary, stamped on its clock before the query is sent (`"send"`) or when the response arrives (`"recv"`). Under `"snapshot"` this starts a new unit of work. A replica may refresh at any instant or never. |
-| `SendRedis(r)`, `Deliver` | writer, Redis | The filter drops the write when the list names the subject. The script carries the deadline and runs in Redis at any later instant, also after the client's timeout; it compares the deadline with `TIME` and writes only when it has not passed, and Redis replicates its effect. |
-| `PgXid(r)`, `PgCheck(r)`, `PgWrite(r)`, `PgCommit(r)`, `PgAbort(r)` | writer, Postgres | A Postgres write as `PgStatement` describes it. The transaction commits or aborts at any later instant, and the commit checks nothing. |
-| `WriteFresh(r)` | returning user | A write of the returning user after the receipt. A replica in the stale-list mode holds it. |
+| `SendRedis(r)`, `Deliver` | writer, Redis | The filter drops the write when the list names the subject. The script carries the deadline and runs in Redis at any later instant, also after the client's timeout; it compares the deadline with `TIME` and writes only when it has not passed, and Redis replicates its effect. A script that creates a key sets its `createdAt` to the earlier of the value it carries and `TIME` (`HSETNX`); a key that exists keeps its own. |
+| `PgXid(r)`, `PgCheck(r)`, `PgWrite(r)`, `PgCommit(r)`, `PgAbort(r)` | writer, Postgres | A Postgres write as `PgStatement` describes it. The transaction commits or aborts at any later instant, and the commit checks nothing. Under `CreatedAt # "off"`, the statement that checks the deadline also refuses a row whose carried `createdAt` precedes the cutoff, and the committed row carries that `createdAt`. |
+| `WriteFresh(r)` | returning user | A write of the returning user after the receipt. A replica in the stale-list mode holds it. The write lands in the user's partition key `"k"`: when a key restored from the past holds it, the write adds to that key (`freshMixed`); otherwise it creates the partition, whose `createdAt` must not count as a leftover under `CreatedAt # "off"` (S5). The returning user's keys are not otherwise tracked. |
 | `Replicate` | Redis | The replica applies the next operation of the replication stream. |
 | `RedisLoss`, `RedisFailover` | fault | Every Redis copy is lost; or the replica is promoted with the operations it has applied and the rest are lost. Either fails a run waiting in `WAIT`. A rebuild is a writer that reads Postgres and writes Redis. A failover opens the window that S6 allows until the next orphan scan. |
 | `PgFailover` | fault | The synchronous standby is promoted: committed rows and the tombstone survive, open transactions abort, the primary's clock becomes the standby's, a run that has not deleted fails, and an open tombstone transaction aborts. |
 | `BeginTombstone`, `CommitTombstone`, `SetEffective` | job | The transaction that writes the tombstone starts (`created_at`) and commits, and revision 3 then sets `effective_at`. A budget deletion (decision 94) and Phase 4 of tenant deletion delete the subject's rows and its computed key with the commit. |
-| `StartRun`, `RunWaited`, `RunDelete`, `RunRedelete`, `RunDone` | cleanup pass | A run records its start time and the writers it waits for, waits, deletes the rows and the keys it can compute (and the orphan under `Orphans = "run"`), and waits for `WAIT` or deletes again after the grace. A run qualifies when it started after the horizon. |
-| `OrphanScan` | cleanup pass | The orphan scan at its interval, at any instant. It deletes a hash whose partition a live user or tenant tombstone names or whose budget has no row: the orphan key of an erased user, and every key of a deleted budget or tenant. For an erased user it deletes the computed key `"k"` only while the user tombstone is live: afterwards `"k"` names a budget that still exists and a user ID that can return, and no row tells it from the returning user's partition. A scan in a qualifying run (`RunDelete` under `Orphans = "run"`) or at its interval ends a failover's window for S6. |
+| `StartRun`, `RunWaited`, `RunDelete`, `RunRedelete`, `RunDone` | cleanup pass | A run records its start time and the writers it waits for, waits, deletes the rows and the keys it can compute (and the orphan under `Orphans = "run"`), and waits for `WAIT` or deletes again after the grace. A run qualifies when it started after the horizon, and under `CreatedAt # "off"` the job records the run's start as the cutoff (`cut`). |
+| `OrphanScan` | cleanup pass | The orphan scan at its interval, at any instant. It deletes a hash whose partition a live user or tenant tombstone names or whose budget has no row: the orphan key of an erased user, and every key of a deleted budget or tenant. For an erased user it deletes the computed key `"k"` only while the user tombstone is live: afterwards `"k"` names a budget that still exists and a user ID that can return, and no row tells it from the returning user's partition, unless `CreatedAt # "off"` marks it as a leftover. A scan in a qualifying run (`RunDelete` under `Orphans = "run"`) or at its interval ends a failover's window for S6. |
 | `RetireUser`, `Complete` | job | User erasure's end in the order `Order` selects; tenant deletion's Phase 5 after a qualifying run. No step verifies, so the properties are checked without relying on the verification. |
 | `RetireKept` | pass | A budget or tenant tombstone retires once the primary's clock reaches `t0 + Retention`, and, with `RetireNeedsRun`, after a qualifying run. |
+| `ExpireScan` | cleanup pass | Under `Expire` (BE-15 (b)): an orphan scan that finds no key of the deleted budget or tenant on the Redis primary, at least `Max(AssumedLag, HorizonTicks)` after the latest deletion of one (`lastDel`), expires the retired tombstone, whose identifier then leaves the replicas' lists at their next refresh. |
+| `Tick` | time | Advances the true time by one instant. Under `LagBound >= 1` it waits until the replica has applied every operation of the stream that is `LagBound` ticks old. |
 
 ### Abstraction choices
 
@@ -76,7 +85,9 @@ The constants select revision 2, 3, or 4 of the proposal and the variants that t
 - **Attribution through the session row** (item 6), the per-counter recovery of sums older than D (item 5), and the erasure value are left out. A write whose attribution reads the session row on the primary in its own statement reads nothing stale.
 - **Writes are idempotent sets.** A write sets one of the subject's keys or its row; increments and the rest of a multi-part write are left out, because only the presence of a record matters to the properties.
 - **One Redis primary and replica**, with one clock offset. Redis Cluster's shards are independent copies of this pair. A Redis restart from an RDB snapshot taken before the run, and `WAITAOF`, are left out; the proposal states the first as an assumption.
-- **The returning user's data** is tracked only for S5. A record in the model is always past data, so S2 forbids every record after the receipt.
+- **The returning user's data** is tracked only for S5 and `FreshNotMixed`. A record in the model is always past data, so S2 forbids every record after the receipt. A returning user's partition is not a key of the model: a failover that restores a past key beside it, or loses it, is left out.
+- **`createdAt`** (revision 4.1). Each key on the Redis primary and on the replica, each operation of the replication stream, and the Postgres row carry a `createdAt` on the clock of the store that set it; a key that existed before the behavior carries one earlier than every instant. The value is kept only for present keys. Under `CreatedAt = "off"` every `createdAt` stays at that initial value, so configurations before revision 4.1 have the same states as before.
+- **Replication lag** (revision 4.1). Each operation of the stream records the instant it was appended only under `LagBound >= 1`; otherwise it records 0, which leaves configurations before revision 4.1 unchanged.
 - **Bounds.** Each configuration bounds the replicas, the instants (`MaxTime`), the instant at which the tombstone's transaction starts (`T0Max`) and the instants until its commit and `effective_at` (`MaxTombGap`), the Redis commands in flight (`MaxNet`), the faults, and the replication stream (`MaxLog`, the state constraint `LogBound`, which drops behaviors whose stream holds more operations). A writer does not send a Redis script whose deadline Redis has already passed, which Redis would refuse; this only shrinks the state space.
 
 ## Properties
@@ -87,15 +98,16 @@ The constants select revision 2, 3, or 4 of the proposal and the variants that t
 | S2 | `NoRecordAfterReceipt` | After the receipt, no record names the subject: no write recreates one from data read or produced before the deletion, also after the user tombstone is deleted. |
 | S3 | `CleanAfterQualifyingRun` | Once a qualifying run has completed, no record names the subject, then and in every later state. For a budget tombstone, which has no wait, this is the guarantee of the budget deletion. |
 | S4 | `CleanAfterRetire` | Once the tombstone retires, no record names the subject. |
-| S5 | `FreshNeverFiltered` | The filter never drops a write of the returning user (L7). |
-| S6 | `CleanAfterFailoverScan` | S3 on a backend without `WAIT`: once a qualifying run has completed, no key on the Redis primary and no committed Postgres row names the subject, except between a Redis failover and the next orphan scan. The Redis replica is left out, because without `WAIT` it holds a deleted key until it applies the deletion; a failover that promotes it opens the window. This is the bound that revision 4 states for a backend without `WAIT` (BE-10). S2, S3, and S4 fail there by design. |
+| S5 | `FreshNeverFiltered` | The filter never drops a write of the returning user (L7), and, under `CreatedAt # "off"`, no partition the returning user creates counts as a leftover. |
+| (cost) | `FreshNotMixed` | The returning user's write never lands in a key restored from before the erasure. It is checked to show that BE-14 (d)'s cost can occur: the next orphan scan deletes such a key with the returning user's charge in it. |
+| S6 | `CleanAfterFailoverScan` | S3 on a backend without `WAIT`: once a qualifying run has completed, no key on the Redis primary and no committed Postgres row names the subject, except between a Redis failover and the next orphan scan. The Redis replica is left out, because without `WAIT` it holds a deleted key until it applies the deletion; a failover that promotes it opens the window. This is the bound that revision 4 states for a backend without `WAIT` (BE-10). S1, S2, S3, and S4 fail there by design: S1 and S2 read the replica, and S3 and S4 allow no window. |
 | L1 | `JobCompletes` | Under fairness, user erasure writes its receipt, tenant deletion reaches Phase 5, and a budget tombstone gets a qualifying run. |
 
 The clock is bounded, so L1 cannot require more than that the job waits for nothing but the clock: `JobCompletes` holds when the job completes, or when the behavior reaches `MaxTime` while no run can still start after the horizon or revision 3's wait for the replicas' lists has not passed (`WaitsOnClock`). The fairness of L1 (`LiveSpec`): time advances to `MaxTime`; the tombstone's transaction starts and commits and `effective_at` is set; the pass starts, waits, deletes, and finishes runs; replication applies the stream; every Postgres transaction that has written ends; and the job ends once it may. Writers, deliveries, the orphan scan, and faults have no fairness, and the faults are bounded.
 
 ## Configurations
 
-Every configuration fixes D = 1, M = 1, `HorizonTicks` = 3, `StaleAge` = 1, `MaxTombGap` = 1, and the tombstone's transaction starting at instant 0 (`T0Max` = 0). Every configuration before revision 4 sets `Backing = "none"`. Each configuration file starts with a comment that states its purpose.
+Every configuration fixes D = 1, M = 1, `HorizonTicks` = 3, `StaleAge` = 1, `MaxTombGap` = 1, and the tombstone's transaction starting at instant 0 (`T0Max` = 0). Every configuration before revision 4 sets `Backing = "none"`. Every configuration before revision 4.1 sets `Expire = FALSE`, `AssumedLag = 1`, `LagBound = 0`, and `CreatedAt = "off"`. Every configuration sets `ReceiptWait = 2`, revision 4's wait, except `r41_user_pgfo_wait`, `r3_user_large`, and `r3_live_user_large`, which include a Postgres failover and set revision 4.1's wait of 3. Each configuration file starts with a comment that states its purpose.
 
 | Configuration | Revision | Kind | Replicas | Last instant | Differs from its revision by | Expected |
 | :-- | :-- | :-- | --: | --: | :-- | :-- |
@@ -138,8 +150,18 @@ Every configuration fixes D = 1, M = 1, `HorizonTicks` = 3, `StaleAge` = 1, `Max
 | `r4_budget_nowait_norows` | 4 | budget | 1 | 7 | As `r4_budget_nowait`, without the retired tombstone in the list | Fails S6 |
 | `r4_tenant_nowait` | 4 | tenant | 1 | 7 | As `r4_budget_nowait`, for tenant deletion | Holds S6 |
 | `r4_user_nowait` | 4 | user | 1 | 8 | No `WAIT`, one Redis failover, and the orphan scan in each qualifying run and at its interval, with the returning user | Fails S6 (F7) |
+| `r41_user_pgfo` | 4.1 | user | 1 | 8 | `r3_user_small` with revision 4's charge rule (`Inputs = "snapcharges"`) and one Postgres failover in place of the Redis loss, with revision 4's wait before the receipt | Fails S5 (F8); S1 to S4 hold |
+| `r41_user_pgfo_wait` | 4.1 | user | 1 | 8 | `r41_user_pgfo` with revision 4.1's wait (`ReceiptWait = 3`) | Holds |
+| `r41_user_orphan` | 4.1 | user | 1 | 8 | `r3_user_small` with revision 4's charge rule and the orphan key `"o"` | Holds |
+| `r41_user_d` | 4.1 | user | 1 | 8 | `r4_user_nowait` with BE-14 (d), the cutoff recorded when the run qualifies (`CreatedAt = "qualified"`) | Holds S5 and S6; fails `FreshNotMixed` (the cost) |
+| `r41_user_d7` | 4.1 | user | 1 | 7 | `r41_user_d` to instant 7 | Holds S5 and S6 |
+| `r41_user_d_small` | 4.1 | user | 1 | 7 | `r41_user_d7` with a replication stream of at most two operations (`MaxLog = 2`) | Holds S5 and S6 |
+| `r41_user_d_completed` | 4.1 | user | 1 | 7 | As `r41_user_d7`, with the cutoff visible only once the job has completed | Fails S6 |
+| `r41_budget_wait_failover` | 4.1 | budget | 1 | 7 | `r4_budget_retire` (`WAIT`, no retained identifier, a retention of 0) with one Redis failover (BE-15 (a)) | Holds |
+| `r41_budget_expire` | 4.1 | budget | 1 | 8 | `r4_budget_nowait` with a retention of 0 and the retained identifier expiring after a scan that finds nothing (`Expire`), with a replica lag of at most the assumed 1 tick (BE-15 (b)); the computed key only and no charge after the tombstone commits, to fit the hour | Holds S6 |
+| `r41_budget_expire_nolag` | 4.1 | budget | 1 | 7 | As `r41_budget_expire` to instant 7, with a replica whose lag the assumption does not bound (`LagBound = 0`) | Fails S6 |
 
-Every safety configuration checks `TypeOK` and S1 to S5 and uses `SYMMETRY Symmetry`, except the configurations of a backend without `WAIT` (`r4_*_nowait*`), which check `TypeOK`, S5, and S6; every liveness configuration checks L1 without symmetry. Every configuration applies the state constraint `LogBound`.
+Every safety configuration checks `TypeOK` and S1 to S5 and uses `SYMMETRY Symmetry`, except the configurations of a backend without `WAIT` (`r4_*_nowait*`, `r41_user_d*`, and `r41_budget_expire*`), which check `TypeOK`, S5, and S6; every liveness configuration checks L1 without symmetry. Every configuration applies the state constraint `LogBound`.
 
 ## Running it
 
@@ -156,9 +178,9 @@ The model belongs to no gate and is run ad hoc. On the owner's workstation, take
 
 ## Results
 
-The runs of 2026-11-30 used TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on the host's Java 21 (Temurin 21.0.13.1), 8 workers, a 12 GB heap, and `TLC_LNCHECK=final`, one configuration at a time under the workstation lock, each stopped at one hour. The time is the wall time of the run, the JVM's start included. A run that found a violation stopped there, and its state count is the count at that point.
+The runs of 2026-11-30 and 2026-12-01 used TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on the host's Java 21 (Temurin 21.0.13.1), 8 workers, a 12 GB heap, and `TLC_LNCHECK=final`, one configuration at a time under the workstation lock, each stopped at one hour. The time is the wall time of the run, the JVM's start included. A run that found a violation stopped there, and its state count is the count at that point.
 
-The runs under "Revision 2", "Revision 3", and "Liveness" used the module of revision 3 (commit `1193e6de1`). The runs under "Revision 4" used the module and configurations committed with this README; `r4_budget_nowait_norows`, `r4_budget_nowait`, and the first runs of `r4_user_nowait` started before the change to the scan of an erased user, which does not apply to a budget, and the final run of `r4_user_nowait` used the committed module. "Changes to the module in revision 4" states what changed and why the earlier verdicts stand.
+The runs under "Revision 2", "Revision 3", and "Liveness" used the module of revision 3 (commit `1193e6de1`). The runs under "Revision 4" used the module and configurations committed with this README; `r4_budget_nowait_norows`, `r4_budget_nowait`, and the first runs of `r4_user_nowait` started before the change to the scan of an erased user, which does not apply to a budget, and the final run of `r4_user_nowait` used the committed module. "Changes to the module in revision 4" states what changed and why the earlier verdicts stand. The runs under "Revision 4.1" used the module and configurations committed with revision 4.1 of this README, and "Changes to the module in revision 4.1" states why the earlier verdicts stand under it.
 
 ### Revision 2
 
@@ -226,6 +248,7 @@ The items of "For the model" in revision 3:
 - **F5. In-memory charges accumulated after the tombstone commits.** Revision 3 bounds a write by the earlier of its snapshot's time and its oldest in-memory charge's settle time. A charge that a replica accumulates after the tombstone commits, under a list read before it, carries a late settle time and is not filtered when it is accumulated. When the replica flushes it after the tombstone retires, with a new snapshot that no longer names the subject, the write passes the filter and the deadline. For a deleted budget (`r3_budget_small`, found by the run that "Not run on this workstation" describes): a replica whose list is stale, as in BE-7's stale-list mode during a Postgres outage, keeps admitting and charging a deleted budget in memory; after the retention it reconnects and flushes, and the budget's hash exists again until the next orphan scan. For user erasure (`r3_charges_gone`), the same behavior follows when any source accumulates a charge naming the user after the tombstone commits; revision 3 relies on the drain and the pipeline wait to exclude it, and the model holds with that assumption (`r3_user_small`). The fix that the model checks (`Inputs = "snapcharges"`): a replica filters each charge with its current snapshot when it accumulates it, and the charge carries the earlier of its settle time and that snapshot's time. `r3f_charges_gone` holds, and `r3f_budget_small` holds. Revision 4 adopts this fix.
 - **F6. A budget or tenant tombstone that retires without a qualifying run** (`r3_budget_retire_early`, S4) leaves what landed before the horizon. Revision 3 refuses a retention shorter than the horizon plus S plus the scan interval, which makes a qualifying run likely before the retention ends but does not require one; a run that a long transaction or a failing Redis keeps from completing lets the tombstone retire first. Retiring only after a qualifying run, as `RetireNeedsRun` does, closes it. Revision 4 adopts this rule, and `r4_budget_retire` holds.
 - **F7. An erased user's restored partition on a backend without `WAIT`** (`r4_user_nowait`, S6). The qualifying run deletes the user's partition key at instant 4, and without `WAIT` the replica has not applied the deletion. A Redis failover promotes the replica and restores the key while the user tombstone is live. The job deletes the tombstone (the model has no verification step; in the proposal the case needs the failover after the verification). The orphan scan then runs and does not delete the key, because the key names a budget that still exists and a user ID that can return, and no live tombstone names it any more. Nothing in the proposal deletes the key afterwards. Revision 4 states this as BE-14.
+- **F8. The wait before the receipt across a Postgres failover** (`r41_user_pgfo`, S5). The job deletes the user tombstone at instant 4 on the old primary's clock. A replica whose clock is one tick ahead read its list in the same instant, before the deletion. A Postgres failover promotes a standby whose clock is one tick ahead of the old primary's, so revision 4's wait, the stale-list age plus m, ends one tick early in true time. The job writes the receipt while the replica's list, read before the deletion, is still fresh, and the replica drops the returning user's write. S1 to S4 hold in the same configuration. Revision 4.1 waits the stale-list age plus 2m (`ReceiptWait = 3`), and `r41_user_pgfo_wait` holds.
 - **The stale-list mode (BE-7).** The model finds that BE-7 (c) does not break S1 to S4. It breaks S5, the returning user's writes, because a replica that keeps writing with a list read before the tombstone's deletion drops them. The proposal's text for BE-7 (c), "This breaks B's guarantee", holds for L7 rather than for the erasure guarantee.
 
 ### Changes to the module in revision 4
@@ -266,6 +289,44 @@ The items of revision 4:
 | BE-10 (a), a second deletion after a grace | `r3_regrace` | Fails S3 (revision 3's run): the replica can still hold the key after the second deletion. |
 | BE-14, an erased user on a backend without `WAIT` (F7) | `r4_user_nowait` | S6 fails. |
 
+### Changes to the module in revision 4.1
+
+- The constants `CreatedAt` (BE-14 (d)), `Expire` and `AssumedLag` (BE-15 (b)), `LagBound`, and `ReceiptWait`, with the variables `rpc`, `rrc`, `wc`, `pgc`, `cut`, `lastDel`, and `freshMixed`, the action `ExpireScan`, the tombstone state `"expired"`, and the check `FreshNotMixed`. "Revisions and variants" and "Actions and the proposal" describe them.
+- Every configuration before revision 4.1 sets the new constants to values under which each new variable keeps its initial value: `CreatedAt = "off"`, `Expire = FALSE`, and `LagBound = 0`, with `ReceiptWait = 2`, revision 4's wait. The operations of the replication stream carry two more fields, which stay constant under those values. Those configurations therefore have the states they had under the revision-4 module, which the rerun of `r3_wait_failover` confirms (45,773,185 distinct states in 3 min 11 s, the count of its revision-4 run, with no violation).
+- `ReceiptWait` was added after F8. The runs of revision 4.1 that started before it (`r41_user_pgfo`, both forms; `r41_user_orphan`; `r41_user_d`; `r41_user_d7`; `r41_user_d_completed`; and `r41_user_d` with `FreshNotMixed`) used the module's earlier wait of `StaleAge + M`, which is `ReceiptWait = 2`, the value their committed configurations set.
+- A first version of the module counted a hash as a leftover while no cutoff was recorded. Its runs of `r41_user_d_completed` (128,264,624 distinct states, no violation) and of `r41_user_d` with `FreshNotMixed` were discarded and rerun under the committed module.
+
+### Revision 4.1
+
+| Configuration | Distinct states | Time | Verdict |
+| :-- | --: | --: | :-- |
+| `r41_user_pgfo` | 36,936,659 | 2 min 15 s | `FreshNeverFiltered` (S5) |
+| `r41_user_pgfo`, S1 to S4 only | 161,351,809 | 11 min 23 s | None |
+| `r41_user_pgfo_wait` | 159,678,353 | 11 min 18 s | None |
+| `r41_user_orphan` | 318,191,070 | 35 min 3 s | None |
+| `r41_user_d`, `TypeOK` and `FreshNotMixed` | 23,135,873 | 2 min 21 s | `FreshNotMixed` |
+| `r41_user_d` | 462,752,145 | 60 min, stopped | None found; depth 28, 93,723,600 on the queue |
+| `r41_user_d7` | 567,489,998 | 60 min, stopped | None found; depth 32, 51,548,886 on the queue |
+| `r41_user_d_small` | 483,679,101 | 49 min 21 s | None |
+| `r41_user_d_completed` | 3,154,733 | 15 s | `CleanAfterFailoverScan` (S6) |
+| `r41_budget_wait_failover` | 418,041,706 | 47 min 30 s | None |
+| `r41_budget_expire` | 54,803,379 | 3 min 30 s | None |
+| `r41_budget_expire_nolag` | 83,093,822 | 4 min 56 s | `CleanAfterFailoverScan` (S6) |
+| `r41_budget_expire_nolag`, first form | 324,268,632 | 42 min 3 s | Stopped: the disk filled with TLC's queue; no violation found to depth 22 |
+
+The first form of `r41_budget_expire_nolag` had the orphan key and charges until the replica's list names the budget; the committed form has the computed key only and no charge after the tombstone commits, as `r41_budget_expire` has, and found its counterexample at depth 23.
+
+The items of revision 4.1:
+
+| Item | Configurations | Result |
+| :-- | :-- | :-- |
+| F8, the wait before the receipt across a Postgres failover | `r41_user_pgfo`, `r41_user_pgfo_wait` | With the stale-list age plus m, S5 fails and S1 to S4 hold; with plus 2m, all hold. |
+| User erasure with the orphan key under revision 4's charge rule (T7) | `r41_user_orphan` | Holds. |
+| BE-14 (d) | `r41_user_d_small`, `r41_user_d7`, `r41_user_d`, `r41_user_d_completed` | With the cutoff recorded when the run qualifies, S5 and S6 hold to instant 7 with a stream of two operations (`r41_user_d_small`); with a stream of three, to instants 7 and 8, no violation was found before the one-hour cap. With the cutoff visible only once the job has completed, S6 fails: a failover restores the user's key after the qualifying run, the job deletes the tombstone, and an orphan scan before the job completes does not recognize the key. |
+| BE-14 (d)'s cost | `r41_user_d` with `FreshNotMixed` | The returning user's charge lands in the restored hash: the failover restores the user's key after the qualifying run, the job deletes the tombstone and completes, and the returning user writes before any orphan scan. |
+| BE-15 (a), no retained identifier with `WAIT` | `r41_budget_wait_failover` | S1 to S5 hold for budget deletion with a Redis failover and no retained identifier, because the qualifying run confirmed that the replica applied its deletions. |
+| BE-15 (b), expiry after a scan that finds nothing | `r41_budget_expire`, `r41_budget_expire_nolag` | S6 holds when the replica's lag is within the assumed bound. Without the bound, S6 fails. The counterexample without the assumption: the qualifying run's deletion is never applied by the replica, the identifier expires at instant 7 after a scan that finds nothing, a failover restores the key, a writer whose new snapshot no longer names the budget reads it, the orphan scan deletes it, and the writer's script writes it again after the scan. |
+
 ### Liveness
 
 | Configuration | Distinct states | Time | Verdict |
@@ -286,6 +347,8 @@ The following configurations were not run to completion on the owner's workstati
 | `r3_user_large` | One replica with an orphan, two scripts in flight, and every fault, to instant 9: the smaller `r3_user_small` has 41.1 million states under the revision-4 module, and each added fault and instant multiplies them. |
 | `r3_tenant_large`, `r3_budget_large` | `r3_tenant_small` and `r3f_budget_small` have about 165 million states each and take about 15 minutes; the large configurations add every fault and two instants. With a Redis failover added, `r4_budget_nowait` and `r4_tenant_nowait` already have about 470 million states. |
 | `r3_live_user_large` | The liveness check of `r3_live_user_small` took 8 minutes on 8.3 million states; the faults multiply the graph TLC has to search for cycles. |
+| `r41_budget_expire` with the orphan key and charges until the replica's list names the budget | The form of `r4_budget_nowait`. The first form of `r41_budget_expire_nolag`, with those, reached 324,268,632 distinct states in 42 minutes and stopped when TLC's queue filled the disk. No configuration file is committed for it. |
+| `r41_user_d`, `r41_user_d7` | BE-14 (d) with a replication stream of three operations, to instants 8 and 7: stopped at the one-hour cap with no violation found, at 462,752,145 distinct states (depth 28, 93,723,600 on the queue) and 567,489,998 (depth 32, 51,548,886 on the queue). `r41_user_d_small`, with a stream of two operations, finished. |
 | `r3_user_two` | Run under the revision-3 module and stopped at the one-hour cap with no violation found: 535,777,284 distinct states, 158,098,032 on the queue, and depth 21 at the last progress report. The second replica multiplies the state space of `r3_user_small` by more than twenty. It was not rerun under the revision-4 module, whose user scan enlarges the state space further. |
 | `r3_budget_small` | Its counterexample, F5, was found on 2026-11-30 by a run of an earlier version of this module whose orphan scan deleted the orphan key alone, on a configuration with a last instant of 9, a Redis loss, and a retention of 5 ticks (171,064,332 distinct states when it stopped at the violation, 16 min 55 s). The final module's scan does not reach the hash that the flush after the retirement writes until its next run, so the counterexample stands, and the run was not repeated (`.claude/rules/working-practices.md`, "The owner's workstation"). |
 
