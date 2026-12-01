@@ -136,7 +136,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0124.S4](0124-connector-removal/steps.md#0124s4-documentation-of-external-services) | Documentation of external services | Blocked | 0124.S1, 0124.S2; a part waits on 0151.S8, 0146.S1, 0135.S5, 0148.S2, 0140.S2 |
 | [0125.S2](0125-decision-records/steps.md#0125s2-deletions-renames-comments-tests-registers-and-documentation) | Deletions, renames, comments, tests, registers, and documentation | Blocked | 0125.S1 |
 | [0126.S1](0126-delegation-availability/steps.md#0126s1-delegation-availability) | Delegation availability | Blocked | 0119.S1, 0149.S3, 0149.S10; a part waits on 0142.S2 |
-| [0127.S10](0127-egress-and-git/steps.md#0127s10-evidence-ingest) | Evidence ingest | Blocked | 0127.S11 |
+| [0127.S10](0127-egress-and-git/steps.md#0127s10-evidence-ingest) | Evidence ingest | Blocked | 0127.S11, 0186.S4 |
 | [0127.S12](0127-egress-and-git/steps.md#0127s12-exfiltration-controls) | Exfiltration controls | Blocked | 0127.S2, 0127.S3, 0127.S4 |
 | [0127.S2](0127-egress-and-git/steps.md#0127s2-pod-network-agent-and-proxied-egress) | Pod network agent and proxied egress | Blocked | 0127.S1, 0127.S9, 0127.S10, 0127.S11, 0119.S2, 0145.S1, 0118.S4 |
 | [0127.S3](0127-egress-and-git/steps.md#0127s3-pod-git-path) | Pod git path | Blocked | 0127.S1, 0127.S2, 0127.S9 |
@@ -389,7 +389,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0186](0186-legal-hold-and-escrow/change.md) | Legal hold and escrow | `Draft` | 0 of 5 | 0 |
 | [0187](0187-tenant-deletion-completeness/change.md) | Tenant deletion completeness | `Draft` | 0 of 4 | 0 |
 | [0188](0188-coordination-generation-and-fences/change.md) | Gateway–pod coordination generation and fences | `Draft` | 0 of 5 | 0 |
-| [0189](0189-in-cluster-tls-identities/change.md) | In-cluster TLS identities | `Draft` | 0 of 4 | 7 |
+| [0189](0189-in-cluster-tls-identities/change.md) | In-cluster TLS identities | `Draft` | 0 of 4 | 0 |
 | [0190](0190-start-and-resume-retries/change.md) | Start and resume retries | `Draft` | 0 of 3 | 7 |
 | [0191](0191-upload-and-blob-routes/change.md) | Upload and blob routes | `Draft` | 0 of 2 | 6 |
 | [0192](0192-postgres-through-the-transaction-pooler/change.md) | Postgres through the transaction-mode pooler | `Draft` | 0 of 3 | 5 |

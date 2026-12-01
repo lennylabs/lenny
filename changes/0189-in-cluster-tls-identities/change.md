@@ -1,6 +1,6 @@
 # In-cluster TLS identities
 
-Status: `Draft`, revision 1, 2026-11-30. Program: [v1](../programs/v1.md).
+Status: `Draft`, revision 2, 2026-11-30. Program: [v1](../programs/v1.md).
 
 ## Problem
 
@@ -21,7 +21,7 @@ The change covers the TLS identities of the in-cluster hops between the gateway,
 
 It leaves out:
 
-- The egress PKI of [`0127-egress-and-git`](../0127-egress-and-git/change.md) ("Transport security", **The egress PKI.**), which 0127.S11 builds. Whether the agent-pod identity shares a PKI with it is open decision O1.
+- The egress PKI of [`0127-egress-and-git`](../0127-egress-and-git/change.md) ("Transport security", **The egress PKI.**), which 0127.S11 builds. Under decision 2, which settled open decision O1 as option (a), the agent-pod certificates come from the `mtls.enabled` PKI and the two PKIs stay separate.
 - The `CH-LLMPROXY` peer check and the proxy token's SPIFFE binding (CHEGRESS-I2), which leave with the LLM proxy in [0133.S2](../0133-llm-upstreams-and-cost-budgets/steps.md#steps).
 - The port collision half of T-25.4.18. 0133.S2 deletes the LLM proxy listener and `gateway.llmProxyPort`, which ends the collision.
 - The isolation of one slot from another inside a pod with several slots, which [`0145-session-isolation`](../0145-session-isolation/change.md) states. The binding of TI-4 is per pod.
@@ -46,7 +46,7 @@ The change allocates no pod, slot, claim, credential lease, or queue entry. It a
 
 | Resource | Allocated by | Released by |
 | :-- | :-- | :-- |
-| Agent-pod certificate (a cert-manager `Certificate` and the pod certificate Secret) | The controller, when it creates the agent pod (TI-1, under open decisions O2 and O3); cert-manager signs and renews it | Kubernetes garbage collection, through the owner reference to the pod, when the pod is deleted |
+| Agent-pod certificate (a cert-manager `Certificate` and the pod certificate Secret) | The controller, when it creates the agent pod (TI-1, under decisions 3 and 4); cert-manager signs and renews it | Kubernetes garbage collection, through the owner reference to the pod, when the pod is deleted |
 | Renewed agent-pod certificate | cert-manager, at two thirds of the lifetime | Replaced in the same Secret; the previous certificate expires at its own end |
 | Gateway admin-API TLS listener | The gateway at start, when `ops.tls.internalEnabled` is true (TI-5) | The gateway's shutdown sequence, with its other listeners |
 
@@ -85,7 +85,7 @@ On `main` at `e13b6d6d3`:
 
 ### TI-1 The agent-pod certificate
 
-The controller creates the agent-pod certificate with each agent pod, in the pod's namespace, under open decisions O2 and O3. Under the recommended answers it creates a cert-manager `Certificate` named `<pod-name>-tls` **[design]** whose SPIFFE URI SAN is `spiffe://<global.spiffeTrustDomain>/agent/<pool>/<pod-name>`, whose duration is 4 hours, and whose renewal is at two thirds of the lifetime, with an owner reference to the pod. The Secret it produces holds `tls.crt`, `tls.key`, and `ca.crt`.
+The controller creates the agent-pod certificate with each agent pod, in the pod's namespace, under decisions 3 and 4, which settled open decisions O2 and O3. It creates a cert-manager `Certificate` named `<pod-name>-tls` **[design]** whose SPIFFE URI SAN is `spiffe://<global.spiffeTrustDomain>/agent/<pool>/<pod-name>`, whose duration is 4 hours, and whose renewal is at two thirds of the lifetime, with an owner reference to the pod. The `Certificate` names the `ClusterIssuer` `lenny-agent-pod-ca` **[design]** of kind CA, which the chart renders backed by an intermediate CA for agent pods that `lenny-mtls-ca` signs, with the intermediate's keypair in cert-manager's cluster resource namespace (decision 4). No CA key is copied into an agent namespace, the gateway's trust anchor stays `lenny-mtls-ca`, and the controller gains the right to create `Certificate` objects in the agent namespaces. The issuer and the leaves are rendered only when `mtls.enabled` is true, and they stay apart from the egress PKI of 0127 (decision 2). The Secret it produces holds `tls.crt`, `tls.key`, and `ca.crt`.
 
 The pod spec mounts the Secret read-only into the adapter container only, at `/run/lenny/tls` **[design]**. Neither the runtime container nor any other container mounts it. The kubelet holds the adapter container in `ContainerCreating` until the Secret exists. The controller stamps `lenny.dev/cert-not-after` on the pod from the certificate's expiry once it is issued and after each renewal, so the warm pool controller's replacement of an idle pod whose certificate expires within 30 minutes reads the issued value, and §10.3 **cert-manager Failure Modes and CA Rotation:** item 1 holds: a pod whose certificate is not issued within 60 seconds of creation is marked unhealthy and replaced.
 
@@ -116,9 +116,9 @@ The gateway DNS name becomes `lenny-gateway.<release namespace>.svc` in every pl
 
 ### TI-4 The session binding of forwarded calls
 
-The gateway checks, for every `LNK-GWCONTROL` RPC that names a session, that the session's pod assignment is the calling pod, in a unary interceptor after the authentication interceptors so that every such RPC, including one a later change adds, passes it **[design]**. The calling pod is identified by the pod name in the projected token, which the TokenReview the gateway already runs returns, and, when the connection carries an agent-pod certificate, by the pod in its SPIFFE URI, which must name the same pod (open decision O6). The covered RPCs are `CallPlatformTool`, `ReportSessionScrub`, and, until 0124 removes them, `ListSessionConnectors`, `ListConnectorTools`, and `CallConnectorTool`. `ListPlatformTools` returns a catalog that names no session and is not covered. `ReportPodScrub` names no session, and the gateway takes its pod from the caller's identity in place of the request.
+The gateway checks, for every `LNK-GWCONTROL` RPC that names a session, that the session's pod assignment is the calling pod, in a unary interceptor after the authentication interceptors so that every such RPC, including one a later change adds, passes it **[design]**. The calling pod is identified by the pod name in the projected token, which the TokenReview the gateway already runs returns, and, when the connection carries an agent-pod certificate, by the pod in its SPIFFE URI, which must name the same pod (decision 7, which settled open decision O6). The covered RPCs are `CallPlatformTool`, `ReportSessionScrub`, and, until 0124 removes them, `ListSessionConnectors`, `ListConnectorTools`, and `CallConnectorTool`. `ListPlatformTools` returns a catalog that names no session and is not covered. `ReportPodScrub` names no session, and the gateway takes its pod from the caller's identity in place of the request.
 
-A call whose session is assigned to another pod, or to none, is refused as an unknown session is today, with the same status and message, so the refusal does not tell the caller that the session exists (open decision O5). The gateway logs `forwarded_call_session_mismatch` **[design]** with the calling pod and the named session, and counts it in `lenny_gatewaycontrol_session_binding_refused_total` **[design]**.
+A call whose session is assigned to another pod, or to none, is refused as an unknown session is today, with the same status and message, so the refusal does not tell the caller that the session exists (decision 6, which settled open decision O5). The gateway logs `forwarded_call_session_mismatch` **[design]** with the calling pod and the named session, and counts it in `lenny_gatewaycontrol_session_binding_refused_total` **[design]**.
 
 The binding holds from the gateway's write of the pod assignment, which precedes the session's start on the pod, until the assignment is cleared at a suspension, a recycle, or a terminal state. A call that arrives after the clear is refused. On a pod with several slots, every slot's session is assigned to the same pod, and the adapter binds each runtime and tool connection to the slot whose socket it arrived on (0145 "SI-2", SIR-3), so the binding is per pod.
 
@@ -128,9 +128,9 @@ In dev mode with no token audience and no certificate, the gateway has no caller
 
 ### TI-5 The gateway's admin-API TLS listener
 
-The gateway binds its admin API on `gateway.internalTLSPort` over TLS when `ops.tls.internalEnabled` is true, through a new flag, `--internal-tls-addr` **[design]**, beside the plaintext `gateway.internalPort` listener, which stays for the plaintext path that `ops.acknowledgePlaintextAdminAPI` allows. The listener serves the certificate that open decision O4 names, whose SAN covers `lenny-gateway.<release namespace>.svc`, and reads it through `certreload`. It serves the same handlers and the same authentication as the plaintext admin listener, and it stops with the gateway's other listeners.
+The gateway binds its admin API on `gateway.internalTLSPort` over TLS when `ops.tls.internalEnabled` is true, through a new flag, `--internal-tls-addr` **[design]**, beside the plaintext `gateway.internalPort` listener, which stays for the plaintext path that `ops.acknowledgePlaintextAdminAPI` allows. The listener serves `lenny-gateway-tls` under decision 5, which settled open decision O4, or, with `mtls.enabled: false`, the Secret that the deployer names in `gateway.internalTLSSecretName` **[design]**; with `mtls.enabled: false`, `ops.tls.internalEnabled: true`, and no Secret named, the chart refuses to render. The certificate's SAN covers `lenny-gateway.<release namespace>.svc`, and the gateway reads it through `certreload`. It serves the same handlers and the same authentication as the plaintext admin listener, and it stops with the gateway's other listeners.
 
-The step depends on 0133.S2, which removes `gateway.llmProxyPort` and the listener that holds 8443 today, and `gateway.internalTLSPort` keeps its default of 8443 (open decision O7).
+The step depends on 0133.S2, which removes `gateway.llmProxyPort` and the listener that holds 8443 today, and `gateway.internalTLSPort` keeps its default of 8443 (decision 8, which settled open decision O7).
 
 ### TI-6 The test overlay and suites
 
@@ -177,7 +177,7 @@ The build steps write these edits.
 - [§28.3 Registers](../../spec/28_communication-channels.md#283-registers), the `LNK-GWCONTROL` row, and [§28.5.1 Gateway-to-pod](../../spec/28_communication-channels.md#2851-gateway-to-pod), the `CH-ATTACH` **Endpoint.** field: the identities each side presents and checks (0189.S2), and the session binding on the forwarded calls (0189.S3).
 - [§28.4 Implementation status](../../spec/28_communication-channels.md#284-implementation-status): the rows that record the absent pod identity (0189.S2).
 - [§9.1 Where MCP Is Used](../../spec/09_mcp-integration.md#91-where-mcp-is-used) and [§4.7 Runtime Adapter](../../spec/04_system-components.md#47-runtime-adapter): the forwarded platform calls act only for a session assigned to the calling pod; §4.7 gains the adapter flags of TI-2 and TI-3 (0189.S1 to 0189.S3).
-- [§25.4 The `lenny-ops` Service](../../spec/25_agent-operability.md#254-the-lenny-ops-service) and [§13.2 Network Isolation](../../spec/13_security-model.md#132-network-isolation): the gateway serves the admin API over TLS on `gateway.internalTLSPort` with the certificate of O4 (0189.S4).
+- [§25.4 The `lenny-ops` Service](../../spec/25_agent-operability.md#254-the-lenny-ops-service) and [§13.2 Network Isolation](../../spec/13_security-model.md#132-network-isolation): the gateway serves the admin API over TLS on `gateway.internalTLSPort` with the certificate of decision 5 (0189.S4).
 - [§16.1 Metrics](../../spec/16_observability.md#161-metrics): `lenny_gatewaycontrol_session_binding_refused_total` (0189.S3).
 
 ### Non-specification changes
@@ -185,7 +185,7 @@ The build steps write these edits.
 - `pkg/controller/agentpod/podspec`: the certificate volume, the adapter's TLS flags, `--sa-token-file`, and `--gateway-dns-name`; the agent-pod `Certificate` with its owner reference in the controller under `pkg/controller/agentpod`, and the `lenny.dev/cert-not-after` stamp.
 - `cmd/lenny-adapter` and `pkg/adapter`: `--sa-token-file` and `--gateway-dns-name`, `WithSAToken` on the `LNK-GWCONTROL` dial, and the removal of `gatewaycontrol.GatewayDNSName`.
 - `cmd/lenny-gateway`: `--gateway-dns-name`, the expected pod on the dial to the adapter, the session-binding interceptor, and `--internal-tls-addr` with its listener; `pkg/gateway/core/session/sessionserver/holder_forward.go` and `holder_forward_listener.go` read the DNS name from the flag; `pkg/gateway/platformtools/leasecontrol` gains the binding and a token verifier that returns the pod name; `pkg/mtls/spiffe` is unchanged.
-- `charts/lenny`: the controller's rights over `Certificate` objects in the agent namespaces, the issuer of O3, the flags, the admin-API TLS port on the gateway container, and the values of O4.
+- `charts/lenny`: the controller's rights over `Certificate` objects in the agent namespaces, the intermediate CA and the `ClusterIssuer` `lenny-agent-pod-ca` of decision 4, the flags, the admin-API TLS port on the gateway container, and `gateway.internalTLSSecretName` of decision 5.
 - `tests/testinfra/kind/e2e-values.yaml`: `mtls.enabled: true`.
 - `tests/registers/exceptions-deployment-boundary.yaml`: the three `blocker: R14` entries are deleted when 0189.S2 renders the flags; `tests/registers/skip-reasons.yaml`: the skip of `TestOpsAdminAPITLSHandshakeCompletes_spec_25_4` is deleted by 0189.S4. A step that edits `tests/registers/` is reviewed under "Review changes to the merge gate" in `.claude/rules/git-workflow.md`.
 
@@ -195,7 +195,7 @@ The build steps write these edits.
 - `docs/operator-guide/ingress-and-tls.md` (operator): the admin-API TLS listener on `gateway.internalTLSPort`, the certificate it serves under each `mtls.enabled` value, and the trust `lenny-ops` needs.
 - `docs/runbooks/certificate-expiry.md` and `docs/runbooks/cert-manager-outage.md` (operator): agent pods that do not start while their certificate is not issued, the `lenny.dev/cert-not-after` annotation, and how to find a pod's `Certificate`.
 - `docs/reference/adapter-contract.md` (runtime author): the adapter's TLS flags, `--sa-token-file`, and `--gateway-dns-name`, and that a forwarded platform call acts only for a session assigned to the pod.
-- `docs/reference/configuration.md` (operator): the new gateway and adapter flags and any chart values that O3 and O4 add.
+- `docs/reference/configuration.md` (operator): the new gateway and adapter flags and `gateway.internalTLSSecretName` with its refusal to render (decision 5).
 - `docs/runtime-author-guide/local-development.md` (runtime author): dev mode keeps plaintext and no session binding.
 
 ## Tests
@@ -211,7 +211,7 @@ The change issues and deletes certificates and Secrets, which the "Releases and 
 | Pod deletion | Deletion before issuance; deletion during renewal; controller restart | The `Certificate` and Secret are gone after garbage collection |
 | Forwarded call | Session assigned to the caller; to another pod; to none; assignment cleared during the call; token naming another pod than the certificate | Served; refused as unknown; refused as unknown; refused; refused |
 
-- **Unit**: the pod spec's volume, mounts, and flags, and that only the adapter container mounts the Secret; the `Certificate` builder's SAN, duration, renewal, and owner reference; the annotation stamp; the adapter's refusal to start without `--gateway-dns-name` outside dev mode; the binding interceptor for each covered RPC, each refusal case, and the dev-mode pass-through; the expected pod on the gateway's dial.
+- **Unit**: the pod spec's volume, mounts, and flags, and that only the adapter container mounts the Secret; the `Certificate` builder's SAN, duration, renewal, and owner reference; the annotation stamp; the adapter's refusal to start without `--gateway-dns-name` outside dev mode; the binding interceptor for each covered RPC, each refusal case, and the dev-mode pass-through; the expected pod on the gateway's dial; the chart's refusal to render with `mtls.enabled: false`, `ops.tls.internalEnabled: true`, and no `gateway.internalTLSSecretName` (decision 5).
 - **Component** (envtest): the controller creates the `Certificate` with the pod and its owner reference; a pod deleted before issuance leaves no `Certificate`.
 - **Contract**: the refusal of a mismatched forwarded call carries the status and message of an unknown session; the `LNK-GWCONTROL` call carries the `authorization` header.
 - **Integration**: a forwarded call for the caller's session is served and one for another pod's session is refused, across two gateway replicas, with the metric and the log; a renewal during an open `Attach` stream keeps the stream.
