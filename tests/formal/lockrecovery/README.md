@@ -170,8 +170,8 @@ The runs of 2026-11-30 and 2026-12-01 used TLC `v1.7.4` (`tla2tools.jar` SHA-256
 | `d0184_crash_up` | 7,413,985 | 02min 40s | None |
 | `d0184_fixed` | 36,325 | 01s | `NoLostRelease` violated |
 | `d0184_fixed_mutex` | 507,751 | 02s | `Mutex` violated |
-| `d0184_fixed_late` | | | not run (see below) |
-| `d0184_raise` | | | not run (see below) |
+| `d0184_fixed_late` | 15,515 | 00s | `Mutex` violated |
+| `d0184_raise` | 22,146 | 00s | `Mutex` violated |
 | `d0184_live` | 10,158,904 | 08min 56s | None |
 | `drain_small` | 13,955,400 | 05min 07s | None |
 | `drain_crash` | 3,666,273 | 01min 32s | None |
@@ -201,4 +201,4 @@ F1 to F10 name the findings of the analysis (`0184-analysis.md`, section 2).
 - **0184 with the repairs.** `d0184_crash_up` and `d0184_live` hold. `d0184_fixed` still loses a release (F3), and `d0184_fixed_mutex` still breaks mutual exclusion through F9: a script sent in the first outage runs in a second one after the pass has left `redis_owed`, and Redis then fails.
 - **The drain design.** `drain_small`, `drain_crash`, `drain_failover`, and `drain_skew_margin0` hold every safety property, and `drain_live` holds both liveness properties. Each safeguard fails when removed: the scope read (`drain_noscope`), the wait while Redis is unreadable (`drain_nowindow`), the cap (`drain_nocap`), the mark (`drain_nomark`), the loser check (`drain_noloser`), the margin against late scripts (`drain_margin0`), the margin before an early close (`drain_closenomargin`), the mark wait (`drain_markgap`), the restart mark (`drain_crash_nostart`), and the bound itself for liveness (`drain_live_unbounded`). `drain_partition` fails as §25.4 and 0184 state for a replica cut off from Postgres.
 
-`d0184_fixed_late` (every repair of 0184, scripts that run one tick late, one outage of each store) and `d0184_raise` (every repair but F1's) were queued and not run: other models held the workstation lock for most of the session. Both are small configurations of the size of `d0184_fixed_mutex`, a few seconds each. No configuration reached the one-hour cap, so none is left for a larger machine on that account. Larger bounds for the drain design, such as three agents and four lock IDs, or `MaxTime = 7` with `MaxTTL = 3`, have not been run and are the next configurations for the owner's other machine.
+`d0184_fixed_late` and `d0184_raise` ran on 2026-12-01, after the other runs. `d0184_fixed_late` (every repair of 0184, scripts that run one tick late) breaks mutual exclusion through F9 with a single Postgres outage: an acquire script sent during the outage lands after the pass has committed and left `redis_owed`, Redis then fails, and a Tier 1 grant overlaps the lock. A late script alone is enough, without the second Postgres outage of `d0184_fixed_mutex`. `d0184_raise` (the copy repairs, with the epoch raise outside the acquire script and the narrow owed rule, as written) breaks mutual exclusion through F9's path as well, a pass read taken before a second Postgres outage, before it reaches F1. No configuration reached the one-hour cap, so none is left for a larger machine on that account. Larger bounds for the drain design, such as three agents and four lock IDs, or `MaxTime = 7` with `MaxTTL = 3`, have not been run and are the next configurations for the owner's other machine.
