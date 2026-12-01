@@ -38,6 +38,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/lennylabs/lenny/pkg/kms"
+	"github.com/lennylabs/lenny/pkg/mtls/certreload"
 	"github.com/lennylabs/lenny/pkg/observability/logging"
 	"github.com/lennylabs/lenny/pkg/spiffeid"
 )
@@ -210,8 +211,14 @@ func SPIFFEIDFromContext(ctx context.Context) (spiffeid.ID, bool) {
 // tokenServiceCreds builds the §4.3 / §10.3 mTLS server credentials.
 // All three of certPath, keyPath, and caPath empty selects plaintext
 // (dev mode); any one set requires all three and returns mTLS server
-// credentials that require and verify the gateway's client cert.
-// spec: §4.3
+// credentials that require and verify the gateway's client cert. The
+// serving keypair is read through a certreload.Reloader, which re-reads
+// the files on the first handshake after their modification time
+// advances, so the 24-hour leaf that cert-manager renews in the mounted
+// secret is served without a restart. A keypair that cannot be read at
+// startup is an error.
+//
+// spec: §4.3 (Token Service), §10.3 (mTLS PKI)
 func tokenServiceCreds(certPath, keyPath, caPath string) (credentials.TransportCredentials, error) {
 	switch {
 	case certPath == "" && keyPath == "" && caPath == "":
@@ -219,7 +226,7 @@ func tokenServiceCreds(certPath, keyPath, caPath string) (credentials.TransportC
 	case certPath == "" || keyPath == "" || caPath == "":
 		return nil, fmt.Errorf("token service mTLS requires --tls-cert, --tls-key, and --tls-ca to all be set")
 	}
-	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	reloader, err := certreload.New(certPath, keyPath)
 	if err != nil {
 		return nil, fmt.Errorf("load token-service server cert: %w", err)
 	}
@@ -232,10 +239,10 @@ func tokenServiceCreds(certPath, keyPath, caPath string) (credentials.TransportC
 		return nil, errors.New("token-service client CA bundle parsed no certificates")
 	}
 	return credentials.NewTLS(&tls.Config{
-		Certificates: []tls.Certificate{cert},
-		ClientCAs:    pool,
-		ClientAuth:   tls.RequireAndVerifyClientCert,
-		MinVersion:   tls.VersionTLS13,
+		GetCertificate: reloader.GetCertificate,
+		ClientCAs:      pool,
+		ClientAuth:     tls.RequireAndVerifyClientCert,
+		MinVersion:     tls.VersionTLS13,
 	}), nil
 }
 

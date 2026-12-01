@@ -24,7 +24,9 @@
 // The podclaim-guard route reads live cluster state, so the binary
 // builds a Kubernetes client from the in-cluster ServiceAccount or
 // KUBECONFIG. TLS is mandatory: the API server refuses a plaintext
-// webhook. The certificate is supplied by a mounted secret.
+// webhook. The certificate is supplied by a mounted secret that
+// cert-manager renews in place, and the listener re-reads it on the next
+// handshake after a renewal (see serveTLS).
 //
 // Usage:
 //
@@ -35,8 +37,10 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -58,6 +62,7 @@ import (
 	"github.com/lennylabs/lenny/pkg/admission/webhook"
 	lennyv1 "github.com/lennylabs/lenny/pkg/apis/lenny/v1alpha1"
 	"github.com/lennylabs/lenny/pkg/controller/agentpod/podspec"
+	"github.com/lennylabs/lenny/pkg/mtls/certreload"
 	"github.com/lennylabs/lenny/pkg/observability/logging"
 	obsmetrics "github.com/lennylabs/lenny/pkg/observability/metrics"
 	"github.com/lennylabs/lenny/pkg/podsecurity"
@@ -298,6 +303,40 @@ func buildCosignDecider(enabled bool, publicKeyFile, policyFile, verifiedRegistr
 	return webhook.CosignVerify(verifier, cosignverify.Config{VerifiedRegistries: registries})
 }
 
+// serverTLSConfig returns the listener's TLS configuration over a reloader
+// of the mounted serving keypair. cert-manager renews the webhook
+// certificate in the mounted secret and the cainjector moves the webhook's
+// caBundle to the renewed certificate at the same time, so a listener that
+// kept the keypair it read at startup would fail every admission call after
+// the first renewal. The reloader re-reads the files on the first handshake
+// after their modification time advances. A keypair that cannot be read at
+// startup is an error, so a wrong path fails the process before it serves.
+//
+// spec: §10.3 (mTLS PKI)
+func serverTLSConfig(certFile, keyFile string) (*tls.Config, error) {
+	reloader, err := certreload.New(certFile, keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("load serving certificate: %w", err)
+	}
+	return &tls.Config{
+		GetCertificate: reloader.GetCertificate,
+		MinVersion:     tls.VersionTLS12,
+	}, nil
+}
+
+// serveTLS serves srv on srv.Addr with the TLS configuration of
+// serverTLSConfig over certFile and keyFile. It returns without binding when
+// the keypair cannot be read, and otherwise returns what ListenAndServeTLS
+// returns.
+func serveTLS(srv *http.Server, certFile, keyFile string) error {
+	cfg, err := serverTLSConfig(certFile, keyFile)
+	if err != nil {
+		return err
+	}
+	srv.TLSConfig = cfg
+	return srv.ListenAndServeTLS("", "")
+}
+
 func main() {
 	// spec: §16.4 — structured JSON logs; routes the stdlib
 	// log package through the §16.4 handler (component=webhook). F-16.4.1.
@@ -383,7 +422,7 @@ func main() {
 
 	go func() {
 		log.Printf("lenny-webhook: serving admission webhooks on %s", *addr)
-		if err := srv.ListenAndServeTLS(*certFile, *keyFile); err != nil &&
+		if err := serveTLS(srv, *certFile, *keyFile); err != nil &&
 			!errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("lenny-webhook: serve: %v", err)
 		}
