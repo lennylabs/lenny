@@ -21,13 +21,15 @@
 - status: Planned
 - aliases: [CA-0]
 - lanes: [specification, code, documentation]
-- closes: [F-9.3.18]
+- closes: [F-9.3.18, F-12.4.40 (part)]
 
 Shared OAuth link flow ([CA-0](change.md#ca-0-shared-oauth-link-flow)) in `pkg/connectoroauth`, with today's §9.3 handlers converted to it. Closes the account-link defect. It lands first, and [UC-2](../0151-user-credential-delivery/change.md#uc-2-the-oauth2link-source-and-account-linking) depends on it.
 
 Open decision O1 settles what this step builds and when it lands: the start page logs in through the "Browser login" that 0149.S6 lands, which this entry does not list in `depends-on`, and 0124.S1, which depends on this step, deletes the §9.3 handlers that it converts. Open decisions O2 and O5 also touch this step. The §9.3 handlers are in the API front, `handleAuthorizeConnector` and `handleConnectorOAuthCallback` in `pkg/gateway/api/admin/connector_oauth.go`, and the API front may import `pkg/connectoroauth`, which `tests/static/lint/gatewaylayout/confined.go` confines. The package carries the name that CR-1 of [`0124-connector-removal`](../0124-connector-removal/change.md) gives it.
 
 [`0151-user-credential-delivery`, "Defects found while verifying"](../0151-user-credential-delivery/change.md#defects-found-while-verifying) rates the account-link defect High wherever a connector is a confidential client, which is why this step comes first.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), this step also closes the link-flow part of F-12.4.40: the §12.4 **Failure behavior per use case:** table gains a row for the shared flow's `state` record, which states that the flow is refused while the store is unreachable, as **Flow state.** in CA-0 states. The playground rows of F-12.4.40 go to [0149.S6](../0149-tenant-scoping-identity/steps.md#steps), which closes the rest of the finding.
 
 ### 0123.S2 Memory removal and external pattern documentation
 - status: Planned

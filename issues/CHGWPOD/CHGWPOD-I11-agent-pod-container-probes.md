@@ -1,9 +1,10 @@
 ---
 id: CHGWPOD-I11
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0118.S4
 ---
 
 # Agent pod containers carry no liveness or startup probe
@@ -24,6 +25,4 @@ The row recorded that the pod spec carries no probe. The readiness probe has lan
 
 ## Suggested resolution
 
-The row deferred the work to step R6, "Podspec and chart decoupling, and the deployment-boundary gate", of `gateway-runtime-comms-remediation.md`.
-
-Decide whether the agent pod needs liveness or startup probes. 0118 adds a startup probe for `netagent`. If none is needed, close this issue as fixed.
+The claim register deferred this row to a step of `gateway-runtime-comms-remediation.md`, which the v1 program retires; the owner approved on 2026-11-30 the carry-over of the plan's remaining items into v1 changes. Planned for 0118.S4 of `changes/0118-agent-pod-layout/steps.md`, which renders the agent pod and lists this issue under `closes`. Which probes the agent pod's containers carry is open decision O20 of that change, which recommends a startup probe on the adapter's gRPC health service and no liveness probe.

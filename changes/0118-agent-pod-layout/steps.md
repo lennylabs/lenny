@@ -43,11 +43,13 @@ This step goes first because it removes a branch from every file that 0118.S4 (P
 - aliases: [PL-D, PL-8]
 - lanes: [specification, code, documentation]
 - depends-on: [0118.S1]
-- closes: [F-4.7.33, F-5.1.35, F-6.1.29, T-4.7.10, T-5.1.5, T-6.1.3, T-6.1.6, T-6.1.7, T-6.1.8, T-6.1.11, T-6.2.1, T-15.4.0.1, T-DOC-RA.9, T-6.2.6 (part)]
+- closes: [F-4.7.33, F-5.1.35, F-6.1.29, T-4.7.10, T-5.1.5, T-6.1.3, T-6.1.6, T-6.1.7, T-6.1.8, T-6.1.11, T-6.2.1, T-15.4.0.1, T-DOC-RA.9, T-6.2.6 (part), CHGWPOD-I19]
 
 Removal of pre-launched runtimes from the pod and the pool ("PL-8"), with the removal of the capability that RP D6 decided. This step removes `capabilities.preConnect` and `sdkWarmBlockingPaths` from the Runtime and lands the refusal of a write that names either ("PL-9", **Refusal of removed and renamed fields.**), and [0139.S1](../0139-runtime-protocol/steps.md#steps) lands RP's capability catalog without `preConnect`. It removes `pkg/gateway/runtime/sdkwarm`, the gateway's SDK-warm demotion decision, and changes that package's row in `tests/registers/gateway-layout.yaml` to `removed-by: '0118'`. It closes the `SDK_DEMOTION_NOT_SUPPORTED` part of T-6.2.6, the code it removes; the other timeout codes of T-6.2.6 stay open. F-5.1.35 and F-6.1.29 close with this removal, as 0140.S1 states.
 
 Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this step edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` for the gateway seam operations it changes. It reshapes `GWSEAM-InspectForRecycle`, whose `PodRecyclePolicy` loses `PreConnect`, and `GWSEAM-RecyclePod`, which loses its `preConnect` argument (PL-8). The other pod recycle operations carry no pre-launch value in `pkg/gateway/seam`, and [0145.S6](../0145-session-isolation/steps.md#steps) reshapes them for the dead slot and the pod-wide scrub.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), this step also closes CHGWPOD-I19: no client calls the adapter's `grpc.health.v1.Health` service, while the `CH-PODHEALTH` card of §28.5.1 has the warm pool controller mark a pod `idle` only once the health check passes. The warm-pod criterion of D9 lands in this step, so the caller of the health service is settled here. Which component calls it is open decision O20 in `decisions.md`, and the step waits on that answer for this item only.
 
 ### 0118.S3 Renames and acknowledgeSharedPod
 - status: Planned
@@ -64,6 +66,7 @@ Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this st
 - aliases: [PL-B, PL-1, PL-3, PL-4, PL-5]
 - lanes: [specification, code, documentation]
 - depends-on: [0118.S1]
+- closes: [F-6.4.19, F-6.4.20, CHGWPOD-I11]
 
 The pod blueprint of "PL-1" and the layout and volumes: the paths of "PL-3", the reserved names, the volumes of "PL-5" with their size limits, `lenny-bin-stage`, the reserved root, the `/adapter` view, the removal of `/artifacts` and `slotlayout`, the removal of the `lenny-cred-readers` group and of the pod-level `fsGroup` for credential delivery (the §13.1 row, PLR-10), the canary order, the disk watch with its three methods, the Kata block-plain volume GID and its `fsGroup` exception, the eviction and ephemeral-storage rules, the rendering of the `lenny-store-fill` init container and of `lenny-spool`, `slot-<n>-netcred`, and O3, O6, O7, and O8.
 
@@ -72,6 +75,12 @@ This step renders the per-slot volumes that "PL-5" lists. SI-A ([0145.S1](../014
 Other steps own parts of the mechanisms this step renders. [0153.S9](../0153-workspace-materialization/steps.md#steps) lands the `lenny-store-fill` program, the store fill and the pristine trees moved out of the adapter, and the adapter's delete-only use of the store volume. [0127.S5](../0127-egress-and-git/steps.md#steps) lands `netagent`'s attribution of the fill's UID (egress decision 61). [0153.S2](../0153-workspace-materialization/steps.md#steps) lands the spool's staging accounting, its wait, and its admission floor under `spoolSizeLimitBytes`. [0145.S5](../0145-session-isolation/steps.md#steps) lands the adapter's `uid_map` check of step 2 of the start-up order, and [0145.S3](../0145-session-isolation/steps.md#steps) lands the launch at bind. This step owns the Kata volume GID and the disk watch.
 
 PLR-1 holds in full once `keepalive` ([0128.S2](../0128-forensics-evidence-preservation/steps.md#steps)) and `netagent` ([0127.S2](../0127-egress-and-git/steps.md#steps)) have landed.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), this step also renders the adapter inputs that no rendered pod sets today and closes three findings, as "Adapter inputs carried from the remediation plan" in `change.md` states:
+
+- `--post-mortem-dir`, on a directory of `lenny-spool`, and the OpenTelemetry inputs `OTEL_EXPORTER_OTLP_ENDPOINT`, `--otlp-endpoint`, and `--otlp-tls-disabled`. The step deletes the four entries of `tests/registers/exceptions-deployment-boundary.yaml` whose blocker is `R12` (a merge-gate path, reviewed with the `review` skill).
+- F-6.4.19 and F-6.4.20: the adapter fills `lenny-assets` from the pod set's `artifact` and `inline` assets before READY, without the `--shared-assets` command-line argument, under a size limit that registration enforces. How the asset set reaches the adapter is open decision O21.
+- CHGWPOD-I11: the probes of the agent pod's containers, under open decision O20.
 
 ### 0118.S5 Runtime-facing environment and contract
 - status: Planned
