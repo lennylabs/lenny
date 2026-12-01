@@ -4,13 +4,14 @@ Project-wide principles the owner has set for what Lenny contains and how the sp
 
 ## Top-level principle
 
-Lenny's core stays small and generic. A design adds a protocol-neutral hook in Lenny before it adds machinery for a particular protocol, vendor, or kind of runtime, and it documents everything an operator or a runtime author needs.
+Lenny's core stays small and generic. A design adds a protocol-neutral hook in Lenny before it adds machinery for a particular protocol, a vendor of what Lenny brokers, or a kind of runtime, and it documents everything an operator or a runtime author needs.
 
 ## Keep the core small
 
 - When a feature integrates an external protocol or service, prefer leaving it outside Lenny's core: in an optional first-party repository, in an operator-run service reached through egress, or in a runtime. Lenny then adds only small, protocol-neutral hooks. The owner made the client API REST-only and moved the MCP, OpenAI, and A2A client adapters to their own repositories on 2026-11-14, and removed connectors on 2026-11-15.
 - Before proposing a Lenny-side mechanism for an external protocol, check whether egress, a runtime, or an operator service already covers it, and present that option beside the Lenny-side one.
-- Lenny carries no provider-specific or vendor-specific code paths, such as per-cloud authentication, per-vendor rehosting, or vendor channel enums. Wire formats Lenny must parse are allowed; vendor quirks belong to an operator-run gateway (owner's answer of 2026-11-19: "I don't want provider specific code in Lenny. Deployers can use LLM gateways for this.").
+- Lenny carries no provider-specific or vendor-specific code for what it brokers on behalf of runtimes and clients: LLM providers, model hosts, VCS hosts, identity providers, and messaging channels. Wire formats Lenny must parse are allowed; vendor quirks belong to an operator-run gateway (owner's answer of 2026-11-19: "I don't want provider specific code in Lenny. Deployers can use LLM gateways for this.").
+- Provider-specific code is allowed for the platform Lenny runs on and stores its own data in, such as object storage, KMS, managed Kubernetes distributions, and managed Postgres and Redis. Keep it contained where practical: in the provider's own package or file, without the provider's name in API fields, metrics, or error codes. Prefer a modular design in new code. Existing code is not rewritten only to meet this; it is refactored when a change already touches it for another reason (owner's answers of 2026-11-30: "This project is infrastructure and it should work with the different object storage providers we have been targeting." and "I don't want to needlessly re-write code … let's not make changes with a large blast radius just because of that right now").
 - Lenny does not enforce policy by inspecting network traffic.
 
 ## Runtime-agnostic specification
