@@ -1,6 +1,6 @@
 # Delegation as session primitives
 
-Status: `Decided`, revision 24, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Decided`, revision 25, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 Each factual claim about behaviour carries one of these tags where the source matters:
 
@@ -406,6 +406,13 @@ The MCP adapter's client-facing tools of 0138 include `send_message` and `close_
 | `tracingContext` and `set_tracing_context` | §8.2, §8.3 | Replaced by tags. 0135 already removes the tool, and an extension passes tracing identifiers as tags, which reach the child's runtime in `session_start` and never the model's prompt (DP-1). |
 | Availability levels of 0126 | 0126 DA-1 to DA-6 | Kept in 0126, which decides whether a session holds a grant (decision 39). |
 | Environment `defaultDelegationPolicy` | §10.6, 0149 TS-3 | Primitive, as a root grant input applied at every `session.create` (DP-1). |
+
+**Findings carried from the remediation plan.** The owner approved on 2026-11-30 the carry-over and record corrections of the remaining items of `gateway-runtime-comms-remediation.md`. Each finding below concerns a mechanism this change replaces or removes, so the step that replaces or removes it closes the finding, as obsolete unless the entry says otherwise:
+
+- **0166.S1, F-8.2.32.** A delegated child that declares no `perChildMaxAge` is unbounded by it. Under DP-1 `perChildMaxAge` is a resource caveat that every child's grant resolves from the platform, tenant, environment, and runtime defaults and ceilings (decision 40), so a child always carries a resolved age. Closed as fixed.
+- **0166.S2, which replaces the tree budget.** F-8.10.29 (the tree's budget keys are not deleted when the tree settles), F-8.3.8 (the §8.3 step 3 credit under-credits per ancestor), F-8.3.10 (the delegation-budget recovery runbook names surfaces that do not exist), F-8.3.11 (`DELEGATION_BUDGET_UNAVAILABLE` on no documentation page), F-11.2.35 and F-11.2.36 (Redis recovery of the tree's counters), F-11.3.47 (`delegation.usageQuiescenceTimeoutSeconds` not rendered), and the budget half of F-11.4.18 (a revoked child keeps its tree budget reservation) close as obsolete, because DP-3 replaces the tree budget with the count at the root's session budget and the caps of 0170.
+- **0166.S2, F-8.6.28.** The §8.6 extension denial covers the whole tree, while §8.6 denies the requesting subtree. DP-3 **Lease extension** keeps §8.6 for the resource caveats, so 0166.S2 states that an extension denial and its cool-off apply to the requesting child's subtree, keyed by that child, and closes the finding as fixed **[design]**.
+- **0166.S4, which removes built-in delegation.** F-8.5.26 (`lenny/delegate_task` answers a parent that is not `running` with `INTERNAL_ERROR`), F-8.2.33 (a delegated child's transient materialization failure reaches the parent as `INTERNAL_ERROR`), and F-7.2.45 (the delegated child's commit writes `created → running` through the `/start` helper) close as obsolete with `lenny/delegate_task` and its materializer.
 
 ### DP-7 What each change takes on
 

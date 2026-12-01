@@ -1,6 +1,6 @@
 # Pod lifecycle controllers
 
-Status: `Draft`, revision 8, 2026-11-23. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 9, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 Each factual claim carries one of these tags where the source matters:
 
@@ -501,6 +501,12 @@ Each mismatch below gets the stated fix **[design]**:
 
 **Fields after the designs.** The kind table describes each kind by purpose and points to §4.6.3 for ownership, so it does not list every field. For the reader of this design, the designs treated as implemented change the kinds as follows **[source]**: AR-2 removes `executionMode` from the per-pod resource and the template and `maxConcurrent` from the template; LU-4 removes `deliveryMode` from both; TSS-9 removes `workspaceTier` from the template; SI-3 removes `sessionPolicy.recycle.runtimeProcess`; PL-8 removes `sdkWarmDisabled`, `status.sdkWarmCircuitBreaker`, `scalePolicy.sdkConnectTimeoutSeconds`, the circuit-breaker settings, and the phase `sdk_connecting`; PL-9 adds `sessionPolicy.maxConcurrentSessionsPerPod` and `sessionPolicy.acknowledgeSharedPod`; DR-2 and DR-5 add `podRuntimeRef` and the owner to the template, and the warm-store fields to the template and the per-pod resource; DR-10 adds the per-pod `spec.reserved` and the warm pool's `reservedPods`; RV-3 adds `podHash` and `runtimeRevision` to the template; and PM-5 and PM-6 add the resolved placement and the placement conditions to the template. Under D6 every template and warm pool field lands on the `PodSet`, and every per-pod field on the `AgentPod`.
 
+**Items carried from the remediation plan.** The owner approved on 2026-11-30 the carry-over of the remaining items of `gateway-runtime-comms-remediation.md` into the steps that edit the same code:
+
+- **The finalizer sentence of §4.6.1.** **AgentPod finalizers:** says the `lenny.dev/session-cleanup` finalizer keeps Kubernetes from deleting the pod while a session is active. The finalizer sits on the `AgentPod` resource and does not block the eviction or deletion of the Pod, so a node drain still ends the Pod and its volumes **[source]**. 0137.S1, which rewrites §4.6.1, states what the finalizer holds (the `AgentPod` record until the controller confirms that no session references the pod or that its session was checkpointed) and that the Pod's protection against eviction is the PodDisruptionBudget and the preStop drain.
+- **Claim unwinding (F-4.6.23, F-4.6.33).** `Claimer.Claim` and `Claimer.claimIdle` in `pkg/gateway/podlifecycle/podclaim/claimer.go` return the tenant-stamp error after the claim's bound status write and leave the claim in place, while `reserveSlot` deletes it **[source]**. 0137.S2, which rewrites the claim under PLCR-18, deletes the claim when the stamp fails, guarded so that a claim a sibling session has joined is kept, and removes the registry `ClaimPod` implementations that claim idle pods without reading the tenant pin and have no non-test caller.
+- **The fallback lag flag (F-4.6.25).** `podClaimFallbackMaxMirrorLagSeconds` has no gateway flag, so `Binder.FallbackMaxMirrorLagSeconds` always takes its default. 0137.S2 adds the flag `--pod-claim-fallback-max-mirror-lag-seconds` and its environment variable to `cmd/lenny-gateway` and renders the chart value, with today's default **[design]**.
+
 ### PLC-5 Go type names
 
 The implementations of the pod lifecycle interfaces take names that describe what they act on, following `CRDPodRegistry` in `pkg/podregistry/crd.go` **[design]**:
@@ -613,6 +619,7 @@ The renames of "PLC-2" landed in the numbered sections with 0137.S5. Where a sec
 | [§19 Resolved Decisions](../../spec/19_resolved-decisions.md#19-resolved-decisions) | Row 4 states Lenny's own controllers. Row 14 replaces the upstream criterion ("PLC-1"). |
 | [§23 Competitive Landscape](../../spec/23_competitive-landscape.md#23-competitive-landscape) and [§23.2 Community Adoption Strategy](../../spec/23_competitive-landscape.md#232-community-adoption-strategy) | Remove the upstream row. The **Open-source license.** criterion follows §19 row 14 ("PLC-1"). Both sections are successor stubs: the upstream row is moot, and the license criterion applies to `docs/about/governance.md`. |
 | Every other section that names a retired kind, resource, webhook, metric, alert, or readiness gate | The renames of "PLC-2" in §4.2, §4.7.1, §4.7.10, §4.7.11, §4.9, §4.9.2, §5.2, §5.3, §6.1, §6.2, §6.4, §7.2, §7.3, §8.7, §10.1.4, §10.1.7, §10.3, §10.5, §10.7, §11.3, §12.6, §12.8, §13.1, §13.2.4, §15.1, §15.5, §16.1.1, §17.4, §17.7, §17.8.2, §18.3, §18.4, §18.10, §18.15, §24.4, §29.2, §29.6, and §29.9. §6.2's state machine names `AgentPod.status.phase`, and §17.4's `lenny-dev` step materializes the `Runtime` and the `PodSet` ("PLC-2"). |
+| [§4.6.1 Warm Pool Controller (Pod Lifecycle)](../../spec/04_system-components.md#461-warm-pool-controller-pod-lifecycle), **AgentPod finalizers:** | The finalizer holds the `AgentPod` record, and the Pod's protection against eviction is the PodDisruptionBudget and the preStop drain (carried from the remediation plan, 0137.S1). |
 
 The specification's citation of the claim fencing tests' names, §28's "pod IP" endpoint wording, and §12.6's `PodRecord.PodIP` are unaffected apart from the kind names in the test descriptions.
 
@@ -685,6 +692,8 @@ Every change below is owed by the proposal that lands the matching part **[desig
 
 **Runtime authors.** The adapter protocol, the pod layout, and every runtime-visible path are unaffected. The one runtime author document that names a kind, `docs/runtime-author-guide/lifecycle.md`, takes the new name. A runtime author meets the runtime-name pattern of PLCR-16 when registering a runtime, and `docs/runtime-author-guide/runtime-configuration.md` states it.
 
+- **Items carried from the remediation plan.** `docs/reference/configuration.md` lists the chart value of `podClaimFallbackMaxMirrorLagSeconds` with its default (operator), and the page that describes the `AgentPod` finalizer and the stuck-finalizer runbook states that the finalizer does not keep a node drain from ending the Pod (operator).
+
 ## Tests
 
 | Tier | Coverage |
@@ -697,6 +706,7 @@ Every change below is owed by the proposal that lands the matching part **[desig
 | `load_local` and `chaos` | The concurrent-claim test and the leader-kill chaos test of §4.6.1's claim fencing verification run against `PodClaim` and report zero double claims, as today. In `load_local`, concurrent claims for two pod hashes of one pool, each against its own warm `PodSet`, report zero claims that cross pod sets (PLCR-18). |
 | `security` | The gateway's service account holds `get`, `list`, and `watch` on `podsets` and cannot write them, holds `get` and `list` on `agentpods`, holds `get`, `create`, and `delete` on `podclaims` and `get` and `patch` on `podclaims/status`, and holds nothing on the retired resources, matching today's grants **[source]**. A session for pool B is never placed on a pod of pool A after an attempt to relabel pool A's `PodSet`, `AgentPod`, or pod with `lenny.dev/pool=B`, and a session on one revision is never placed on a pod of another after an attempt to relabel a pod's `lenny.dev/pod-set`, because every attempt is refused (PLCR-14, PLCR-18). |
 | `docs` | The documentation gates find the new glossary entries, and every alert links a runbook that exists under its new name. The name pattern of PLCR-15 and PLCR-16 is a `limit` definition block on the page that owns pool and runtime names, which `catalogs/limits.md` lists, and `poolstore.ValidateName` and `runtimestore.ValidateName` cite the block's anchor. `specshift docs check` compares the pattern that `docs/api/admin.md` and `docs/runtime-author-guide/runtime-configuration.md` quote with the block, so no check matches documentation prose (`test-coverage.md`, "Documentation checks"). |
+| `unit` | A claim whose tenant stamp fails is deleted on both claim paths, and a claim a sibling session has joined is kept (F-4.6.23, F-4.6.33); `--pod-claim-fallback-max-mirror-lag-seconds` reaches `Binder.FallbackMaxMirrorLagSeconds` (F-4.6.25). |
 
 Every test carries the `// spec:` annotation for the section it verifies, and tests in the `component` tier and the tiers after it carry `// diagnosis:`, as `test-coverage.md` requires. The steps that own each row are named in `steps.md`.
 

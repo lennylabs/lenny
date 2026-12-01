@@ -7,6 +7,7 @@ requirements: []
 change: 0167.S1
 closed: fixed
 closed-by: 0167.S1
+legacy: F-13.3.24
 ---
 
 # A delegation child that rotates itself loses its `act` claim

@@ -26,4 +26,4 @@ requirements: []
 
 ## Suggested resolution
 
-The row deferred the work to step R16, "Eviction, the holder path", of `gateway-runtime-comms-remediation.md`.
+The claim register deferred this row to a step of `gateway-runtime-comms-remediation.md`, which the v1 program retires; the owner approved on 2026-11-30 the carry-over of the plan's remaining items into v1 changes. Open decision D31 of `changes/0131-incremental-checkpoint/decisions.md` asks which step builds the generation fence on `Resume`, and its option (a) puts it in 0131.S5, which calls the pod's generation check helper of 0188.S2 (step 0131.S5 already describes it under that option). The issue becomes planned when the owner settles D31.

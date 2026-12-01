@@ -25,6 +25,4 @@ requirements: []
 
 ## Suggested resolution
 
-The row deferred the work to step R16, "Eviction, the holder path", of `gateway-runtime-comms-remediation.md`.
-
-0135 ("MD-6 Executor, lock, and waiting") delivers envelopes on the `CH-ATTACH` stream, which may leave the unary `SendMessage` RPC with no caller; R24 lists it under "wire or delete". If the RPC is deleted, this issue is obsolete.
+The claim register deferred this row to a step of `gateway-runtime-comms-remediation.md`, which the v1 program retires; the owner approved on 2026-11-30 the carry-over of the plan's remaining items into v1 changes. Item 3 of open decision O19 of `changes/0135-message-delivery/decisions.md` decides it. Under its option (a), which the decision recommends, 0135.S1 deletes the unary `SendMessage` RPC, whose writes `Deliver` replaces on the `CH-ATTACH` stream ("MD-6"), and closes this issue as obsolete; under option (b), 0135.S1 keeps the RPC and adds the generation check.

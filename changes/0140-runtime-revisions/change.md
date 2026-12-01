@@ -1,6 +1,6 @@
 # Runtime revisions
 
-Status: `Draft`, revision 28, 2026-11-24. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 29, 2026-12-01. Programs: [v1](../programs/v1.md).
 
 Each factual claim about behaviour carries one of these tags where the source matters:
 
@@ -367,7 +367,7 @@ A write through the `Runtime` custom resource follows the same rules. The Runtim
 
 The registry gains a `runtime_revisions` table keyed on runtime name and revision number. Each row holds the versioned fields, their hash, the pod hash, the total size of its `artifact` and `inline` assets as `assetsBytes` ("RV-3", **Assets volume size.**), the writer, and the creation time. A row is never updated. Inline `sharedAssets` content is stored once per content digest in a separate table that rows reference, because most revisions change only the image and would otherwise copy the same files. `runtimeOptionsSchema` content is stored the same way, once per digest of its canonical JSON, and the row holds the digest, which the revision's hash covers ("RV-7").
 
-`GET /v1/admin/runtimes/{name}` returns the live fields, the latest revision's versioned fields, the traffic, and the rollout state. `GET /v1/admin/runtimes/{name}/revisions` lists revisions with pagination. Both reads now carry the versioned fields `env` and `command`, which today live only on the `Runtime` resource behind Kubernetes RBAC, and `GET /v1/admin/runtimes/{name}` is open to a `tenant-admin` for a runtime the tenant is granted (`requireTenantResourceAdmin` in `pkg/gateway/api/admin/routes.go`). What a `tenant-admin` may read of these routes on a platform runtime is open decision O13.
+`GET /v1/admin/runtimes/{name}` returns the live fields, the latest revision's versioned fields, the traffic, and the rollout state. `GET /v1/admin/runtimes/{name}/revisions` lists revisions with pagination. Both reads now carry the versioned fields `env` and `command`, which today live only on the `Runtime` resource behind Kubernetes RBAC, and `POST /v1/admin/runtimes` and `PUT /v1/admin/runtimes/{name}` accept `command` and `env` as versioned fields of the revision they write, as the owner decided on 2026-10-02 that the admin registration API gains `command` (recorded in the remediation plan's §10.3; `RuntimePayload` in `pkg/gateway/api/admin/runtimes.go` has no `command` today), and `GET /v1/admin/runtimes/{name}` is open to a `tenant-admin` for a runtime the tenant is granted (`requireTenantResourceAdmin` in `pkg/gateway/api/admin/routes.go`). What a `tenant-admin` may read of these routes on a platform runtime is open decision O13.
 
 #### Retention
 

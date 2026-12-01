@@ -52,6 +52,8 @@ The hold API and basis, separate records, continuous copy, the audit segments, t
 
 This step copies checkpoints as pack snapshots, with the platform packs they reference, so it depends on the catalog and the platform chunk sets of [IC-4](../0131-incremental-checkpoint/change.md#platform-chunk-sets) (0131.S4). 0131.S6 calls the `EnsureCopied` and the escrow prefix this step defines, so 0131.S6 lands with or after this step. The copy of output files waits for [MD-18](../0135-message-delivery/change.md#md-18-files) (0135.S4), so that part lands with or after 0135.S4, and the rest of the step can land first. If 0135.S4 is split under its O9, the edge names the file export step, as O12 records.
 
+The release of a security hold calls `EvidenceStore.DeleteEscrowed` of [0127.S10](../0127-egress-and-git/steps.md#steps) for each escrowed evidence batch the hold marked and no other hold marks, because 0127 makes that operation the only path that deletes an escrowed batch and clears its lock first (FE-3, the `evidence` row and **Object lock (decision 31).**).
+
 ### 0128.S5 Reconciler
 - status: Planned
 - aliases: [FE-4]

@@ -1,6 +1,6 @@
 # Session derive
 
-Status: `Draft`, revision 30, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 31, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 ## Problem
 

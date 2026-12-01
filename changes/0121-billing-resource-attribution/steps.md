@@ -56,10 +56,13 @@ The step needs 0121.S2 for the emitter and key. The `shared_pinned` subject, the
 - aliases: [BR-4]
 - lanes: [specification, code, documentation]
 - depends-on: [0121.S2, 0131.S4 (part)]
+- closes: [F-12.5.34]
 
 `storage.usage` for `store: artifact`: the ledger computation, the tombstone watermark in `storage_usage_watermarks` with the sweep's `pruned_at`, the `GET /v1/usage` field `storageByteHours`, and the billing of packs once per pack with the `platform_chunks` artifact type and the platform tenant for platform-owned sets, with a tenant's uploaded `artifact` assets billed through the packs of its tenant-owned set.
 
 The step needs 0121.S2 for the emitter and key. The ledger computation and the tombstone watermark can land first, and the billing of packs waits on the pack catalog and platform chunk sets of [IC-4](../0131-incremental-checkpoint/change.md#ic-4-catalog-reference-closure-and-quota) (0131.S4) for the pack rows.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), this step also closes F-12.5.34, because the ledger it builds counts the same catalog rows: a refused upload's unwind releases its bytes once, through `cataloging.Store`, as "Upload unwind (F-12.5.34)" under `storage.usage` in `change.md` states.
 
 ### 0121.S5 Storage reconciliation
 - status: Planned

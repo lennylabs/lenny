@@ -1,6 +1,7 @@
 # Proposal: Pre-materialize a workspace on a warm pod
 
-- **Status:** **EARLY DRAFT OF A NEW CAPABILITY. Not reviewed, not converged, not ready for sign-off.**
+- **Status:** **Superseded (2026-12-01). Do not implement.** The v1 program designs the capability this draft explored: the warm git mirror and its fill in step 0127.S5 of `changes/0127-egress-and-git`, the warm-up checkout and `lenny-store-fill` in steps 0153.S8 and 0153.S9 of `changes/0153-workspace-materialization`, and the shared assets and warm stores of derived runtimes in step 0147.S8 of `changes/0147-tenant-derived-runtimes`. The text below is the draft as it stood.
+- **Earlier status:** **EARLY DRAFT OF A NEW CAPABILITY. Not reviewed, not converged, not ready for sign-off.**
   This document explores a capability the platform does not have. It states a problem, sketches a design,
   and names the questions that decide whether the design is sound. Several of those questions are load
   bearing and none of them is answered here. Treat every mechanism below as a candidate rather than a
