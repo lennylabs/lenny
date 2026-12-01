@@ -680,7 +680,7 @@ packages:
     - package: pkg/ops/conventions
       count: 9
     - package: pkg/ops/coordination
-      count: 46
+      count: 51
     - package: pkg/ops/coordination/pgstore
       count: 16
     - package: pkg/ops/coordination/redisstore
