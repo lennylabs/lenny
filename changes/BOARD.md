@@ -9,8 +9,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | State | Steps |
 | :-- | --: |
 | Ready | 5 |
-| Waiting on decisions | 32 |
-| Blocked | 164 |
+| Waiting on decisions | 33 |
+| Blocked | 165 |
 | Landed | 42 |
 | Cancelled | 6 |
 
@@ -89,6 +89,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0150.S1](0150-tenant-security-settings/steps.md#0150s1-data-class-renames) | Data class renames | Waiting on decisions | 0150 is `Draft` |
 | [0183.S1](0183-lenny-ops-idempotency/steps.md#0183s1-one-idempotency-implementation-for-the-gateway-and-lenny-ops) | One idempotency implementation for the gateway and lenny-ops | Waiting on decisions | 0183 is `Draft` |
 | [0183.S4](0183-lenny-ops-idempotency/steps.md#0183s4-the-paths-of-the-ops-ingress) | The paths of the ops Ingress | Waiting on decisions | 0183 is `Draft` |
+| [0184.S1](0184-lenny-ops-lock-tier-recovery/steps.md#0184s1-model-of-the-lock-tier-recovery) | Model of the lock-tier recovery | Waiting on decisions | 0184 is `Draft` |
 | [0118.S1](0118-agent-pod-layout/steps.md#0118s1-removal-of-the-embedded-deployment-model) | Removal of the embedded deployment model | Blocked | 0119.S1, 0119.S2, 0131.S9 |
 | [0118.S2](0118-agent-pod-layout/steps.md#0118s2-removal-of-pre-launched-runtimes) | Removal of pre-launched runtimes | Blocked | 0118.S1 |
 | [0118.S3](0118-agent-pod-layout/steps.md#0118s3-renames-and-acknowledgesharedpod) | Renames and acknowledgeSharedPod | Blocked | 0119.S2 |
@@ -253,6 +254,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0183.S2](0183-lenny-ops-idempotency/steps.md#0183s2-lenny-ops-records-under-design-c) | lenny-ops records under design C | Blocked | 0183.S1 |
 | [0183.S3](0183-lenny-ops-idempotency/steps.md#0183s3-idempotency-through-the-mcp-bridge) | Idempotency through the MCP bridge | Blocked | 0183.S2 |
 | [0183.S5](0183-lenny-ops-idempotency/steps.md#0183s5-erasure-cleanup-and-the-inventory-of-the-lenny-ops-records) | Erasure, cleanup, and the inventory of the lenny-ops records | Blocked | 0183.S2 |
+| [0184.S2](0184-lenny-ops-lock-tier-recovery/steps.md#0184s2-lock-tier-recovery) | Lock-tier recovery | Blocked | 0184.S1 |
 | [0117.S14](0117-gateway-package-layout/steps.md#0117s14-session-row-package) | Session row package | Landed |  |
 | [0175.S1](0175-session-lifecycle-model/steps.md#0175s1-review-and-model-of-the-session-lifecycle) | Review and model of the session lifecycle | Landed |  |
 | [0175.S2](0175-session-lifecycle-model/steps.md#0175s2-the-paused-subtree-redesign-in-the-records-and-the-model) | The paused-subtree redesign in the records and the model | Landed |  |
@@ -342,3 +344,4 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0181](0181-flaky-tests-and-gate-coverage/change.md) | Flaky test fixes and gate coverage across tiers | `Implemented` | 5 of 5 | 0 |
 | [0182](0182-client-chosen-upload-secret/change.md) | Client-chosen upload secret | `Implemented` | 2 of 2 | 0 |
 | [0183](0183-lenny-ops-idempotency/change.md) | Redesign of the lenny-ops idempotency records | `Draft` | 0 of 5 | 7 |
+| [0184](0184-lenny-ops-lock-tier-recovery/change.md) | lenny-ops lock-tier recovery | `Draft` | 0 of 2 | 8 |
