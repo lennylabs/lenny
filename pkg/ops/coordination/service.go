@@ -390,24 +390,28 @@ func (s *Service) Reap(ctx context.Context) int {
 // epoch mirror, and it retries each failed removal before reading the
 // Redis locks, so a removed loser is not reported as a second conflict.
 //
+// When a Redis tier is configured and reading its outage epoch or its
+// active locks fails, Reconcile runs no Postgres transaction, leaves the
+// Postgres-down state and the tracked epoch as they were, and returns the
+// read error, which the reconcile loop logs. A failed read is not taken as
+// an empty Tier 2: committing it would bring the Postgres epoch to a value
+// that omits the Redis epoch and would leave every Tier 2 lock out of
+// Postgres. The next pass retries the reads.
+//
 // spec: §25.4 (The lenny-ops Service: Tier Transitions and Split-Brain
-// Prevention, "Outage epochs" and the deterministic split-brain
-// resolution rule "The Redis lock is removed").
+// Prevention, Outage epochs and the Deterministic split-brain resolution
+// rule).
+// spec: §12.4 (Redis HA and Failure Modes: Shared Redis topology.)
 func (s *Service) Reconcile(ctx context.Context) error {
 	if s.pgRecon == nil {
 		return nil
 	}
 	remover, _ := s.redis.(redisLockRemover)
 	errs := s.retryPendingRemovals(ctx, remover)
-	var redisEpoch uint64
-	var redisLocks []Lock
-	if s.redis != nil {
-		if e, err := s.redis.Epoch(ctx); err == nil {
-			redisEpoch = e
-		}
-		if locks, err := s.redis.ActiveLocks(ctx); err == nil {
-			redisLocks = locks
-		}
+	redisEpoch, redisLocks, err := s.readRedisTier(ctx)
+	if err != nil {
+		errs = append(errs, err)
+		return fmt.Errorf("coordination: reconcile deferred to the next pass because the Redis tier could not be read: %w", errors.Join(errs...))
 	}
 	out, err := s.pgRecon.Reconcile(ctx, redisEpoch, redisLocks, time.Now().UTC())
 	if err != nil {
@@ -453,6 +457,24 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		return fmt.Errorf("coordination: reconcile committed in Postgres but a Redis write failed and is retried on the next pass: %w", errors.Join(errs...))
 	}
 	return nil
+}
+
+// readRedisTier reads the Redis outage epoch and the active Redis locks
+// for the reconciliation pass. It returns zero values when no Redis tier
+// is configured, and the first read error otherwise.
+func (s *Service) readRedisTier(ctx context.Context) (uint64, []Lock, error) {
+	if s.redis == nil {
+		return 0, nil, nil
+	}
+	epoch, err := s.redis.Epoch(ctx)
+	if err != nil {
+		return 0, nil, fmt.Errorf("read Redis outage epoch: %w", err)
+	}
+	locks, err := s.redis.ActiveLocks(ctx)
+	if err != nil {
+		return 0, nil, fmt.Errorf("read active Redis locks: %w", err)
+	}
+	return epoch, locks, nil
 }
 
 // removeLoser removes the losing split-brain Redis lock id, recording it
