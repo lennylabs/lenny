@@ -9,8 +9,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | State | Steps |
 | :-- | --: |
 | Ready | 5 |
-| Waiting on decisions | 33 |
-| Blocked | 163 |
+| Waiting on decisions | 32 |
+| Blocked | 164 |
 | Landed | 42 |
 | Cancelled | 6 |
 
@@ -66,7 +66,6 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0131.S2](0131-incremental-checkpoint/steps.md#0131s2-storage-format) | Storage format | Waiting on decisions | 0131 is `Draft` |
 | [0131.S3](0131-incremental-checkpoint/steps.md#0131s3-checkpoint-stream) | Checkpoint stream | Waiting on decisions | 0131 is `Draft` |
 | [0131.S4](0131-incremental-checkpoint/steps.md#0131s4-catalog-reference-closure-and-quota) | Catalog, reference closure, and quota | Waiting on decisions | 0131 is `Draft` |
-| [0131.S7](0131-incremental-checkpoint/steps.md#0131s7-size-limits-and-drain-budgets) | Size limits and drain budgets | Waiting on decisions | 0131 is `Draft` |
 | [0131.S9](0131-incremental-checkpoint/steps.md#0131s9-removal-of-the-embedded-sigstop-checkpoint-path) | Removal of the embedded SIGSTOP checkpoint path | Waiting on decisions | 0131 is `Draft` |
 | [0132.S1](0132-llm-response-cache-removal/steps.md#0132s1-removal-of-the-llm-response-cache) | Removal of the LLM response cache | Waiting on decisions | 0132 is `Draft` |
 | [0134.S1](0134-mcp-protocol-upgrade/steps.md#0134s1-versions-and-conformance) | Versions and conformance | Waiting on decisions | 0134 is `Draft` |
@@ -143,6 +142,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0131.S1](0131-incremental-checkpoint/steps.md#0131s1-capture-in-passes) | Capture in passes | Blocked | 0131.S2, 0131.S3, 0131.S4, 0145.S2, 0145.S3, 0118.S4 |
 | [0131.S5](0131-incremental-checkpoint/steps.md#0131s5-restore-derive-download-and-seal) | Restore, derive, download, and seal | Blocked | 0131.S2, 0131.S4, 0145.S2, 0145.S3 |
 | [0131.S6](0131-incremental-checkpoint/steps.md#0131s6-retention-garbage-collection-erasure-and-legal-hold) | Retention, garbage collection, erasure, and legal hold | Blocked | 0131.S4 |
+| [0131.S7](0131-incremental-checkpoint/steps.md#0131s7-size-limits-and-drain-budgets) | Size limits and drain budgets | Blocked | 0145.S1 |
 | [0131.S8](0131-incremental-checkpoint/steps.md#0131s8-checkpoint-policy-interval-and-change-tracker) | Checkpoint policy, interval, and change tracker | Blocked | 0131.S1 |
 | [0133.S1](0133-llm-upstreams-and-cost-budgets/steps.md#0133s1-llm-gateway-access) | LLM gateway access | Blocked | 0133.S2, 0124.S2, 0127.S4 |
 | [0133.S2](0133-llm-upstreams-and-cost-budgets/steps.md#0133s2-removal) | Removal | Blocked | 0127.S2 |
@@ -321,7 +321,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0142](0142-security-oversight/change.md) | Security oversight for customers and the operator | `Draft` | 0 of 9 | 8 |
 | [0143](0143-service-account-credentials/change.md) | Service account credentials | `Draft` | 0 of 4 | 7 |
 | [0144](0144-session-derive/change.md) | Session derive | `Draft` | 0 of 1 | 5 |
-| [0145](0145-session-isolation/change.md) | Session isolation | `Draft` | 0 of 6 | 24 |
+| [0145](0145-session-isolation/change.md) | Session isolation | `Draft` | 0 of 6 | 26 |
 | [0146](0146-session-lifecycle/change.md) | Session lifecycle | `Draft` | 0 of 4 | 26 |
 | [0147](0147-tenant-derived-runtimes/change.md) | Tenant-derived runtimes | `Draft` | 0 of 13 | 10 |
 | [0148](0148-tenant-outbound-connector/change.md) | Tenant outbound connector | `Draft` | 0 of 4 | 8 |

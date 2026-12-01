@@ -1,6 +1,6 @@
 # Runtime protocol
 
-Status: `Draft`, revision 23, 2026-11-28. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 24, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 Each factual claim about behaviour carries one of these tags where the source matters:
 

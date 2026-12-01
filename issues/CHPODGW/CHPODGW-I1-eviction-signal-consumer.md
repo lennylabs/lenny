@@ -1,9 +1,10 @@
 ---
 id: CHPODGW-I1
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0131.S7
 ---
 
 # The gateway does not consume the preStop eviction signal
@@ -24,6 +25,4 @@ No gateway code reacts to an eviction signal from a pod.
 
 ## Suggested resolution
 
-The row deferred the work to step R16, "Eviction, the holder path", of `gateway-runtime-comms-remediation.md`.
-
-`CH-ADAPTEREVENTS` survives into the target state. No member step builds the signal. CHGWPOD-I2 records the checkpoint it drives, and CHPODGW-I2 the producer.
+Step 0131.S7 of change 0131 adds the gateway's handling of the eviction signal to the `CH-ADAPTEREVENTS` consumer that 0145.S1 builds, under the owner's decision D33 of change 0131, 2026-11-30 (IC-7, **Eviction trigger (D33).**). The preStop hook signals the pod's coordinating replica on `CH-ADAPTEREVENTS` through the adapter, and that replica drives the eviction checkpoint of each slot's session on `CH-CHECKPOINT` under its held lease, within `evictionCheckpointCapSeconds` per slot. 0131.S7 depends on 0145.S1, which builds the gateway's `CH-ADAPTEREVENTS` consumer. How the signal reaches the coordinating replica of a session that the stream's holder does not coordinate is open decision D40 of change 0131. The step names the signal's message in the §28.5.2 card. CHGWPOD-I2 records the checkpoint it drives and CHPODGW-I2 the producer, which the same step closes.
