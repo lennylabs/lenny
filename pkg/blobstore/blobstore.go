@@ -160,6 +160,22 @@ const (
 	ObjectTypeSessionLog ObjectType = "sessions"
 )
 
+// SessionObjectTypes returns every object-type segment, in a fixed order.
+// A session's objects are spread across one key prefix per object type,
+// `{tenant_id}/{object_type}/{session_id}/`, so a sweep of one session's
+// objects lists each of these prefixes.
+func SessionObjectTypes() []ObjectType {
+	return []ObjectType{
+		ObjectTypeWorkspace,
+		ObjectTypeCheckpoint,
+		ObjectTypeTranscript,
+		ObjectTypeUpload,
+		ObjectTypeEviction,
+		ObjectTypeExport,
+		ObjectTypeSessionLog,
+	}
+}
+
 // IsValidObjectType reports whether t is a recognised §4.5/§12.5
 // object-type segment. The §12.5 path format requires
 // every object key to embed one of these values.

@@ -739,17 +739,8 @@ func (s *Store) Copy(src, dst blobstore.URI) error {
 //
 // spec: §12.5 ll. 295, 315.
 func (s *Store) DeleteBySession(ctx context.Context, tenantID, sessionID string) (int, error) {
-	objectTypes := []blobstore.ObjectType{
-		blobstore.ObjectTypeWorkspace,
-		blobstore.ObjectTypeCheckpoint,
-		blobstore.ObjectTypeTranscript,
-		blobstore.ObjectTypeUpload,
-		blobstore.ObjectTypeEviction,
-		blobstore.ObjectTypeExport,
-		blobstore.ObjectTypeSessionLog,
-	}
 	var objects []minio.ObjectInfo
-	for _, ot := range objectTypes {
+	for _, ot := range blobstore.SessionObjectTypes() {
 		prefix := sessionPrefix(tenantID, ot, sessionID)
 		for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
 			Prefix:    prefix,
