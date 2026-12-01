@@ -24,6 +24,6 @@ The project runs the slot-bind rules against its own adapter only.
 
 ## Suggested resolution
 
-The row deferred the work to step R8, "Reciprocal host-conformance battery", of `gateway-runtime-comms-remediation.md`.
+Open decision O26 of [`0139-runtime-protocol`](../../changes/0139-runtime-protocol/decisions.md#open-decisions) decides whether a third-party runtime adapter is still supported after `0118-agent-pod-layout`. Under its option (a), the recommendation, §15.4 drops the statement that the bind attempt token contract is normative for a third-party adapter, and this issue closes as that deletion. Under its option (b), a contract harness drives the slot-bind rules of §4.7.1 over gRPC against an adapter binary, and this issue closes with it. Step 0139.S1 lists the issue under `closes` once O26 is settled.
 
-No member change removes third-party adapters or plans the harness. 0138's conformance kit (0138.S5) covers client-facing protocol adapters rather than the runtime adapter.
+0138's conformance kit (0138.S5) covers client-facing protocol adapters rather than the runtime adapter.

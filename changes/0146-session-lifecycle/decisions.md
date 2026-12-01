@@ -257,6 +257,26 @@ Settled by the owner in chat on 2026-11-30, from the open decision LS-17 of the 
 | :-- | :-- | :-- | :-- |
 | L69 | Whether a session in `awaiting_client_action` holds a place under the concurrency caps (O16 of 0175, LS-17, counterexample R9, ADMIT-I3). | "LS-17 and GS-26: go with your recommendation", the recommendation (a) of O16 (decision 22 of [`0175-session-lifecycle-model`](../0175-session-lifecycle-model/decisions.md#decisions)). A session in `awaiting_client_action` holds no place under the caps, as `dormant` does not. A resume or a message, from the session's client, the root's client, or a child's parent through `session.send`, that moves a session from `awaiting_client_action` to `resume_pending` passes resume admission, the caps included, and is refused with `429 QUOTA_EXCEEDED` when the caps have no room. The return of a `blocked` session, or of a `suspended` session that carries a `return_state`, to `awaiting_client_action` passes no admission. This replaces the clause of L41 under which a retry from `awaiting_client_action` ran the budget admission of 0170 "BG-6" alone because the caps already counted that state, and the admission of L60 at the return to `awaiting_client_action`. The options not chosen were (b), a `maxAwaitingClientActionSeconds` clock that runs from the first entry into `awaiting_client_action` until a restore commits, and (c), stating in "Limits" that a client that keeps resuming sessions whose restores fail holds their places. | SL-1, SL-2, SL-4, SL-10, SLR-12, Limits |
 
+
+Settled by the owner on 2026-11-30 on the decision document "Retiring the gateway-runtime remediation plan". The rows quote the owner, and the questions follow the table with their options and recommendations.
+
+| ID | Question | Decision | Where |
+| :-- | :-- | :-- | :-- |
+| L70 | What happens to the hard mode of the `Interrupt` RPC, which no change names (RP-9). | "RP-9: (a)". 0146.S1 deletes it: `MODE_HARD` becomes `reserved` in `schemas/lenny-adapter.proto`, `hard` leaves the gateway's adapter client and the adapter's runtime interface, the developer-loop executor sends no signal on an interrupt, and the §28.5.3 row "Interrupt, clean or hard" reads "Interrupt". | SL-3, 0146.S1, "Specification changes", "Non-specification changes", "Tests" |
+| L71 | How 0146.S1 treats the gateway's consumer of `AdapterTerminating`, which 0145.S1 builds before it (O29 of 0145, RP-17). | "RP-17: ok". 0145.S1 builds the consumer with the §10.1.4 transitions of today, from `resuming` to `resume_pending` or to `awaiting_client_action`, and 0146.S1, which restates the states, converts them to its states (D46 of [`0145-session-isolation`](../0145-session-isolation/decisions.md#decisions)). | SL-2, 0146.S1, "Specification changes" (§10.1.4), "Tests" |
+
+**RP-9. What happens to the hard mode of the `Interrupt` RPC. Settled 2026-11-30: (a) (L70).**
+
+`InterruptRequest.Mode` in `schemas/lenny-adapter.proto` has `MODE_CLEAN` and `MODE_HARD`. No production caller sends `MODE_HARD`: `pkg/gateway/core/session/sessionserver/interrupt.go` passes `false` for `hard`. The production runtime transports act on neither mode and answer `STATUS_ACKNOWLEDGED`, while the developer-loop executor, `SubprocessExecutor.Interrupt` in `pkg/runtimeexec/subprocess.go`, sends `SIGKILL` for a hard interrupt and `SIGTERM` for a clean one, which contradicts §4.7.10, under which no interrupt "sends the process a signal". After the redesign a runtime that does not acknowledge an interrupt is handled by "SL-3" (seal, checkpoint, and release the slot), the `interrupt` intent of [`0135-message-delivery`](../0135-message-delivery/change.md) falls back to `queue`, and [`0138-rest-only-client-api`](../0138-rest-only-client-api/change.md) refuses a runtime without `interrupt` with `409 INTERRUPT_UNSUPPORTED`, so none of them needs a forced stop.
+
+- (a) Delete it in 0146.S1: reserve the enum value, drop `hard` from the adapter client and the runtime interface, and make the §28.5.3 row read "Interrupt".
+- (b) Make it "release the slot now".
+- (c) Keep it.
+
+**Recommendation: (a).** No caller needs it, and the one implementation that acts on it breaks §4.7.10.
+
+**Settled 2026-11-30: (a)** (L70), in the owner's words "RP-9: (a)". The options not taken were (b) and (c).
+
 The question SL-Q3 as the M3 readiness review raised it, kept as the record of its options:
 
 **SL-Q3. Whether a paused session that keeps its pod under `checkpointPolicy: sealOnly` or `none` counts against the concurrency caps. Settled as L57.**
