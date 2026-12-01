@@ -1,6 +1,6 @@
 # Legal hold and escrow
 
-Status: `Draft`, revision 3, 2026-11-30. Program: [v1](../programs/v1.md).
+Status: `Draft`, revision 4, 2026-11-30. Program: [v1](../programs/v1.md).
 
 ## Problem
 
@@ -22,7 +22,7 @@ It leaves out:
 
 - The region routing of the other stores and of platform-tenant audit events, which [`0194-single-region-deployments`](../0194-single-region-deployments/change.md) retires under the same decision. F-12.8.52, F-12.8.47, and F-12.8.62 are obsolete under it and are filed as the closed issues `RESID-I2`, `RESID-I1`, and `RESID-I3`.
 - Security holds, their escrow prefix, and their retention class, which 0128.S4 builds. Under decision 31 of 0128 its copies are written through this change's locking escrow writer (LH-5).
-- The escrow of checkpoint snapshots as pack sets, which [IC-6](../0131-incremental-checkpoint/change.md#ic-6-retention-garbage-collection-erasure-and-legal-hold) of 0131 ("Legal-hold escrow.") defines for the storage format that 0131 introduces (open decision O2).
+- The escrow of checkpoint snapshots as pack sets, which [IC-6](../0131-incremental-checkpoint/change.md#ic-6-retention-garbage-collection-erasure-and-legal-hold) of 0131 ("Legal-hold escrow.") defines for the storage format that 0131 introduces. Under decision 3, [0131.S6](../0131-incremental-checkpoint/steps.md#steps) closes the checkpoint half of F-12.8.51.
 - The billing of escrowed bytes, which [0121.S6](../0121-billing-resource-attribution/steps.md#steps) adds on the same escrow records.
 - The user-scope legal-hold preflight of erasure, which proposal 0094 corrected.
 
@@ -36,7 +36,7 @@ It leaves out:
 | Escrow record | The durable row in `legal_hold_escrow_records` (`legalholdescrow.Record`) that names an escrow object, its key, and its release state. Before LH-6 it also names a region. |
 | Escrow cause | **[design]** The hold that made a resource held: the hold of its session, or its own artifact-level hold. An escrow record lists its causes. |
 | Escrow release | The deletion of an escrow object and the marking of its record as released, by `legalholdescrow.Releaser` when a hold is cleared, with the audit event `legal_hold.escrow_released`. |
-| Object lock | A provider's per-object protection that refuses the deletion or overwrite of an object while it is set. This change uses the form that can be set and cleared, called a legal hold on S3 and MinIO (open decisions O4 and O5). |
+| Object lock | A provider's per-object protection that refuses the deletion or overwrite of an object while it is set. This change uses the form that can be set and cleared, called a legal hold on S3 and MinIO (decisions 5 and 6). |
 | Tenant hold lock | **[design]** The per-tenant lock of §12.8 sub-step 1, which a hold set, the Phase 3.5 enumeration, and the start of Phase 4 take. |
 
 ## Resource owners
@@ -84,7 +84,7 @@ On `main` at `e13b6d6d3`:
 
 ### LH-2 A hold set during tenant deletion
 
-Under the recommended option (b) of open decision O1:
+Under decision 2, which settled open decision O1 as option (b):
 
 - **The lock.** The tenant hold lock is a transaction-scoped Postgres advisory lock keyed by the tenant **[design]**. The hold-set handlers take it in shared mode in the transaction that sets the flag; the Phase 3.5 enumeration and the Phase 4 entry take it in exclusive mode.
 - **Phase 4 entry.** Phase 4 starts with a transaction that takes the lock, reads the active holds with the Phase 3.5 query, and compares them with the holds that Phase 3.5 recorded on the job (`BlockedHolds` and `OverriddenHolds`). When a hold is new, the job returns to `PhaseLegalHoldSegregation` in state `deleting`, and the next pass blocks it or, under an override, escrows it. Otherwise the transaction records on the job that Phase 4 has started **[design]**, and commits.
@@ -93,7 +93,7 @@ Under the recommended option (b) of open decision O1:
 
 ### LH-3 Escrow causes and release
 
-Under the recommended option (a) of open decision O3:
+Under decision 4, which settled open decision O3 as option (a):
 
 - An escrow record carries its causes: `cause_session` and `cause_artifact` **[design]**, booleans written by the migrator for each hold that it enumerated for the resource. An artifact held by its own hold and by its session's hold carries both.
 - `Releaser.ReleaseForSession` removes `cause_session` from the records of the session, and `ReleaseForArtifact` removes `cause_artifact` from the artifact's record. When a record has no cause left, the releaser releases it: it clears the object lock (LH-5), deletes the object, marks the record released, and emits `legal_hold.escrow_released`. A clear of a hold that caused no record changes nothing and reports `escrowReleased: 0`.
@@ -103,15 +103,15 @@ Under the recommended option (a) of open decision O3:
 
 ### LH-4 What the escrow of a held session contains
 
-Under the recommended option (b) of open decision O2:
+Under decision 3, which settled open decision O2 as option (b):
 
 - The escrow of a held session includes the session's transcript: Phase 3.5 reads the session's transcript rows, seals them as one JSON envelope under the escrow KEK, as sub-step 3 does for audit-log rows, and writes them as the escrow object `legal-hold-escrow/{original_tenant_id}/session_transcript/{sessionId}` **[design]**, with its own escrow record and cause.
-- The checkpoint rows of a held session are escrowed by 0131.S6 under IC-6 **Legal-hold escrow.**, which records the snapshot's row with the packs it references. Until 0131.S6 lands, the override escrows a held session's catalog artifacts and transcript, and §12.8 states that its checkpoint metadata is not escrowed.
+- The checkpoint rows of a held session are escrowed by [0131.S6](../0131-incremental-checkpoint/steps.md#steps) under IC-6 **Legal-hold escrow.**, which records the snapshot's row with the packs it references; 0131.S6 lists `F-12.8.51 (part)` in its `closes` for that half. Until 0131.S6 lands, the override escrows a held session's catalog artifacts and transcript, and §12.8 states that its checkpoint metadata is not escrowed. 0131.S6 removes that statement when it lands.
 - The transcript is read before Phase 4 deletes it, so its escrow sits in Phase 3.5 with the artifacts, under the tenant hold lock.
 
 ### LH-5 The object lock on escrow objects
 
-Under the recommended options (a) of open decisions O4 and O5:
+Under decisions 5 and 6, which settled open decisions O4 and O5 as options (a):
 
 - §12.8 sub-step 3 states that the escrow bucket has object locking enabled, that the escrow writer sets a legal-hold lock on each escrow object as it writes it, and that the releaser clears the lock before it deletes the object. The `COMPLIANCE` retention and the `retain-until-hold-release` tag are removed from the text.
 - Each backend that can serve the escrow store provides the lock in its own package: `miniostore` and `s3` through the S3 object-lock legal hold, `gcs` and `azureblob` through their providers' equivalent per-object holds, each confirmed against the provider's documentation before it is built ("Validation owed"). Each exposes `SetLegalHold(uri, on bool) error` and `CheckLockEnabled(ctx) error` **[design]** through an interface in `pkg/blobstore` that only the escrow store asserts.
@@ -137,10 +137,10 @@ A tenant `acme` has session `s1` under a session hold and artifact `a7` of sessi
 ## Limits, and alternatives rejected
 
 - **A credential with lock rights can still delete.** The releaser needs the right to clear a lock, so the escrow store's own credential can clear it and delete. The lock refuses deletion by a principal without that right and by a release that has no cause left to clear. A deployer who needs more separates the clear right into a role that only the releaser path uses.
-- **Checkpoint metadata before 0131.S6.** Under O2 (b), the override does not escrow a held session's checkpoint metadata until 0131.S6 lands.
-- **A hold refused during Phase 4.** Under O1 (b), a hold requested after Phase 4 starts is refused rather than honoured, because some of the tenant's data may already be deleted. The refusal tells the requester.
-- **Rejected: a `COMPLIANCE` retention period.** It cannot be released when the hold clears, so the escrow would outlive the hold by up to the retention period (O4 (c)).
-- **Rejected: an escrow on a backend with no lock.** It would leave the immutability of §12.8 unmet with no signal (O5 (b)).
+- **Checkpoint metadata before 0131.S6.** Under decision 3, the override does not escrow a held session's checkpoint metadata until 0131.S6 lands.
+- **A hold refused during Phase 4.** Under decision 2, a hold requested after Phase 4 starts is refused rather than honoured, because some of the tenant's data may already be deleted. The refusal tells the requester.
+- **Rejected: a `COMPLIANCE` retention period.** It cannot be released when the hold clears, so the escrow would outlive the hold by up to the retention period (O4 (c), not taken under decision 5).
+- **Rejected: an escrow on a backend with no lock.** It would leave the immutability of §12.8 unmet with no signal (O5 (b), not taken under decision 6).
 
 ## Specification and non-specification changes
 
@@ -154,7 +154,7 @@ The build steps edit these statements; this records step edits no `spec/` file.
 | §12.8 **Legal hold interaction during deletion** and the Phase 3.5 and Phase 4 rows of **Tenant deletion lifecycle.** | The tenant hold lock, the Phase 4 entry check and the return to Phase 3.5, and the refusal of a hold set after Phase 4 starts. | 0186.S1 |
 | [§15.1 REST API](../../spec/15_external-api-surface.md#151-rest-api) **Error code catalog** | `TENANT_NOT_ACTIVE` names the refused hold set, with `details.phase`. | 0186.S1 |
 | §12.8 sub-steps 3 and 4 and **Legal hold.** | Escrow causes, the release of a record whose last cause is cleared, and the `escrowReleased` count of a clear. | 0186.S2 |
-| §12.8 sub-step 3 | The transcript of a held session in the escrow, and the checkpoint metadata that waits on 0131.S6. | 0186.S3 |
+| §12.8 sub-step 3 | The transcript of a held session in the escrow, and the statement that the override does not escrow a held session's checkpoint metadata until 0131.S6 lands, which 0131.S6 removes (decision 3). | 0186.S3 |
 | §12.8 sub-step 3, [§17.9.4](../../spec/17_deployment-topology.md#1794-cloud-object-storage-lifecycle-requirements), and [§17.6](../../spec/17_deployment-topology.md#176-packaging-and-installation) preflight | The object lock, the lock-enabled escrow bucket, the startup refusal, and the preflight check. | 0186.S4 |
 | §12.8 **`--acknowledge-hold-override` admin action (tenant scope).** and sub-steps 2 to 4; §11.7's list of residency gates (its escrow entry); §15.1 `LEGAL_HOLD_ESCROW_REGION_UNRESOLVABLE` and the force-delete route's text; §16.1, §16.5, §16.7, and §16.8 (`lenny_legal_hold_escrow_region_unresolvable_total`, `LegalHoldEscrowResidencyViolation`, `legal_hold.escrow_region_resolved`, and the `legal_hold.escrowed` fields); §17.6 "Legal-hold escrow per-region coverage"; §24.10 `lenny-ctl admin tenants force-delete`; §25.11 **Error Codes** and **Audit Events**, and §25's force-delete action tool | One escrow store, `storage.legalHoldEscrow`, the KEK `platform:legal_hold_escrow`, `LEGAL_HOLD_ESCROW_UNRESOLVABLE`, the counter and alert that replace the region ones, the removed event and column, and the preflight row for one store (LH-6). | 0186.S5 |
 
@@ -190,8 +190,10 @@ The change writes a terminal state (an escrow record's release) and moves the te
 | :-- | :-- | :-- |
 | `unit` | The override without a justification answers `400 VALIDATION_ERROR` naming the field. | LH-1 |
 | `unit` | The Phase 4 entry table: no new hold, a new session hold, a new artifact hold, a hold cleared since Phase 3.5, and each with and without an override; the return to Phase 3.5 and the start mark. | LH-2 |
+| `unit` | A session hold set and an artifact hold set after the Phase 4 start mark answer `403 TENANT_NOT_ACTIVE` with `details.state` `deleting` and `details.phase` `delete_data`, and set no flag; a clear after the mark is accepted. | LH-2 |
 | `unit` | The release table: a session clear, an artifact clear, a clear of a hold that caused nothing, a record with both causes cleared in each order, a repeated clear, and a fault after the commit and before the deletion. | LH-3 |
 | `unit` | The transcript envelope seals and opens under the escrow KEK, and an empty transcript writes an empty envelope. | LH-4 |
+| `unit` | `blobescrow.NewStore` refuses an escrow store whose backend does not provide the lock interface (the in-memory and filesystem stores) and one whose `CheckLockEnabled` fails, with an error naming the escrow bucket; with no escrow bucket configured, the gateway starts and the override fails closed. The preflight check of the escrow bucket reports the same two failures. | LH-5 |
 | `component` | Each backend's lock against its container (MinIO, and the GCS and Azure emulators where they implement the hold): a delete is refused while the lock is set and succeeds after it is cleared; `CheckLockEnabled` fails on a bucket without locking. | LH-5 |
 | `integration` | A forced deletion on the compose stack with held sessions and artifacts: the escrow holds the transcripts and the artifacts, each object locked, and Phase 4 leaves them. | LH-3, LH-4, LH-5 |
 | `load_local` | A hold set racing the Phase 4 entry across two gateway replicas and the controller, under `-race`: every hold set before the mark is escrowed or blocks the job, and every set after it is refused. | LH-2 |
