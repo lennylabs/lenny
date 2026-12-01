@@ -1,9 +1,10 @@
 ---
 id: CHGWPOD-I2
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0131.S7
 ---
 
 # Agent pod eviction does not trigger a checkpoint
@@ -24,6 +25,4 @@ An agent pod's preStop hook does not signal its coordinating replica, so an evic
 
 ## Suggested resolution
 
-The row deferred the work to step R16, "Eviction, the holder path", of `gateway-runtime-comms-remediation.md`.
-
-The mechanism survives into the target state: 0118 ("PL-5") and 0131 ("IC-7") keep the eviction checkpoint, and 0131.S7 changes only its budget. No member step builds the trigger. The pod-to-gateway signal is CHPODGW-I1 and CHPODGW-I2.
+Step 0131.S7 of change 0131 builds the trigger and the eviction checkpoint it drives, under the owner's decision D33 of change 0131, 2026-11-30 (IC-7, **Eviction trigger (D33).**). The preStop hook signals the pod's coordinating replica on `CH-ADAPTEREVENTS` through the adapter, and that replica drives the eviction checkpoint of each slot's session on `CH-CHECKPOINT` under its held lease, within `evictionCheckpointCapSeconds` per slot. 0131.S7 depends on 0145.S1, which builds the gateway's `CH-ADAPTEREVENTS` consumer. How the signal reaches the coordinating replica of a session that the stream's holder does not coordinate is open decision D40 of change 0131. CHPODGW-I2 records the signal's producer and CHPODGW-I1 its consumer, which the same step closes.
