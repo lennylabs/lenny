@@ -1023,7 +1023,8 @@ func blockerDomainRoot(t *testing.T) string {
 		"- **Status:** Approved.\n"+
 			"### XX-1. A heading a proposal document declares\n"+
 			"### 4.2 YY-2: another heading a proposal document declares\n"+
-			"### R7. A heading spelled the way a plan spelled a step\n"), 0o644); err != nil {
+			"### R7. A heading spelled the way a plan spelled a step\n",
+	), 0o644); err != nil {
 		t.Fatalf("write proposal: %v", err)
 	}
 	return root
