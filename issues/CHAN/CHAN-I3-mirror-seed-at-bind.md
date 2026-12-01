@@ -1,9 +1,10 @@
 ---
 id: CHAN-I3
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0188.S4
 ---
 
 # The coordination mirror is not refreshed at bind
@@ -24,6 +25,4 @@ The mirror is refreshed only by the sweeper, so a barrier sent within one sweepe
 
 ## Suggested resolution
 
-The row deferred the work to step R13, "Bind-time coordinator resolution", of `gateway-runtime-comms-remediation.md`.
-
-R13, as re-derived on 2026-10-28, keeps a mirror refresh at bind and at the resume commit. The refresh adds a writer to `REG-COORDMIRROR`, so the specification edit lands before the code.
+Step 0188.S4 of [0188](../../changes/0188-coordination-generation-and-fences/change.md) closes it with F-10.1.35 (GC-6, open decision O4): under the recommended option, the barrier's target lister reads each session's generation and pod assignment from the session row for each mirror row it lists, and the Sweeper stays the mirror's only writer. Under option (b) the session server writes the mirror at bind and at the resume commit, and §28.3 gains that writer. The claim-register row deferred the work to step R13 of `gateway-runtime-comms-remediation.md`, which no longer carries it.
