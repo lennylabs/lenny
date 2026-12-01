@@ -1,5 +1,5 @@
 ---
-id: WPC-I1
+id: WPC-I2
 status: open
 kind: build-gap
 severity: low
