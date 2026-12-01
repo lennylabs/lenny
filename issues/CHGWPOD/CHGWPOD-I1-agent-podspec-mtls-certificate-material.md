@@ -1,9 +1,10 @@
 ---
 id: CHGWPOD-I1
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0189.S2
 ---
 
 # Agent pod spec carries no mTLS certificate material
@@ -25,6 +26,4 @@ The agent pod receives no certificate material for the mTLS connection the card 
 
 ## Suggested resolution
 
-The row deferred the work to step R14, "Agent-pod mTLS client identity", of `gateway-runtime-comms-remediation.md`.
-
-No member change plans it. 0127 ("Transport security") states that its hops do not depend on R14.
+Step 0189.S2 of [`0189-in-cluster-tls-identities`](../../changes/0189-in-cluster-tls-identities/change.md) (TI-1) has the controller create a cert-manager `Certificate` for each agent pod with an owner reference to the pod, mounts the resulting Secret into the adapter container only, renders the adapter's TLS flags with its paths, and stamps `lenny.dev/cert-not-after` from the issued certificate. The claim register row deferred this work to step R14 of `gateway-runtime-comms-remediation.md`, which 0189 replaces.

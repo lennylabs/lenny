@@ -1,9 +1,10 @@
 ---
 id: CHGWPOD-I4
-status: open
+status: planned
 kind: build-gap
-severity: medium
+severity: high
 requirements: []
+change: 0188.S3
 ---
 
 # Attach does not check the coordination generation
@@ -25,4 +26,4 @@ requirements: []
 
 ## Suggested resolution
 
-The row deferred the work to step R16, "Eviction, the holder path", of `gateway-runtime-comms-remediation.md`.
+Step 0188.S3 of [0188](../../changes/0188-coordination-generation-and-fences/change.md) closes it with F-10.1.22 (GC-3): the adapter client stamps the generation on every `AttachRequest` frame, and the adapter checks each frame through the pod's generation check helper that step 0188.S2 builds, so a frame from a replica that a fence superseded is refused with `FailedPrecondition` and `GENERATION_STALE` even on a stream opened before the fence. A `contract` test covers the refusal, and a `chaos` test sends a stale replica's frames after a fence. The claim-register row deferred the work to step R16 of `gateway-runtime-comms-remediation.md`, which no longer carries it.

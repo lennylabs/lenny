@@ -1,9 +1,10 @@
 ---
 id: CHGWPOD-I3
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0189.S2
 ---
 
 # Agent pod has no mTLS client identity
@@ -24,6 +25,4 @@ The adapter presents no client identity on the gateway-to-pod connection. The sa
 
 ## Suggested resolution
 
-The row deferred the work to step R14, "Agent-pod mTLS client identity", of `gateway-runtime-comms-remediation.md`.
-
-No member change plans it. CHGWPOD-I1 records the certificate material the identity needs.
+Step 0189.S2 of [`0189-in-cluster-tls-identities`](../../changes/0189-in-cluster-tls-identities/change.md) (TI-2) renders the adapter's TLS flags, so the adapter serves `LNK-POD-GRPC` with its certificate and presents it as its client certificate on `LNK-GWCONTROL`, and has the gateway's dial to a pod expect that pod's pool and name. CHGWPOD-I1 records the certificate the identity needs, and the same step closes it. The `CH-LLMPROXY` half of the gap leaves with the LLM proxy in 0133.S2 (CHEGRESS-I2). The claim register row deferred this work to step R14 of `gateway-runtime-comms-remediation.md`, which 0189 replaces.

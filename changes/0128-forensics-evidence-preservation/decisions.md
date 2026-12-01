@@ -48,6 +48,8 @@ FE-3 copies held items to the region's escrow bucket through `storage.regions.<r
 
 **Recommendation: (a)**, for the escrow client alone, because FE-3 cannot meet FP4 without it.
 
+Since 2026-11-30, [`0186-legal-hold-and-escrow`](../0186-legal-hold-and-escrow/change.md) takes F-12.8.63: its step 0186.S4 builds an object lock on escrow objects in each backend's package, under the owner's answer of 2026-11-30 "D1-D9: ok if you think these don't belong in other existing changes". This question keeps F-12.8.52 and, under (a), whether a security-hold copy carries that lock.
+
 Blocks: 0128.S4.
 
 **O6. How the two-person rule of decision 12 selects regulated tenants and covers capture reads** (raised by the M3 readiness review, 2026-11-19; sources: 0128-F8).

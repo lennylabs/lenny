@@ -23,8 +23,9 @@ The design is in [IC-2](change.md#ic-2-storage-format).
 - status: Planned
 - aliases: [IC-3]
 - lanes: [specification, code, documentation]
+- depends-on: [0188.S2]
 
-The design is in [IC-3](change.md#ic-3-checkpoint-stream).
+The design is in [IC-3](change.md#ic-3-checkpoint-stream). Under D31 (a), the `Checkpoint` stream's generation fence (CHGWPOD-I7) calls the pod's generation check helper that [0188.S2](../0188-coordination-generation-and-fences/steps.md#steps) builds, so the step depends on it.
 
 ### 0131.S4 Catalog, reference closure, and quota
 - status: Planned
@@ -37,9 +38,9 @@ The design is in [IC-4](change.md#ic-4-catalog-reference-closure-and-quota). Its
 - status: Planned
 - aliases: [IC-5]
 - lanes: [specification, code, documentation]
-- depends-on: [0131.S2, 0131.S4, 0145.S2, 0145.S3]
+- depends-on: [0131.S2, 0131.S4, 0145.S2, 0145.S3, 0188.S2]
 
-The design is in [IC-5](change.md#ic-5-restore-derive-download-and-seal). A restore reads packs of the IC-2 format that the IC-4 catalog names, and writes a slot's trees through the broker of 0145.S2. The order against 0153.S4, which builds `restore-complete`, is open decision D27.
+The design is in [IC-5](change.md#ic-5-restore-derive-download-and-seal). Under D31 (a), the `Resume` generation fence (CHGWPOD-I13) calls the pod's generation check helper that [0188.S2](../0188-coordination-generation-and-fences/steps.md#steps) builds, so the step depends on it. A restore reads packs of the IC-2 format that the IC-4 catalog names, and writes a slot's trees through the broker of 0145.S2. The order against 0153.S4, which builds `restore-complete`, is open decision D27.
 
 ### 0131.S6 Retention, garbage collection, erasure, and legal hold
 - status: Planned
