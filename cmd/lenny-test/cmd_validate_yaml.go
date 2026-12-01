@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -646,9 +647,15 @@ func openItemIDs(root string) map[string]bool {
 // step has closed. The records under issues/closed/, the README, and
 // the generated index are left out. A record whose front matter is
 // missing, unparseable, or silent on the id or the status declares no
-// open item, so a blocker naming it fails closed.
+// open item, so a blocker naming it fails closed. A record counts only
+// when its id is <CODE>-I<n> for the directory that holds it and its
+// file name starts with that id and a hyphen, as issues/README.md names
+// records, and only when no record under issues/closed/ carries the
+// same id, so a misnamed copy or a record left behind by a move cannot
+// keep a blocker resolving.
 func openIssueIDs(root string) map[string]bool {
 	out := map[string]bool{}
+	closed := closedIssueIDs(root)
 	codes, err := os.ReadDir(filepath.Join(root, "issues"))
 	if err != nil {
 		return out
@@ -679,11 +686,44 @@ func openIssueIDs(root string) map[string]bool {
 				continue
 			}
 			id := strings.TrimSpace(fm.ID)
-			if id == "" {
+			if id == "" || !issueIDPattern.MatchString(id) || !strings.HasPrefix(id, code.Name()+"-I") ||
+				!strings.HasPrefix(rec.Name(), id+"-") || closed[id] {
 				continue
 			}
 			if fm.Status == "open" || fm.Status == "planned" {
 				out[id] = true
+			}
+		}
+	}
+	return out
+}
+
+// issueIDPattern matches an issue identifier, <CODE>-I<n>.
+var issueIDPattern = regexp.MustCompile(`^[A-Z][A-Z0-9]*-I[0-9]+$`)
+
+// closedIssueRecordName matches the file name of an issue record and
+// captures its identifier.
+var closedIssueRecordName = regexp.MustCompile(`^([A-Z][A-Z0-9]*-I[0-9]+)-.*\.md$`)
+
+// closedIssueIDs returns the identifiers named by the file names of the
+// records under issues/closed/<CODE>/.
+func closedIssueIDs(root string) map[string]bool {
+	out := map[string]bool{}
+	codes, err := os.ReadDir(filepath.Join(root, "issues", "closed"))
+	if err != nil {
+		return out
+	}
+	for _, code := range codes {
+		if !code.IsDir() {
+			continue
+		}
+		records, err := os.ReadDir(filepath.Join(root, "issues", "closed", code.Name()))
+		if err != nil {
+			continue
+		}
+		for _, rec := range records {
+			if m := closedIssueRecordName.FindStringSubmatch(rec.Name()); m != nil && !rec.IsDir() {
+				out[m[1]] = true
 			}
 		}
 	}

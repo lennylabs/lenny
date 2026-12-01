@@ -989,12 +989,13 @@ func TestEveryBlockerOfTheTrackedRegistersResolves(t *testing.T) {
 	root := repoRoot()
 	rules := repoRegisterRules(root)
 	issues := openIssueIDs(root)
-	if len(issues) == 0 {
-		t.Skip("not-yet-applicable: the tracked tree carries no open or planned issue")
+	body, err := os.ReadFile(filepath.Join(root, "tests", "registers", "exceptions-deployment-boundary.yaml"))
+	if err != nil {
+		t.Fatalf("read the deployment-boundary register: %v", err)
 	}
-	for id := range issues {
-		if !rules.resolvesBlocker(id) {
-			t.Errorf("a blocker naming the open issue %s must resolve", id)
+	for _, m := range regexp.MustCompile(`(?m)^\s*blocker:\s*"?([^"\s#]+)`).FindAllStringSubmatch(string(body), -1) {
+		if !issues[m[1]] {
+			t.Errorf("the deployment-boundary blocker %s names no open or planned issue", m[1])
 		}
 	}
 	// The expiry rule is pinned to a date before every tracked expiry, so
@@ -1192,4 +1193,26 @@ entries:
 `)
 	expectFail(t, checkRegister("register", path, nil, repoRegisterRules(root)),
 		"R7", "does not resolve to an open item")
+}
+
+// TestOpenIssueIDsRefusesMisnamedAndClosedRecords pins that a record
+// counts only under its own code directory and file name, and that a
+// record left open beside a closed record of the same id does not count.
+func TestOpenIssueIDsRefusesMisnamedAndClosedRecords(t *testing.T) {
+	root := t.TempDir()
+	writeIssueRecord(t, root, "POOL", "POOL-I3-open.md", "id: POOL-I3\nstatus: open\n")
+	writeIssueRecord(t, root, "GATE", "GATE-I99-copy.md", "id: POOL-I5\nstatus: open\n")
+	writeIssueRecord(t, root, "POOL", "POOL-I6-other.md", "id: POOL-I7\nstatus: open\n")
+	writeIssueRecord(t, root, "POOL", "POOL-I8-left.md", "id: POOL-I8\nstatus: open\n")
+	writeIssueRecord(t, root, "POOL", "R12-step.md", "id: R12\nstatus: open\n")
+	writeIssueRecord(t, root, filepath.Join("closed", "POOL"), "POOL-I8-left.md", "id: POOL-I8\nstatus: closed\nclosed: fixed\n")
+	got := openIssueIDs(root)
+	if !got["POOL-I3"] {
+		t.Errorf("POOL-I3 is an open record under its own name and must count")
+	}
+	for _, id := range []string{"POOL-I5", "POOL-I7", "POOL-I8", "R12"} {
+		if got[id] {
+			t.Errorf("%s must not count as an open issue", id)
+		}
+	}
 }
