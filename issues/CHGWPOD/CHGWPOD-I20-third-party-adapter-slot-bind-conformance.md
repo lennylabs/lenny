@@ -1,9 +1,10 @@
 ---
 id: CHGWPOD-I20
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0139.S1
 ---
 
 # No conformance harness runs the slot-bind rules against a third-party adapter
@@ -24,6 +25,6 @@ The project runs the slot-bind rules against its own adapter only.
 
 ## Suggested resolution
 
-Open decision O26 of [`0139-runtime-protocol`](../../changes/0139-runtime-protocol/decisions.md#open-decisions) decides whether a third-party runtime adapter is still supported after `0118-agent-pod-layout`. Under its option (a), the recommendation, §15.4 drops the statement that the bind attempt token contract is normative for a third-party adapter, and this issue closes as that deletion. Under its option (b), a contract harness drives the slot-bind rules of §4.7.1 over gRPC against an adapter binary, and this issue closes with it. Step 0139.S1 lists the issue under `closes` once O26 is settled.
+Decision D18 of [`0139-runtime-protocol`](../../changes/0139-runtime-protocol/decisions.md#decisions) settled open decision O26 on 2026-11-30 as option (a), in the owner's words "C3 (0139 O26): No (option (a))": a third-party runtime adapter is not supported after `0118-agent-pod-layout`. Step 0139.S1 confirms that no pool, runtime, or chart value lets an operator replace the adapter container, deletes the statement of §15.4 that the bind attempt token contract is normative for a third-party adapter, and closes this issue as that deletion. The contract stays the statement of Lenny's own adapter, against which the project already runs the rules. If the step finds a value that lets an operator replace the adapter container, the issue stays open and the step raises the finding as an open decision of 0139.
 
 0138's conformance kit (0138.S5) covers client-facing protocol adapters rather than the runtime adapter.

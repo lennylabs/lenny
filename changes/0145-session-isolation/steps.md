@@ -207,7 +207,7 @@ us-west-2, one `m8i.2xlarge` x86_64 node with nested virtualization, Amazon Linu
 - status: Planned
 - aliases: [SI-A, SI-1, SI-2, SI-4, SI-7]
 - lanes: [specification, code, documentation]
-- depends-on: [0118.S1, 0118.S3, 0119.S1, 0119.S2]
+- depends-on: [0118.S1, 0118.S3, 0119.S1, 0119.S2, 0188.S2 (part)]
 - closes: [T-4.7.5, CHPODGW-I3, NAMING-I1, F-5.2.60, F-5.2.55 (part), F-5.2.45 (part), T-6.2.3 (part), F-10.1.20 (part)]
 
 Slot containers, per-slot names for runtime and tool connections, two-way checks, the listener drain, the adapter's per-slot not-live state ("SI-4"), the recorded slot count, per-slot credentials and manifests, the per-slot canary check of the start-up order, and the webhook rules. [0118.S4](../0118-agent-pod-layout/steps.md#steps) renders the per-slot volumes that the slot containers mount and the canary order, and this step and that rendering are built on one shared branch (O17, D40). Who adds `spec.slotCount` is O19, and whether this step is split is O23.
@@ -236,6 +236,8 @@ Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this st
 It writes one manifest per slot with its own `connectionNonce` in place of `mcpNonce` ("SI-7") under manifest version 1, with the matching change to the runtime SDKs and `pkg/runtimekit`, as [RP-6](../0139-runtime-protocol/change.md#rp-6-what-the-adapter-enforces), **The version 2 field set and where each change lands.**, orders it; [0139.S1](../0139-runtime-protocol/steps.md#steps) raises the version to 2 afterwards.
 
 RP's tool connections follow this step. They land in RP-B ([0139.S2](../0139-runtime-protocol/steps.md#steps)).
+
+The part of this step that refuses a second `CH-ADAPTEREVENTS` stream, and the slot registry's refusal of a fence for a session it does not hold bound, carry the refusal reasons that [0188.S2](../0188-coordination-generation-and-fences/steps.md#steps) adds (0188 open decision O3), so that part waits on 0188.S2 and the rest of the step can land first.
 
 ### 0145.S2 Supervisor file-descriptor broker
 - status: Planned

@@ -9,8 +9,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | State | Steps |
 | :-- | --: |
 | Ready | 5 |
-| Waiting on decisions | 42 |
-| Blocked | 168 |
+| Waiting on decisions | 49 |
+| Blocked | 182 |
 | Landed | 42 |
 | Cancelled | 6 |
 
@@ -64,7 +64,6 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0127.S11](0127-egress-and-git/steps.md#0127s11-egress-pki) | Egress PKI | Waiting on decisions | 0127 is `Draft` |
 | [0127.S9](0127-egress-and-git/steps.md#0127s9-egress-policy-objects) | Egress policy objects | Waiting on decisions | 0127 is `Draft` |
 | [0131.S2](0131-incremental-checkpoint/steps.md#0131s2-storage-format) | Storage format | Waiting on decisions | 0131 is `Draft` |
-| [0131.S3](0131-incremental-checkpoint/steps.md#0131s3-checkpoint-stream) | Checkpoint stream | Waiting on decisions | 0131 is `Draft` |
 | [0131.S4](0131-incremental-checkpoint/steps.md#0131s4-catalog-reference-closure-and-quota) | Catalog, reference closure, and quota | Waiting on decisions | 0131 is `Draft` |
 | [0131.S9](0131-incremental-checkpoint/steps.md#0131s9-removal-of-the-embedded-sigstop-checkpoint-path) | Removal of the embedded SIGSTOP checkpoint path | Waiting on decisions | 0131 is `Draft` |
 | [0132.S1](0132-llm-response-cache-removal/steps.md#0132s1-removal-of-the-llm-response-cache) | Removal of the LLM response cache | Waiting on decisions | 0132 is `Draft` |
@@ -99,6 +98,14 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0187.S2](0187-tenant-deletion-completeness/steps.md#0187s2-tenant-state-on-token-issuance-user-creation-and-request-driven-writes) | Tenant state on token issuance, user creation, and request-driven writes | Waiting on decisions | 0187 is `Draft` |
 | [0187.S3](0187-tenant-deletion-completeness/steps.md#0187s3-the-tables-that-phase-4-deletes) | The tables that Phase 4 deletes | Waiting on decisions | 0187 is `Draft` |
 | [0187.S4](0187-tenant-deletion-completeness/steps.md#0187s4-the-in-memory-checkpoint-metadata-store) | The in-memory checkpoint metadata store | Waiting on decisions | 0187 is `Draft` |
+| [0188.S1](0188-coordination-generation-and-fences/steps.md#0188s1-model-of-the-coordination-generation) | Model of the coordination generation | Waiting on decisions | 0188 is `Draft` |
+| [0189.S1](0189-in-cluster-tls-identities/steps.md#0189s1-gateway-dns-name-from-the-release-namespace) | Gateway DNS name from the release namespace | Waiting on decisions | 0189 is `Draft` |
+| [0191.S1](0191-upload-and-blob-routes/steps.md#0191s1-blob-read-authorization-and-the-reference-form) | Blob read authorization and the reference form | Waiting on decisions | 0191 is `Draft` |
+| [0191.S2](0191-upload-and-blob-routes/steps.md#0191s2-uploads-across-replicas) | Uploads across replicas | Waiting on decisions | 0191 is `Draft` |
+| [0192.S1](0192-postgres-through-the-transaction-pooler/steps.md#0192s1-rotation-lock-on-a-dedicated-connection) | Rotation lock on a dedicated connection | Waiting on decisions | 0192 is `Draft` |
+| [0192.S2](0192-postgres-through-the-transaction-pooler/steps.md#0192s2-deny-list-fallback-by-polling) | Deny-list fallback by polling | Waiting on decisions | 0192 is `Draft` |
+| [0192.S3](0192-postgres-through-the-transaction-pooler/steps.md#0192s3-pgbouncer-runbooks-and-pool-values) | PgBouncer runbooks and pool values | Waiting on decisions | 0192 is `Draft` |
+| [0193.S1](0193-wiring-reachability-gates/steps.md#0193s1-unreachable-surface-detector) | Unreachable-surface detector | Waiting on decisions | 0193 is `Draft` |
 | [0118.S1](0118-agent-pod-layout/steps.md#0118s1-removal-of-the-embedded-deployment-model) | Removal of the embedded deployment model | Blocked | 0119.S1, 0119.S2, 0131.S9 |
 | [0118.S2](0118-agent-pod-layout/steps.md#0118s2-removal-of-pre-launched-runtimes) | Removal of pre-launched runtimes | Blocked | 0118.S1 |
 | [0118.S3](0118-agent-pod-layout/steps.md#0118s3-renames-and-acknowledgesharedpod) | Renames and acknowledgeSharedPod | Blocked | 0119.S2 |
@@ -150,7 +157,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0130.S2](0130-gitlab-credential-addon/steps.md#0130s2-user-authored-merge-requests) | User-authored merge requests | Blocked | 0130.S1, 0130.S3, 0152.S3 |
 | [0130.S3](0130-gitlab-credential-addon/steps.md#0130s3-the-gitlab-deny-preset) | The gitlab-deny preset | Blocked | 0130.S1, 0151.S4, 0152.S3 |
 | [0131.S1](0131-incremental-checkpoint/steps.md#0131s1-capture-in-passes) | Capture in passes | Blocked | 0131.S2, 0131.S3, 0131.S4, 0145.S2, 0145.S3, 0118.S4 |
-| [0131.S5](0131-incremental-checkpoint/steps.md#0131s5-restore-derive-download-and-seal) | Restore, derive, download, and seal | Blocked | 0131.S2, 0131.S4, 0145.S2, 0145.S3 |
+| [0131.S3](0131-incremental-checkpoint/steps.md#0131s3-checkpoint-stream) | Checkpoint stream | Blocked | 0188.S2 |
+| [0131.S5](0131-incremental-checkpoint/steps.md#0131s5-restore-derive-download-and-seal) | Restore, derive, download, and seal | Blocked | 0131.S2, 0131.S4, 0145.S2, 0145.S3, 0188.S2 |
 | [0131.S6](0131-incremental-checkpoint/steps.md#0131s6-retention-garbage-collection-erasure-and-legal-hold) | Retention, garbage collection, erasure, and legal hold | Blocked | 0131.S4 |
 | [0131.S7](0131-incremental-checkpoint/steps.md#0131s7-size-limits-and-drain-budgets) | Size limits and drain budgets | Blocked | 0145.S1 |
 | [0131.S8](0131-incremental-checkpoint/steps.md#0131s8-checkpoint-policy-interval-and-change-tracker) | Checkpoint policy, interval, and change tracker | Blocked | 0131.S1 |
@@ -194,7 +202,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0143.S2](0143-service-account-credentials/steps.md#0143s2-client-credentials-source) | Client credentials source | Blocked | 0143.S1, 0127.S2, 0127.S6; a part waits on 0148.S2 |
 | [0143.S3](0143-service-account-credentials/steps.md#0143s3-issuer-exchange-source) | Issuer exchange source | Blocked | 0143.S2, 0127.S4, 0142.S2; a part waits on 0142.S4 |
 | [0143.S4](0143-service-account-credentials/steps.md#0143s4-delivery-for-the-new-sources) | Delivery for the new sources | Blocked | 0143.S2, 0143.S3, 0151.S5, 0127.S4; a part waits on 0142.S4, 0151.S6 |
-| [0145.S1](0145-session-isolation/steps.md#0145s1-slot-containers) | Slot containers | Blocked | 0118.S1, 0118.S3, 0119.S1, 0119.S2 |
+| [0145.S1](0145-session-isolation/steps.md#0145s1-slot-containers) | Slot containers | Blocked | 0118.S1, 0118.S3, 0119.S1, 0119.S2; a part waits on 0188.S2 |
 | [0145.S2](0145-session-isolation/steps.md#0145s2-supervisor-file-descriptor-broker) | Supervisor file-descriptor broker | Blocked | 0145.S1, 0118.S4 |
 | [0145.S3](0145-session-isolation/steps.md#0145s3-asynchronous-worker-and-the-ch-supervise-protocol) | Asynchronous worker and the CH-SUPERVISE protocol | Blocked | 0145.S1, 0118.S4 |
 | [0145.S4](0145-session-isolation/steps.md#0145s4-resource-mapping-and-detection) | Resource mapping and detection | Blocked | 0145.S1, 0121.S1 |
@@ -267,6 +275,19 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0185.S3](0185-object-store-fixes/steps.md#0185s3-the-backup-object-store-probe) | The backup object-store probe | Blocked | 0185.S1 |
 | [0186.S3](0186-legal-hold-and-escrow/steps.md#0186s3-the-transcript-of-a-held-session-in-the-escrow) | The transcript of a held session in the escrow | Blocked | 0186.S2 |
 | [0187.S1](0187-tenant-deletion-completeness/steps.md#0187s1-every-phase-resumes-after-an-action-error) | Every phase resumes after an action error | Blocked | 0186.S1 |
+| [0188.S2](0188-coordination-generation-and-fences/steps.md#0188s2-fence-acceptance-refusal-classes-and-the-generation-floor) | Fence acceptance, refusal classes, and the generation floor | Blocked | 0188.S1 |
+| [0188.S3](0188-coordination-generation-and-fences/steps.md#0188s3-the-generation-check-on-every-request) | The generation check on every request | Blocked | 0188.S2, 0135.S1, 0146.S1 |
+| [0188.S4](0188-coordination-generation-and-fences/steps.md#0188s4-gateway-side-guards-the-coordination-lease-and-its-mirror) | Gateway-side guards, the coordination lease, and its mirror | Blocked | 0188.S2, 0146.S1 |
+| [0188.S5](0188-coordination-generation-and-fences/steps.md#0188s5-barrier-quiescence-against-operational-requests) | Barrier quiescence against operational requests | Blocked | 0188.S3, 0139.S2 |
+| [0189.S2](0189-in-cluster-tls-identities/steps.md#0189s2-agent-pod-certificates-and-the-adapters-identity) | Agent-pod certificates and the adapter's identity | Blocked | 0118.S4, 0189.S1 |
+| [0189.S3](0189-in-cluster-tls-identities/steps.md#0189s3-session-binding-of-forwarded-calls) | Session binding of forwarded calls | Blocked | 0189.S2 |
+| [0189.S4](0189-in-cluster-tls-identities/steps.md#0189s4-gateway-admin-api-tls-listener) | Gateway admin-API TLS listener | Blocked | 0133.S2 |
+| [0190.S1](0190-start-and-resume-retries/steps.md#0190s1-slot-retry-at-start-and-its-stop-condition) | Slot retry at start and its stop condition | Blocked | 0145.S1, 0137.S2 |
+| [0190.S2](0190-start-and-resume-retries/steps.md#0190s2-pre-attached-retry-on-the-one-call-creation) | Pre-attached retry on the one-call creation | Blocked | 0190.S1, 0145.S1, 0137.S2 |
+| [0190.S3](0190-start-and-resume-retries/steps.md#0190s3-the-claim-of-a-failed-resume-reservation) | The claim of a failed resume reservation | Blocked | 0145.S1, 0137.S2 |
+| [0193.S2](0193-wiring-reachability-gates/steps.md#0193s2-rpc-bijection) | RPC bijection | Blocked | 0193.S1 |
+| [0193.S3](0193-wiring-reachability-gates/steps.md#0193s3-default-values-parity-for-the-e2e-overlay) | Default-values parity for the e2e overlay | Blocked | 0193.S1 |
+| [0193.S4](0193-wiring-reachability-gates/steps.md#0193s4-test-double-honesty) | Test-double honesty | Blocked | 0193.S2 |
 | [0117.S14](0117-gateway-package-layout/steps.md#0117s14-session-row-package) | Session row package | Landed |  |
 | [0175.S1](0175-session-lifecycle-model/steps.md#0175s1-review-and-model-of-the-session-lifecycle) | Review and model of the session lifecycle | Landed |  |
 | [0175.S2](0175-session-lifecycle-model/steps.md#0175s2-the-paused-subtree-redesign-in-the-records-and-the-model) | The paused-subtree redesign in the records and the model | Landed |  |
@@ -329,7 +350,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0136](0136-placement/change.md) | Placement | `Draft` | 0 of 8 | 18 |
 | [0137](0137-pod-lifecycle-controller/change.md) | Pod lifecycle controllers | `Draft` | 1 of 5 | 5 |
 | [0138](0138-rest-only-client-api/change.md) | REST-only client API | `Draft` | 0 of 6 | 19 |
-| [0139](0139-runtime-protocol/change.md) | Runtime protocol | `Draft` | 0 of 3 | 29 |
+| [0139](0139-runtime-protocol/change.md) | Runtime protocol | `Draft` | 0 of 3 | 27 |
 | [0140](0140-runtime-revisions/change.md) | Runtime revisions | `Draft` | 0 of 3 | 15 |
 | [0141](0141-runtime-routing/change.md) | Runtime routing | `Draft` | 0 of 4 | 3 |
 | [0142](0142-security-oversight/change.md) | Security oversight for customers and the operator | `Draft` | 0 of 9 | 8 |
@@ -360,3 +381,9 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0185](0185-object-store-fixes/change.md) | Object-store fixes | `Draft` | 0 of 4 | 6 |
 | [0186](0186-legal-hold-and-escrow/change.md) | Legal hold and escrow | `Draft` | 0 of 4 | 5 |
 | [0187](0187-tenant-deletion-completeness/change.md) | Tenant deletion completeness | `Draft` | 0 of 4 | 6 |
+| [0188](0188-coordination-generation-and-fences/change.md) | Gateway–pod coordination generation and fences | `Draft` | 0 of 5 | 9 |
+| [0189](0189-in-cluster-tls-identities/change.md) | In-cluster TLS identities | `Draft` | 0 of 4 | 7 |
+| [0190](0190-start-and-resume-retries/change.md) | Start and resume retries | `Draft` | 0 of 3 | 7 |
+| [0191](0191-upload-and-blob-routes/change.md) | Upload and blob routes | `Draft` | 0 of 2 | 6 |
+| [0192](0192-postgres-through-the-transaction-pooler/change.md) | Postgres through the transaction-mode pooler | `Draft` | 0 of 3 | 5 |
+| [0193](0193-wiring-reachability-gates/change.md) | Wiring reachability gates | `Draft` | 0 of 4 | 5 |

@@ -1,9 +1,10 @@
 ---
 id: UPLOAD-I20
-status: open
+status: planned
 kind: build-gap
 severity: low
 requirements: []
+change: 0138.S6
 ---
 
 # The edge MCP client tools keep the upload token in the memory of one gateway replica

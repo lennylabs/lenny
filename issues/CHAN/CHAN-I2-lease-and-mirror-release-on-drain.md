@@ -1,9 +1,10 @@
 ---
 id: CHAN-I2
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0188.S4
 ---
 
 # A draining replica does not release coordination leases or mirror rows
@@ -23,6 +24,4 @@ A replica that drains closes its stores and leaves its leases to expire, so a se
 
 ## Suggested resolution
 
-The row deferred the work to step R16, "Eviction, the holder path", of `gateway-runtime-comms-remediation.md`.
-
-R16 recasts the item as the lease and mirror release at a terminal write. No member change plans it. The specification states no release on drain, so this issue first needs a decision on whether the release is required.
+Step 0188.S4 of [0188](../../changes/0188-coordination-generation-and-fences/change.md) closes it (GC-6, open decision O5): under the recommended option, the holder releases the lease and marks the mirror row released in the transaction of a terminal write, and a draining replica does the same for each session once its barrier checkpoint has ended, before it closes its stores, with §10.1.1, §10.1.7, §28.3, and §29.7 stating it. Under option (c) of O5 the issue closes as declined. The claim-register row deferred the work to step R16 of `gateway-runtime-comms-remediation.md`, which no longer carries it.
