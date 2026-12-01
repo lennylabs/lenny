@@ -53,14 +53,13 @@ Node tenancy and single-tenant pools. It depends on DR-5 (0147.S5) for owned poo
 
 Offerings, the admin API, the pool `placement` block, the routing check, owned-pool choice, and the reserved overlay. It applies `placement.reservedOverlay` to the reserved pods that 0147.S9 marks, because 0147.S9 renders no node placement for them, and it carries the overlay's tests that left 0147's `component` tier: a marked pod carries the template's overlay, and an overlay that names another class's taint or a `lenny.dev/tenant` key is refused at the template write. O11 records whether the field lands here or in an earlier step. It depends on RT-2's post-chain point, which 0141.S1 lands, and on DR-10 (0147.S9). It also adds the offering grant mirror of SO-4a (0142.S4) and the posture's `placementOffering` and `placementConfigured` fields of SO-2 (0142.S2).
 
-### 0136.S6 Placement requirements and region placement
+### 0136.S6 Placement requirements and the region affinity
 - status: Planned
 - aliases: [PM-F, PM-4, PM-7]
 - lanes: [specification, code, documentation]
-- depends-on: [0136.S5, 0141.S1, 0149.S1, 0142.S2]
-- closes: [T-12.8.7 (part)]
+- depends-on: [0136.S5, 0141.S1, 0149.S1, 0142.S2, 0194.S1]
 
-Placement requirements with `allowReusedPod`, `sessionIsolationLevel` fields, and region placement. It depends on RT-2 (0141.S1), on TS-1 (0149.S1), and on SO-2 (0142.S2) for the record, its write path, `weakeningDelaySeconds`, and the applier that activates an environment's pending relaxation from `environment_placement_versions`. Under O7 it adds the record's `placement` section and the posture's placement fields. 0150.S3 (TSS-C) lands the operator's placement settings as sources once 0136.S4 and 0136.S6 are in. Step 1 of PM-4's order, the runtime's isolation floor, and the check of the chosen revision's pod set read [RV-1 and RV-3](../0140-runtime-revisions/change.md#rv-1-revisions); of this step and the 0140 step that lands them, whichever lands second adds that case. It closes the part of T-12.8.7 that the post-chain residency check covers: `REGION_CONSTRAINT_VIOLATED` on every creation kind, delegation included, at the `contract` and `integration` tiers. Per-region storage routing is outside it and depends on O10.
+Placement requirements with `allowReusedPod`, `sessionIsolationLevel` fields, and the region affinity of PM-7 on agent pods and system components, which reads `platform.region` from [0194.S1](../0194-single-region-deployments/steps.md#steps). It depends on RT-2 (0141.S1), on TS-1 (0149.S1), and on SO-2 (0142.S2) for the record, its write path, `weakeningDelaySeconds`, and the applier that activates an environment's pending relaxation from `environment_placement_versions`. Under O7 it adds the record's `placement` section and the posture's placement fields. 0150.S3 (TSS-C) lands the operator's placement settings as sources once 0136.S4 and 0136.S6 are in. Step 1 of PM-4's order, the runtime's isolation floor, and the check of the chosen revision's pod set read [RV-1 and RV-3](../0140-runtime-revisions/change.md#rv-1-revisions); of this step and the 0140 step that lands them, whichever lands second adds that case. Under D27 it adds no post-chain residency check, and T-12.8.7 closes in [0194.S2](../0194-single-region-deployments/steps.md#steps), which removes the routing that finding asks to test.
 
 ### 0136.S7 Admission and named node agents
 - status: Planned
@@ -75,9 +74,9 @@ The placement rules of `lenny-pod-security` with its widened scope, the class an
 - status: Planned
 - aliases: [PM-6 (part)]
 - lanes: [specification, code, documentation]
-- depends-on: [0136.S7]
+- depends-on: [0136.S7, 0194.S1]
 
-The preflight checks of "PM-6", the continuous check in `lenny-ops` with its alerts and the drift drain, and the cluster-wide pod reads of `lenny-ops` that the check needs. The pass computes no quota figure itself: [0118.S6](../0118-agent-pod-layout/steps.md#steps) adds each pool's `diskQuota`, the `lenny_quota_agent_*` series, and `QuotaAgentUnavailable` to it.
+The preflight checks of "PM-6", among them the node region check of PM-7, the continuous check in `lenny-ops` with its alerts, `PlacementNodeRegionMismatch` among them, and the drift drain, and the cluster-wide pod reads of `lenny-ops` that the check needs. The pass computes no quota figure itself: [0118.S6](../0118-agent-pod-layout/steps.md#steps) adds each pool's `diskQuota`, the `lenny_quota_agent_*` series, and `QuotaAgentUnavailable` to it.
 
 ### Notes on the steps
 

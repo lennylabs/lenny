@@ -19,6 +19,16 @@ Lenny's core stays small and generic. A design adds a protocol-neutral hook in L
 - The specification defines no categories of runtime, such as coding, research, or chat, and keys no default or rule on one. A platform default applies to every runtime alike. A shipped reference runtime may describe its own defaults.
 - Describe the isolation profiles factually. Choosing a profile is the operator's decision, so no text calls runc (the `standard` profile) development-only, test-only, or unfit for production. State what runc shares (the host kernel), what it does not protect against (a kernel exploit), and the controls that bound the risk (node separation and user namespaces).
 
+## One region per deployment
+
+- A Lenny deployment runs in one region, which a deployment-level setting names. Lenny keeps no per-region stores, endpoints, keys, or backup pipelines, and it routes no tenant, session, or write by region.
+- Lenny checks that its workloads, its data, and its tenants are in the deployment's region. It refuses a tenant whose residency requirement names another region, and preflight confirms the region of the object store, Postgres, Redis, and KMS where the provider's API reports it, as the provider-code rule under "Keep the core small" allows.
+- Availability zones within the region remain supported.
+- Moving a tenant to another region is an export from one deployment and an import into another, outside Lenny.
+- The design that carries this rule, and the points the owner has still to settle (disaster-recovery copies in another region, the statement on zones, and tenant moves), are in [`changes/0194-single-region-deployments`](../../changes/0194-single-region-deployments/change.md).
+
+The owner's words, 2026-11-30: "I think we established that cross-region k8s clusters aren't really practical. So, realistically, one lenny deployment would live in a specific region. I don't think we need to worry about regions anymore (other than to make sure the data/workloads/tenant are running on the right region by maybe comparing a deployment's config value). This applies to everything in Lenny, not just data holds/escrows."
+
 ## No compatibility machinery
 
 Lenny has no deployments outside the project. A change adds no dual mode, legacy flag, or migration shim to preserve compatibility for an external user; it changes the interface and every caller. `code-best-practices.md` ("Configuration and compatibility") states the same rule for code.

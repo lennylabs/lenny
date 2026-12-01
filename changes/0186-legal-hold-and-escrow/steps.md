@@ -48,3 +48,11 @@ LH-4 of `change.md` under open decision O2, option (b). First §12.8 sub-step 3.
 LH-5 of `change.md`. First §12.8 sub-step 3, §17.9.4, and the §17.6 preflight. Then the lock interface in `pkg/blobstore`, each backend's implementation in its own package, the lock in `blobescrow` on write and its clear on release, the startup check in `cmd/lenny-gateway`, the escrow bucket in the chart's MinIO bucket Job with locking enabled, and the preflight check, with the component, `security`, and `e2e_kind` tests of "Tests". Then the security, multi-tenancy, and configuration pages and the residency runbook. Waits on open decisions O4 and O5 and on "Validation owed".
 
 When 0186.S3 has landed, the transcript's escrow object carries the lock too; when this step lands first, 0186.S3 writes its object through the locking writer.
+
+### 0186.S5 One escrow store
+- status: Planned
+- aliases: [LH-6]
+- lanes: [specification, code, documentation]
+- depends-on: []
+
+LH-6 of `change.md`, under decision 1. First the specification: §12.8's override paragraph and sub-steps 2 to 4, the escrow entry of §11.7's list of residency gates, `LEGAL_HOLD_ESCROW_UNRESOLVABLE` in §15.1 and §25.11, the counter, the alert, and the events in §16, the preflight row of §17.6, §24.10, and §25's force-delete action tool. Then the code: `pkg/legalholdescrow` with one store and no region, `cmd/lenny-gateway/legalholdescrow.go` and its flags, the controller's error, the classifier, the OCSF mapping, the metric, the alert, the preflight row, the chart's `storage.legalHoldEscrow`, and the migration that drops `escrow_region`, with the unit and `component` tests of "Tests". Then the configuration page, the renamed runbook, the override runbook, and the reference pages. It lands before [0128.S4](../0128-forensics-evidence-preservation/steps.md#steps), which copies security holds into the same store. [0194.S2](../0194-single-region-deployments/steps.md#steps) removes the rest of `storage.regions`; whichever of the two steps lands second removes the block from the chart. When 0186.S4 lands first, its chart Job already creates one bucket.

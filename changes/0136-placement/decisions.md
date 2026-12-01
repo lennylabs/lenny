@@ -2,7 +2,7 @@
 
 ## Open decisions
 
-The M3 readiness review of 2026-11-19 raised O9 to O18. O1 to O8 are settled and sit under "Decisions", in "Settled open decisions O1 to O8". The owner settled O12 and O13 on 2026-11-20 (D25 and D26), and they sit in "Settled open decisions O12 and O13".
+The M3 readiness review of 2026-11-19 raised O9 to O18. O1 to O8 are settled and sit under "Decisions", in "Settled open decisions O1 to O8". The owner settled O12 and O13 on 2026-11-20 (D25 and D26), and they sit in "Settled open decisions O12 and O13". The owner's decision of 2026-11-30 on single-region deployments settled O10 (D27), which sits in "Settled open decision O10".
 
 **O9. Where the removal of the T4 placement mechanism lands.**
 
@@ -12,15 +12,6 @@ The M3 readiness review of 2026-11-19 raised O9 to O18. O1 to O8 are settled and
 - (b) Move the removal into a step of this change that shares a branch with 0150.S3. The T4 label, taint, webhook, and `applyT4NodeIsolation` then stay beside the class rendering from 0136.S3 to 0136.S6, and T4 pods carry both the class and the T4 selectors and tolerations.
 
 **Recommendation: (a).** It matches 0150's `change.md`, D10, and the program's rule against transition modes, and the interval exists only on unreleased `main`. (b) needs both mechanisms to coexist over four steps, and no step states who makes them coexist. It blocks 0136.S7 and 0150.S3. The other change is [`0150-tenant-security-settings`](../0150-tenant-security-settings/decisions.md), whose O17 is the matching decision. (raised by the M3 readiness review, 2026-11-19; sources: 0136-F1)
-
-**O10. One residency region per deployment against per-region storage routing.**
-
-D24 and PM-7 **Residency across regions (D24).** state that a deployment serves one residency region and that every component of it runs there. [§12.8](../../spec/12_storage-architecture.md#128-compliance-interfaces) **Data residency** item 2 keeps the `StorageRouter`, which routes each residency tenant's Postgres, MinIO, and Redis writes to per-region backends from the `storage.regions` map, with per-region KMS, backups, and legal-hold escrow. This change edits item 1 only, so the target state holds two residency models. [`0150-tenant-security-settings`](../0150-tenant-security-settings/change.md) places the tenant key at `storage.regions.<region>.kmsEndpoint`, and [`0128-forensics-evidence-preservation`](../0128-forensics-evidence-preservation/change.md) reuses `storage.regions.<region>.legalHoldEscrow`.
-
-- (a) Keep per-region storage routing, and narrow PM-7 to state that the data stored through the Kubernetes API (pod specs, Secrets, and custom resources) stays in the control plane's region. A residency claim that covers that data needs the control plane in the tenant's region, and `storage.regions` stays for deployments that accept that limit.
-- (b) Retire per-region storage routing in favour of one deployment per region, through a change that edits §12.8, the backup and escrow paths, 0150, and 0128.
-
-**Recommendation: (a)** for v1, because (b) is a removal that no member change scopes. It blocks 0136.S6 and this change's edit of §12.8. The other changes are [`0150-tenant-security-settings`](../0150-tenant-security-settings/decisions.md) and [`0128-forensics-evidence-preservation`](../0128-forensics-evidence-preservation/decisions.md). (raised by the M3 readiness review, 2026-11-19; sources: 0136-F4)
 
 **O11. Which step lands the reserved overlay's field.**
 
@@ -110,6 +101,7 @@ The owner's decisions of 2026-11-12, worded as the decision brief records them.
 | D24 | **Residency across regions (2026-11-15).** The owner asked how region placement works and whether a Kubernetes cluster can span regions, and answered "ok, add to the placement design" to the research summary and the recommendation that residency needs one Lenny deployment per region. PM-7 **Residency across regions.** states the finding, the deployment model, and what a stretched cluster does and does not give. | PM-7 |
 | D25 | **Placement checks on a new pod (2026-11-20).** O12 settled as (a), question PR-A16 of the M3 readiness decision page: every claim of a new pod for an existing session reruns the offering and requirement checks with current values and updates `sessionIsolationLevel`. | PM-4 and 0136.S6 in a later revision |
 | D26 | **A pending version of `placementRequirements` (2026-11-20).** O13 settled as (a), question PR-A8 of the M3 readiness decision page: a pending version holds only the relaxed requirements, a later tightening of a pending requirement cancels that relaxation, an environment holds at most one pending version, and `If-Match` compares the active version. SO-2 of 0142 states the rule and PM-4 cites it. | PM-4 and 0136.S6 in a later revision |
+| D27 | **One region per deployment (2026-11-30).** The owner's words in chat: "I think we established that cross-region k8s clusters aren't really practical. So, realistically, one lenny deployment would live in a specific region. I don't think we need to worry about regions anymore (other than to make sure the data/workloads/tenant are running on the right region by maybe comparing a deployment's config value). This applies to everything in Lenny, not just data holds/escrows." It settles O10 as (b). A pool carries no region, the post-chain point and the owned-pool template copy check none, `REGION_CONSTRAINT_VIOLATED` leaves placement, and `dataResidencyRegion` leaves the placement requirements. Agent pods and system components require the deployment region, and preflight and the continuous check confirm the nodes' region. [`0194-single-region-deployments`](../0194-single-region-deployments/change.md) holds the deployment region, the tenant check, and the retirement of per-region routing. | PM-4, PM-5, PM-6, PM-7 |
 
 The related decisions of the same day that this design builds on: runc pools require `hostUsers: false` so each pod gets its own host UID range ([`0145-session-isolation`](../0145-session-isolation/change.md), cross-pod kernel UID sharing, option a); runc is described factually and `allowStandardIsolation` stays; the pod layout moved to [`0118-agent-pod-layout`](../0118-agent-pod-layout/change.md); Kata block-plain pools may set an `fsGroup` with a dedicated GID; and [`0150-tenant-security-settings`](../0150-tenant-security-settings/change.md) replaces `workspaceTier` with explicit tenant settings, including the tenant's node tenancy.
 
@@ -212,3 +204,16 @@ Under D18 a relaxation of an environment's `placementRequirements` is held as a 
 **Recommendation: (a)**, stated once in 0142's SO-2 and referenced from this change and from 0150. Once the owner settles it, PM-4 cites the rule as SO-2 states it rather than restating it. It blocks 0136.S6. The other changes are [`0142-security-oversight`](../0142-security-oversight/decisions.md) (its decision 40) and [`0150-tenant-security-settings`](../0150-tenant-security-settings/decisions.md) (its O14), which record the same question for their records. (raised by the M3 readiness review, 2026-11-19; sources: tenancy-security-C4)
 
 **Settled (2026-11-20): (a)** (D26), question PR-A8 of the M3 readiness decision page, whose option (a) is this option (a). A pending version holds only the relaxed requirements and is applied onto the active version at `effectiveAt`. A later tightening of a pending requirement cancels that relaxation. An environment has at most one pending version, and `If-Match` compares the active version. SO-2 of [`0142-security-oversight`](../0142-security-oversight/decisions.md) states the rule once as its decision 40, and PM-4 cites it. O14 of [`0150-tenant-security-settings`](../0150-tenant-security-settings/decisions.md) records the same answer, and the parts of 0150's broader option (a) that this wording does not state stay open there. The option not taken was (b), refusing every write while a relaxation is pending, except a cancel.
+
+### Settled open decision O10
+
+**O10. One residency region per deployment against per-region storage routing.**
+
+D24 and PM-7 **Residency across regions (D24).** state that a deployment serves one residency region and that every component of it runs there. [§12.8](../../spec/12_storage-architecture.md#128-compliance-interfaces) **Data residency** item 2 keeps the `StorageRouter`, which routes each residency tenant's Postgres, MinIO, and Redis writes to per-region backends from the `storage.regions` map, with per-region KMS, backups, and legal-hold escrow. This change edits item 1 only, so the target state holds two residency models. [`0150-tenant-security-settings`](../0150-tenant-security-settings/change.md) places the tenant key at `storage.regions.<region>.kmsEndpoint`, and [`0128-forensics-evidence-preservation`](../0128-forensics-evidence-preservation/change.md) reuses `storage.regions.<region>.legalHoldEscrow`.
+
+- (a) Keep per-region storage routing, and narrow PM-7 to state that the data stored through the Kubernetes API (pod specs, Secrets, and custom resources) stays in the control plane's region. A residency claim that covers that data needs the control plane in the tenant's region, and `storage.regions` stays for deployments that accept that limit.
+- (b) Retire per-region storage routing in favour of one deployment per region, through a change that edits §12.8, the backup and escrow paths, 0150, and 0128.
+
+**Recommendation: (a)** for v1, because (b) is a removal that no member change scopes. It blocks 0136.S6 and this change's edit of §12.8. The other changes are [`0150-tenant-security-settings`](../0150-tenant-security-settings/decisions.md) and [`0128-forensics-evidence-preservation`](../0128-forensics-evidence-preservation/decisions.md). (raised by the M3 readiness review, 2026-11-19; sources: 0136-F4)
+
+**Settled (2026-11-30): (b)** (D27). [`0194-single-region-deployments`](../0194-single-region-deployments/change.md) is the change that (b) names.
