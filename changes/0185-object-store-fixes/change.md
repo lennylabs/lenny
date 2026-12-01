@@ -1,6 +1,6 @@
 # Object-store fixes
 
-Status: `Draft`, revision 2, 2026-11-30. Program: [v1](../programs/v1.md).
+Status: `Draft`, revision 3, 2026-11-30. Program: [v1](../programs/v1.md).
 
 ## Problem
 
@@ -21,7 +21,7 @@ It leaves out:
 
 - A refactor of the backend interface: the optional `Copier`, `Presigner`, `Tombstoner`, `TenantPrefixDeleter`, and `Eraser` type assertions stay, and no registry table or capability declaration is added. The owner's answer of 2026-11-30 above rules out a change of that reach.
 - KMS backends (`pkg/kms/{aws,gcp,azure}`).
-- A replication driver for each cloud backend, unless the owner chooses option (b) of open decision O6.
+- A replication driver for each cloud backend, which decision 2 (O6 (a)) leaves out.
 - A Go job that replaces `charts/lenny/templates/minio-bucket-lifecycle-job.yaml`.
 - The object lock of the legal-hold escrow bucket (F-12.8.63), which [0186](../0186-legal-hold-and-escrow/change.md) carries in each backend's package.
 - The per-session delete on the S3, GCS, and Azure backends (ERASE-I36), which is a direct fix, and the upload unwind that misses `cataloging.Store` (F-12.5.34), which [0121.S4](../0121-billing-resource-attribution/steps.md#steps) carries.
@@ -35,7 +35,7 @@ It leaves out:
 | S3-compatible store | An object store that serves the S3 API at an endpoint other than AWS S3, such as Ceph RGW, SeaweedFS, or Garage. |
 | Path-style addressing | Requests that name the bucket in the URL path (`https://host/bucket/key`) rather than in the host name (`https://bucket.host/key`). Many S3-compatible stores serve only this form. |
 | Key-unavailable refusal | A write that the object store refuses because the tenant's KMS key is disabled, deleted, or unreachable. §12.5 **T4 per-tenant KMS key lifecycle.** item 2 requires the gateway to answer it with `CLASSIFICATION_CONTROL_VIOLATION`. |
-| Key-unavailable sentinel | The Go error that every backend wraps on a key-unavailable refusal. Today it is `blobstore.ErrClassificationControlViolation` (open decision O2). |
+| Key-unavailable sentinel | The Go error that every backend wraps on a key-unavailable refusal. It is `blobstore.ErrClassificationControlViolation`, today and under decision 2 (O2 (a)). |
 | Key-unavailable code check | **[design]** A function that each backend package exports, which reports whether an error code that the object store returned is one of that provider's key-unavailable codes. The checkpoint upload driver uses it for codes that the adapter reports from a signed grant. |
 | Backup object store | The bucket that the `lenny-ops` backup Jobs write to under §25.11, configured today by `--backup-minio-endpoint` and `--backup-minio-bucket`. |
 
@@ -66,7 +66,7 @@ On `main` at `e13b6d6d3`:
 
 ### OS-1 Endpoint and path style for the `s3` provider
 
-- The chart gains `objectStorage.s3.endpoint` (default empty) and `objectStorage.s3.usePathStyle` (default `false`) **[design]**, under open decision O1. An empty endpoint keeps the AWS SDK's endpoint resolution; a set endpoint is an absolute `https://` or `http://` URL.
+- The chart gains `objectStorage.s3.endpoint` (default empty) and `objectStorage.s3.usePathStyle` (default `false`) **[design]**, under decision 2 (O1 (a)). An empty endpoint keeps the AWS SDK's endpoint resolution; a set endpoint is an absolute `https://` or `http://` URL.
 - The gateway, `lenny-ops`, and the preflight Job gain `--object-storage-s3-endpoint` and `--object-storage-s3-use-path-style`, read from `LENNY_OBJECT_STORAGE_S3_ENDPOINT` and `LENNY_OBJECT_STORAGE_S3_USE_PATH_STYLE` **[design]**. Every template that renders the object-storage flags renders these two.
 - `providerflags.Options` gains `S3Endpoint` and `S3UsePathStyle`, and `resolveS3` passes them to `s3.Config`. `s3.New` sets the client's base endpoint when `Endpoint` is set, and applies `UsePathStyle` to both the client and the presign client, so a checkpoint grant is signed for the same host and path form as the gateway's own requests.
 - The settings apply only when `objectStorage.provider` is `s3`. Chart validation refuses a non-empty `objectStorage.s3.endpoint` with another provider **[design]**.
@@ -76,23 +76,23 @@ On `main` at `e13b6d6d3`:
 
 - Each backend package that talks to a provider (`miniostore`, `s3`, `gcs`, and `azureblob`) maps its provider's key-unavailable refusals onto the key-unavailable sentinel on every write path of a T4 tenant, `Put`, the copy paths, and the multipart paths, and fires `onKMSUnavailable`, as `miniostore` does today. The codes are read from the provider's error type inside the package; the step that builds this lists each provider's codes after checking them against the provider's documentation, and records the source and the date ("Validation owed").
 - Each of those packages exports a key-unavailable code check, `IsKeyUnavailableCode(code string) bool` **[design]**, over the same codes, as they appear in the error code of a failed request on a signed grant.
-- `providerflags.Resolve` returns the configured backend's check with the store, and the gateway wiring passes it to the checkpointer configuration. `uploadDriver.onFailed` calls the check in place of the `kms:` prefix match. A backend that signs no grants, such as the in-memory store, passes a check that answers false (open decision O3).
+- `providerflags.Resolve` returns the configured backend's check with the store, and the gateway wiring passes it to the checkpointer configuration. `uploadDriver.onFailed` calls the check in place of the `kms:` prefix match. A backend that signs no grants, such as the in-memory store, passes a check that answers false (decision 2, O3 (a)).
 - §12.5 item 2 states the classification without naming a provider's code: the gateway maps a rejection whose code the backend classifies as key-unavailable onto `CLASSIFICATION_CONTROL_VIOLATION`.
 
 ### OS-3 The backup object-store probe
 
-- The probe sends an authenticated `HeadBucket` for the backup bucket at the backup endpoint, with the backup credentials (open decision O4), through a function of the `s3` package **[design]**, so the probe works against MinIO and any S3-compatible store and keeps the S3 client inside that package. It honours the endpoint and path-style settings of OS-1 that apply to the backup store.
+- The probe sends an authenticated `HeadBucket` for the backup bucket at the backup endpoint, with the backup credentials (decision 2, O4 (a)), through a function of the `s3` package **[design]**, so the probe works against MinIO and any S3-compatible store and keeps the S3 client inside that package. It honours the endpoint and path-style settings of OS-1 that apply to the backup store.
 - A 200 answer is reachable. A 403, a 404, a TLS or connection error, or a timeout is unreachable, and the connectivity report carries the HTTP status or the error class. The 2-second timeout of §25.6 **Connectivity (`CheckConnectivity`):** applies.
-- The probe's key in the connectivity report and the readiness signal becomes `objectStore` **[design]**, and the flags become `--backup-object-store-endpoint` and `--backup-object-store-bucket`, read from `LENNY_BACKUP_OBJECT_STORE_ENDPOINT` and `LENNY_BACKUP_OBJECT_STORE_BUCKET` **[design]**, under open decision O5. The old names are removed with no alias, as "No compatibility machinery" in `.claude/rules/design-principles.md` states.
+- The probe's key in the connectivity report and the readiness signal becomes `objectStore` **[design]**, and the flags become `--backup-object-store-endpoint` and `--backup-object-store-bucket`, read from `LENNY_BACKUP_OBJECT_STORE_ENDPOINT` and `LENNY_BACKUP_OBJECT_STORE_BUCKET` **[design]**, under decision 2 (O5 (a)). The old names are removed with no alias, as "No compatibility machinery" in `.claude/rules/design-principles.md` states.
 - An empty endpoint reports the dependency as not configured, as today.
 
 ### OS-4 Replication of the artifact bucket
 
-Under the recommended option (a) of open decision O6:
+Under decision 2 (O6 (a)):
 
 - §25.11 **Replication mechanism.** states that a self-managed MinIO replicates to another MinIO cluster that runs a compatible version, through MinIO's bucket replication, which the gateway's replication driver configures, suspends, and measures. A deployment whose `objectStorage.provider` is a cloud provider uses that provider's native replication, which the deployer configures on the provider; Lenny configures, suspends, and measures nothing for it.
 - The §25.11 **Required Helm values** example of `minio.artifactBackup.target.endpoint` names a MinIO endpoint only.
-- The runtime residency preflight, the cross-region replication audit, the lag gauge `lenny_minio_replication_lag_seconds`, and its alerts keep their current statements, which concern the MinIO driver, apart from the per-region form and the source region, which 0194.S4 of [`0194-single-region-deployments`](../0194-single-region-deployments/change.md) replaces with one target compared with the deployment region under decision 1. §25.11 and §12.8 **Backup pipeline residency.** state that the deployer verifies the residency of a cloud provider's replication destination, because Lenny does not read that configuration.
+- The runtime residency preflight, the cross-region replication audit, the lag gauge `lenny_minio_replication_lag_seconds`, and its alerts keep their current statements, which concern the MinIO driver, apart from the per-region form and the source region, which 0194.S4 of [`0194-single-region-deployments`](../0194-single-region-deployments/change.md) replaces with one target compared with the deployment region under decision 1. §25.11 and §12.8 **Backup pipeline residency.** state that the deployer verifies the residency of a cloud provider's replication destination, because Lenny does not read that configuration. A target of the MinIO driver in another region than the deployment's is subject to the acknowledgement `minio.artifactBackup.target.acknowledgeCrossRegionTransfer` of [`0194-single-region-deployments`](../0194-single-region-deployments/decisions.md) decision 5 while a tenant or environment declares a `dataResidencyRegion`, and the documentation states that a cloud provider's replication into another region moves those tenants' data out of the deployment region.
 - When the configured destination does not accept MinIO's replication configuration, the driver's configure call fails and the gateway reports it through the existing replication status (`GET /v1/admin/artifact-replication/{region}/status`, which 0194.S4 shortens to `GET /v1/admin/artifact-replication/status`) and log; the step confirms the error that a non-MinIO destination returns and states it in the runbook.
 
 ## Worked example
@@ -105,7 +105,7 @@ A deployer runs Ceph RGW at `https://rgw.acme.internal:7480` and sets `objectSto
 - **S3-compatible stores differ.** The change makes the endpoint and the addressing configurable. It does not test every S3-compatible store; the tests run against MinIO in path-style mode, and AWS S3 runs in the owner's AWS validation.
 - **No cloud replication driver.** Under O6 (a), Lenny does not measure the replication lag of a cloud provider's replication, and its residency preflight does not cover it.
 - **Rejected: a backend interface with capabilities and a registry.** It would remove the optional type assertions that cause ERASE-I36 and part of F-12.5.34, and it would touch every caller of the store. The owner ruled out a change of that reach on 2026-11-30.
-- **Rejected: one shared table of every provider's codes in `pkg/blobstore`.** It would put provider codes outside the provider's package (open decision O3, option (b)).
+- **Rejected: one shared table of every provider's codes in `pkg/blobstore`.** It would put provider codes outside the provider's package (O3, option (b), which decision 2 did not take).
 
 ## Specification and non-specification changes
 
@@ -120,7 +120,7 @@ The build steps edit these statements; this records step edits no `spec/` file.
 | [§13.2 Network Isolation](../../spec/13_security-model.md#132-network-isolation) (NET-071) | `allow-pod-egress-objectstore` admits the endpoint's port when `objectStorage.s3.endpoint` is set. | 0185.S1 |
 | §12.5 **T4 per-tenant KMS key lifecycle.** item 2 | The SigV4 checkpoint sentence maps "a rejection whose code the backend classifies as key-unavailable" rather than "a `kms:`-coded rejection", and the store-side sentence states that each backend classifies its provider's refusals. | 0185.S2 |
 | [§25.6 Diagnostic Endpoints](../../spec/25_agent-operability.md#256-diagnostic-endpoints) | **Connectivity (`CheckConnectivity`):** names the object-store probe as an authenticated `HeadBucket` on the backup bucket and its report key `objectStore`. | 0185.S3 |
-| [§25.11 Backup and Restore API](../../spec/25_agent-operability.md#2511-backup-and-restore-api) | The `lenny-ops` flag names in the backup prose, if any, and the probe's credentials under O4. | 0185.S3 |
+| [§25.11 Backup and Restore API](../../spec/25_agent-operability.md#2511-backup-and-restore-api) | The `lenny-ops` flag names in the backup prose, if any, and the probe's credentials under decision 2 (O4 (a)). | 0185.S3 |
 | §25.11 **Replication mechanism.** and **Required Helm values** | The destination list and the cloud case under OS-4. | 0185.S4 |
 | [§12.8 Compliance Interfaces](../../spec/12_storage-architecture.md#128-compliance-interfaces) | **Backup pipeline residency.** states who verifies a cloud replication destination's residency. | 0185.S4 |
 
@@ -134,7 +134,7 @@ The build step searches `spec/` for `kms:`, `backup-minio`, `minio/health`, `any
 - `pkg/gateway/core/checkpoint/checkpointer`: the code check in `uploadDriver.onFailed` and its configuration field.
 - `pkg/ops/opsservice/probes.go`: the probe of OS-3 in place of `MinIOProbe`, and the key `objectStore`.
 - `cmd/lenny-gateway`, `cmd/lenny-ops`, and the preflight command: the flags of OS-1 and OS-3, and the flag-surface golden files.
-- `charts/lenny`: `objectStorage.s3.*` in `values.yaml`, the values schema in `pkg/chart/values`, the gateway, `lenny-ops`, and preflight templates, `agent-network-policies.yaml`, the `lenny-ops` environment for the backup credentials under O4, and the chart tests.
+- `charts/lenny`: `objectStorage.s3.*` in `values.yaml`, the values schema in `pkg/chart/values`, the gateway, `lenny-ops`, and preflight templates, `agent-network-policies.yaml`, the `lenny-ops` environment for the backup credentials under decision 2 (O4 (a)), and the chart tests.
 
 ## Documentation
 
@@ -144,7 +144,7 @@ The build step searches `spec/` for `kms:`, `backup-minio`, `minio/health`, `any
 | `docs/operator-guide/installation.md` and `docs/operator-guide/install-wizard.md` | Operator | Installing on an S3-compatible store other than MinIO, with the path-style requirement. |
 | `docs/operator-guide/security.md` | Operator | The T4 key-unavailable classification for each backend, its failure mode, the metric, and the codes it does not yet classify. |
 | `docs/operator-guide/agent-operability.md` | Operator | The connectivity report's `objectStore` entry, what a failure means, and the credentials the probe uses. |
-| `docs/operator-guide/disaster-recovery.md` and `docs/runbooks/minio-replication-lag.md` | Operator | MinIO replicates to MinIO only; a cloud deployment configures its provider's replication, measures its lag with the provider's tools, and verifies the destination's residency itself; the error a non-MinIO destination returns. |
+| `docs/operator-guide/disaster-recovery.md` and `docs/runbooks/minio-replication-lag.md` | Operator | MinIO replicates to MinIO only; a cloud deployment configures its provider's replication, measures its lag with the provider's tools, and verifies the destination's residency itself; that a MinIO target in another region needs the acknowledgement of 0194 decision 5 while a tenant declares a `dataResidencyRegion`, and that a cloud replication into another region moves those tenants' data out of the deployment region; the error a non-MinIO destination returns. |
 | `docs/reference/error-catalog.md` | Client and operator | `CLASSIFICATION_CONTROL_VIOLATION` names no provider's code. |
 
 ## Tests
