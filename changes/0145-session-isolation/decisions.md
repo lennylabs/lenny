@@ -2,7 +2,7 @@
 
 ## Open decisions
 
-The M3 readiness review of 2026-11-19 raised O14 to O24, and its second pass raised O25 to O27 at the request of other changes. O2 to O13 are settled and sit under "Decisions", in "Settled open decisions O2 to O13". The owner settled O17, O18, O22, and O24 on 2026-11-20 (D40 to D43), and O15 on 2026-11-30 (D44), and they sit in "Settled open decisions of the M3 readiness review". Recording D44 raised O28 and O29. The owner settled O29 (D46) and O28 (D48) on 2026-11-30, and they sit in "Questions settled on the decision document on the remediation plan". The owner's answers in chat of 2026-11-30 add an idle timeout for pinned idle pods (D50), accept B5 and B7 of the D48 wording (D51), and settle B6 (D52), and they sit in "Questions settled in chat on 2026-11-30". The check of 0188's decision 8 against this change raised O30, a conflict with [0188](../0188-coordination-generation-and-fences/decisions.md) on how a pod-scoped hold ends, which the owner settled in chat on 2026-11-30 (D53), and it sits in "Questions settled in chat on 2026-11-30".
+The M3 readiness review of 2026-11-19 raised O14 to O24, and its second pass raised O25 to O27 at the request of other changes. The review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped raised O33. O2 to O13 are settled and sit under "Decisions", in "Settled open decisions O2 to O13". The owner settled O17, O18, O22, and O24 on 2026-11-20 (D40 to D43), and O15 on 2026-11-30 (D44), and they sit in "Settled open decisions of the M3 readiness review". Recording D44 raised O28 and O29. The owner settled O29 (D46) and O28 (D48) on 2026-11-30, and they sit in "Questions settled on the decision document on the remediation plan". The owner's answers in chat of 2026-11-30 add an idle timeout for pinned idle pods (D50), accept B5 and B7 of the D48 wording (D51), and settle B6 (D52), and they sit in "Questions settled in chat on 2026-11-30". The check of 0188's decision 8 against this change raised O30, a conflict with [0188](../0188-coordination-generation-and-fences/decisions.md) on how a pod-scoped hold ends, which the owner settled in chat on 2026-11-30 (D53), and it sits in "Questions settled in chat on 2026-11-30".
 
 **O14. When a pod that holds a dead slot runs the pod-wide scrub and retires. Open.**
 
@@ -103,6 +103,15 @@ F-5.2.37 holds that the pod-wide scrub with `onScrubFailure: warn` reuses a pod 
 - (a) `warn` leaves: a failed pod-wide verification retires the pod under every value, and `onScrubFailure` keeps only `fail`, or leaves the pool schema.
 - (b) `warn` stays the operator's choice for a pod that serves one tenant. §5.2 and the configuration reference state that `warn` reuses a pod whose verification failed, for the same tenant, and F-5.2.37 closes as obsolete for its cross-tenant half with 0136.S1.
 - **Recommendation: (b).** With cross-tenant reuse gone, the residue a failed verification leaves reaches only the tenant whose session left it, and choosing that trade is the operator's decision under the design principles. It blocks the F-5.2.37 entry of 0145.S6.
+
+**O33. Whether the adapter exits when the hold timeout has ended every session on its pod (F-10.1.20, 0145.S1). Open.**
+
+F-10.1.20 has two halves. 0145.S1 closes the gateway half by consuming `AdapterTerminating`. The other half, that `onHoldTimeout` in `pkg/adapter/holdstate.go` ends the pod's sessions and does not exit, has no owner, and §10.1.4 still relies on the orphan-session reconciler seeing a terminated pod after the timeout. Under D53 the hold ends per session, so a pod keeps running for the sessions it still serves, and the hold state is entered on coordinator loss, when `AdapterTerminating` may have no stream to travel on. The review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped found the half unowned.
+
+- (a) When the hold timeout leaves no live session on the pod, the adapter runs the pod-scope teardown and exits, so the pod ends and the orphan-session reconciler and the pod lifecycle controller see it. While any session on the pod is live, the adapter keeps running. 0145.S1 states it in §10.1.4 and builds it with a `unit` case and an `e2e_kind` case.
+- (b) The adapter never exits at the hold timeout. `AdapterTerminating` is the only signal, and §10.1.4 drops the sentence on the orphan-session reconciler; the pod ends when the pod lifecycle controller retires it.
+
+**Recommendation: (a).** A pod in the hold state has lost its coordinator, so the event may not reach any replica, and the pod's exit is the one signal that needs no connection. It blocks the adapter-exit half of F-10.1.20 in 0145.S1.
 
 ## Decisions
 

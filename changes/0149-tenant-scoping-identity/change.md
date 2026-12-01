@@ -1,6 +1,6 @@
 # Tenant scoping and identity
 
-Status: `Draft`, revision 52, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 53, 2026-12-01. Programs: [v1](../programs/v1.md).
 
 ## Problem
 
@@ -1382,6 +1382,7 @@ Each proposal turns this list into tests with `// spec:` annotations at the tier
 - A full-revoked user's bearer gets `403 USER_INVALIDATED` on the gateway, `lenny-ops`, and `/v1/oauth/token`.
 - A SCIM credential rotated with an overlap authenticates under the old and the new value until the overlap ends and under the new value alone after it, and failed SCIM authentication is rate limited per source address.
 
+- Carried from the remediation plan: `TestSessionOwnerIsolation_spec_10_2` in `tests/security/session_owner_isolation_test.go` assigns its custom role through the platform-managed role assignment again, in place of the bearer role claim it uses until F-10.2.34 is fixed (0149.S2).
 - Carried from the remediation plan: a custom role assigned through the platform-managed mapping round-trips on Postgres (F-10.2.34); a playground login whose callback another replica serves completes (F-27.3.16).
 
 ### `e2e_kind`

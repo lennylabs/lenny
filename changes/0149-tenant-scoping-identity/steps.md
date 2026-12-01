@@ -104,11 +104,11 @@ Under the carry-over of the remediation plan (owner's approval of 2026-11-30), t
 - aliases: [TS-7]
 - lanes: [specification, code, documentation]
 - depends-on: [0149.S2, 0149.S6]
-- closes: [F-27.3.12, F-27.3.13, F-10.2.28]
+- closes: [F-27.3.12, F-27.3.13, F-10.2.28, F-27.3.18]
 
 The `/t/{tenantId}` prefix, per-tenant metadata and challenges, the playground's per-tenant pages, chooser, cookie scope, and mint under the prefix, and email domain routing.
 
-It needs 0149.S2 for the deployment route and 0149.S6 for the sources it names. It also closes the playground cookie-path finding that `BUILD-GAPS.md` files as F-27.3.18 (High). Another finding, on the playground error page's status, carries the same identifier, so the identifier enters `closes` once one of the two is renumbered.
+It needs 0149.S2 for the deployment route and 0149.S6 for the sources it names. It also closes the playground cookie-path finding that `BUILD-GAPS.md` files as F-27.3.18 (High). The other finding under that identifier, on the playground error page's status, is filed as PLAY-I6 by the review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped, so F-27.3.18 in `closes` names the cookie-path finding alone.
 
 Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this step edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` for the gateway seam operations it changes. The `/t/{tenantId}` prefix changes the session paths that "Route registration" lists for the API front's request pipeline and that `GWSEAM-HandleRoute` mounts behind it, and `GWSEAM-RequestTenant` returns a tenant that must equal the path's, with `403 TENANT_PATH_MISMATCH` otherwise.
 

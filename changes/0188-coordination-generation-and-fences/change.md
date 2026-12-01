@@ -1,6 +1,6 @@
 # Gateway–pod coordination generation and fences
 
-Status: `Draft`, revision 3, 2026-11-30. Program: [v1](../programs/v1.md).
+Status: `Draft`, revision 4, 2026-12-01. Program: [v1](../programs/v1.md).
 
 ## Problem
 

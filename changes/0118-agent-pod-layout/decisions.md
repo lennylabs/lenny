@@ -83,6 +83,8 @@ The adapter fills `lenny-assets` before READY (PLR-6, PLR-12). Today a runtime's
 
 **Recommendation: (a).** One path serves both entry types and a tenant-derived runtime's appended assets (D24), and no Kubernetes object size caps a runtime's assets. The value of the limit is part of the answer; the record proposes the `lenny-assets` `sizeLimit` arithmetic of D22 with a registration limit of 1 GiB.
 
+The remediation plan's warm-time shared-asset item also asked for points that hold under either option, which the review of 2026-11-30 that checked that nothing of the plan is dropped found missing here. The answer states them too, and 0118.S4 builds them: the fill has a deadline, which the record proposes as a pool setting `assetFillTimeoutSeconds` with a default of 300; a fill that fails or passes its deadline keeps the pod out of READY, and the pod controller replaces the pod; the adapter reports the fill's duration, bytes, and failures by reason as metrics; and one `sharedAssets` schema serves the admin API and the `Runtime` resource. Under (a) the pod builder reads the asset list from the registry through the gateway, so the `Runtime` resource carries no asset content; under (b) the `Runtime` resource gains the admin API's `type`, `ref`, and `destPath` members, which [`0140-runtime-revisions`](../0140-runtime-revisions/change.md) versions with `sharedAssets`.
+
 ## Decisions
 
 The decision file of 2026-11-12 records decisions D1 to D4 in the coordinator's paraphrase and quotes no owner wording for them. D5 to D10 record the owner's answers of the same day, D11 to D23 those of 2026-11-13, and D24 to D28 those of 2026-11-14, quoted where the decision file quotes them.

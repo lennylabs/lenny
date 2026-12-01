@@ -26,11 +26,13 @@ The design is in [IC-2](change.md#ic-2-storage-format).
 - aliases: [IC-3]
 - lanes: [specification, code, documentation]
 - depends-on: [0188.S2]
-- closes: [F-16.1.7]
+- closes: [F-16.1.7, CKPT-I1]
 
 The design is in [IC-3](change.md#ic-3-checkpoint-stream). Under D31 (a), the `Checkpoint` stream's generation fence (CHGWPOD-I7) calls the pod's generation check helper that [0188.S2](../0188-coordination-generation-and-fences/steps.md#steps) builds, so the step depends on it.
 
 Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-16.1.7: the §16.1 row of `lenny_checkpoint_storage_failure_total` gains the `reason` label that the gateway emits, with its values.
+
+Under the review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped, the step also closes CKPT-I1: the gateway counts a `Checkpoint` refusal as a workspace-size rejection only when the adapter marks it as one, so a missing workspace base, a missing transport, an unbound session, and the stale-generation refusal of D31 (a) each keep their own outcome, as **Size refusal (CKPT-I1).** in IC-3 states.
 
 ### 0131.S4 Catalog, reference closure, and quota
 - status: Planned
@@ -65,13 +67,15 @@ Under the carry-over of the remediation plan (owner's approval of 2026-11-30), t
 - aliases: [IC-7]
 - lanes: [specification, code, documentation]
 - depends-on: [0145.S1]
-- closes: [F-4.4.30, CHGWPOD-I2, CHPODGW-I1, CHPODGW-I2, F-4.6.31, F-4.6.38, F-4.4.31]
+- closes: [F-4.4.30, CHGWPOD-I2, CHPODGW-I1, CHPODGW-I2, F-4.6.31, F-4.6.38, F-4.4.31, T-4.4.14, CKSTORE-I1, GWBARRIER-I1, GWBARRIER-I2]
 
 The design is in [IC-7](change.md#ic-7-size-limits-and-drain-budgets). Its **Attempt deadline.** gives the checkpoint timeout a defined start on every path, which closes F-4.4.30. Whichever of EG-2 ([0127.S2](../0127-egress-and-git/steps.md#steps)) and this step lands second keeps the other's rendering and applies its own part; the order stays a sentence, because either order works.
 
 The step builds the agent pod's eviction checkpoint trigger (D33): the preStop hook signals the pod's coordinating replica on `CH-ADAPTEREVENTS`, and that replica drives the eviction checkpoint of each slot's session on `CH-CHECKPOINT` under its held lease, within `evictionCheckpointCapSeconds` per slot, as IC-7 **Eviction trigger (D33).** states. It closes CHPODGW-I2 with the adapter's signal, CHPODGW-I1 with the gateway's consumption of it, and CHGWPOD-I2 with the checkpoint it drives. It closes F-4.6.38, because the hook's body becomes the trigger in place of the SIGTERM to PID 1 of its own container in `pkg/adapter/prestop/prestop.go`, and the assertion of `TestAgentPodPreStopHookExecsTheInstalledBinary` (`tests/e2e_kind/prestop_hook_exec_test.go`) that a deletion raises no `FailedPreStopHook` runs in place of its skip. It closes F-4.6.31, because the adapter's `GracefulStop` at pod exit in `pkg/adapter/exit.go` gets a bound from IC-7's grace floor and drain budgets and a fallback to `Stop()` when it overruns, and the cases of `TestAdapterExitsWithinGraceBudget` (`tests/load_local/adapter_grace_budget_test.go`) blocked on F-4.6.31 run in place of their skips. It depends on [0145.S1](../0145-session-isolation/steps.md#steps), which builds the gateway's `CH-ADAPTEREVENTS` consumer (D44 of `0145-session-isolation`). On a pod whose sessions have different coordinating replicas, the replica that holds the pod's stream forwards the signal on `CH-HOLDERFORWARD` to the coordinating replica of each session it does not coordinate, and the step adds the signal to the `CH-HOLDERFORWARD` card of §28.5.4 (D40).
 
 Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-4.4.31, removes the 60-second `suspensionCheckpointTimeout` of `suspend_release.go`, and settles the surface of `CheckpointBarrierAck` with its proto comment under open decision D45, as "Items carried from the remediation plan" in IC-7 states. The acknowledgement part waits on D45.
+
+Under the review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped, the step also closes T-4.4.14 with the eviction checkpoint trigger it builds, and `TestNodeDrainCheckpointsActiveSession` (`tests/e2e_kind/node_drain_checkpoint_test.go`) runs in place of its skip, whose entry in `tests/registers/skip-reasons.yaml` the step deletes; CKSTORE-I1, by wiring the §4.4.5 minimal state record and the `conversation_only` resume into the eviction path; GWBARRIER-I1, by recording the barrier acknowledgement metrics; and GWBARRIER-I2, by linking a `Checkpoint` stream that reaches the adapter before its barrier. Whether `pre_scale_down` stays a checkpoint trigger is open decision D46, and whether the adapter writes the `CH-MSGSOCK` `shutdown` frame at pod drain is open decision D47; the parts of the step they decide wait on them.
 
 ### 0131.S8 Checkpoint policy, interval, and change tracker
 - status: Planned

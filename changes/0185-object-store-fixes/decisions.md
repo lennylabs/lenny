@@ -2,7 +2,13 @@
 
 ## Open decisions
 
-None. O1 to O6 were raised on 2026-11-30 when the change was created, and the owner settled each as its recommended option the same day (decision 2); they sit in "Settled open decisions O1 to O6".
+O1 to O6 were raised on 2026-11-30 when the change was created, and the owner settled each as its recommended option the same day (decision 2); they sit in "Settled open decisions O1 to O6". The review of 2026-11-30 that checked that nothing of the remediation plan is dropped raised O7.
+
+- **O7. The `mc` bucket job and the MinIO names on signals that every provider emits. Open.** The remediation plan's object-store capability profile proposal listed a Go bucket-setup job in place of the `mc` lifecycle Job, the rename of `lenny_minio_*` metrics and `MinIO*` alerts to names without the provider, and two owner questions on those renames, and stated that the `mc` Job "is replaced by a Go job later". "Scope" leaves the Go job out with no reason, and no record answers the questions. The chart now runs `pgsty/mc`, pinned by tag (`b643b181c`), which fixed the pull failure that motivated the job. Signals for the primary bucket of any provider keep the MinIO name: the `MinIOUnavailable` alert of §16.5, `error_type="minio_unreachable"` on `lenny_artifact_upload_error_total` and `reason="minio_unavailable"` on the eviction total-loss counter in §16.1, and the webhook reason `MinIOUnreachable`. The replication metrics `lenny_minio_replication_*` belong to the MinIO-only driver and keep their name under O5. `.claude/rules/design-principles.md` keeps a provider's name out of metrics and error codes and does not require a rewrite of existing code that a change does not touch.
+  - (a) Keep the `mc` Job and the names. The decision records that the Job stays while `pgsty/mc` is pinned, and that the names stay until a change that edits those signals renames them.
+  - (b) File both for their areas' M3 triage: an INSTALL issue for a Go bucket-setup job in place of the `mc` Job, and an ALERTSLO issue for names without the provider on the four signals, each with the alias question of the plan.
+  - (c) Add both to this change as a new step, with the renames and the job.
+  - *Recommended*: (a). The pinned image removed the reason for the job, and the design principle does not ask for a rename of signals this change does not touch.
 
 ## Decisions
 

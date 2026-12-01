@@ -1,6 +1,6 @@
 # Runtime protocol
 
-Status: `Draft`, revision 28, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 29, 2026-12-01. Programs: [v1](../programs/v1.md).
 
 Each factual claim about behaviour carries one of these tags where the source matters:
 
@@ -543,7 +543,7 @@ The gateway keeps every decision about what a call may do. What leaves the adapt
 **The version 2 field set and where each change lands.** This paragraph is the one statement of manifest `version: 2` for the program. Each slot's manifest at version 2 holds `version`, `agentInterface`, `minPlatformVersion`, `observability`, `connectionNonce`, the adapter UID, and the per-session fields, which hold `runtimeRevision` ([`0140-runtime-revisions`](../0140-runtime-revisions/change.md)) and `routing` in place of `experimentContext` ([`0141-runtime-routing`](../0141-runtime-routing/change.md)). It holds no `platformMcpServer`, `connectorServers`, `adapterLocalTools`, `runtimeOps`, `runtimeMcpServers`, or `runtimeOptions`, which moves to `session_start` under 0140. The changes land in this order **[design]**:
 
 - Before 0139.S1, under version 1: [0119.S1](../0119-agent-runtimes-only/steps.md#steps) removes `runtimeMcpServers`, [0124.S1](../0124-connector-removal/steps.md#steps) removes `connectorServers`, and [0145.S1](../0145-session-isolation/steps.md#steps) writes one manifest per slot with its own `connectionNonce` in place of `mcpNonce` ("SI-7"), each with the matching SDK and `pkg/runtimekit` change.
-- 0139.S1 raises `version` to 2, removes `runtimeOps` (O7 (a)), and moves the SDKs and `pkg/runtimekit/handshake.go` to version 2 in the same step.
+- 0139.S1 raises `version` to 2, removes `runtimeOps` (O7 (a)), and moves the SDKs and `pkg/runtimekit/handshake.go` to version 2 in the same step. With `CH-RUNTIMEOPS` it removes the adapter's `--runtime-ops-socket` flag and the `blocker: R17` entry of `tests/registers/exceptions-deployment-boundary.yaml` that records the flag as unrendered (ADAPTER-I5).
 - 0139.S2 removes `platformMcpServer` and `adapterLocalTools`, and [0140.S1](../0140-runtime-revisions/steps.md#steps) and [0141.S2](../0141-runtime-routing/steps.md#steps) make their changes, under version 2. Under the program's rule against transition modes, none of them raises the version again.
 
 ### RP-7 Versioning

@@ -1,6 +1,6 @@
 # Agent pod layout
 
-Status: `Draft`, revision 19, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 20, 2026-12-01. Programs: [v1](../programs/v1.md).
 
 Each factual claim carries one of these tags where the source matters:
 

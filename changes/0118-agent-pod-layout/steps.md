@@ -66,7 +66,7 @@ Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this st
 - aliases: [PL-B, PL-1, PL-3, PL-4, PL-5]
 - lanes: [specification, code, documentation]
 - depends-on: [0118.S1]
-- closes: [F-6.4.19, F-6.4.20, CHGWPOD-I11]
+- closes: [F-6.4.19, F-6.4.20, CHGWPOD-I11, ADAPTER-I4]
 
 The pod blueprint of "PL-1" and the layout and volumes: the paths of "PL-3", the reserved names, the volumes of "PL-5" with their size limits, `lenny-bin-stage`, the reserved root, the `/adapter` view, the removal of `/artifacts` and `slotlayout`, the removal of the `lenny-cred-readers` group and of the pod-level `fsGroup` for credential delivery (the §13.1 row, PLR-10), the canary order, the disk watch with its three methods, the Kata block-plain volume GID and its `fsGroup` exception, the eviction and ephemeral-storage rules, the rendering of the `lenny-store-fill` init container and of `lenny-spool`, `slot-<n>-netcred`, and O3, O6, O7, and O8.
 
@@ -78,7 +78,7 @@ PLR-1 holds in full once `keepalive` ([0128.S2](../0128-forensics-evidence-prese
 
 Under the carry-over of the remediation plan (owner's approval of 2026-11-30), this step also renders the adapter inputs that no rendered pod sets today and closes three findings, as "Adapter inputs carried from the remediation plan" in `change.md` states:
 
-- `--post-mortem-dir`, on a directory of `lenny-spool`, and the OpenTelemetry inputs `OTEL_EXPORTER_OTLP_ENDPOINT`, `--otlp-endpoint`, and `--otlp-tls-disabled`. The step deletes the four entries of `tests/registers/exceptions-deployment-boundary.yaml` whose blocker is `R12` (a merge-gate path, reviewed with the `review` skill).
+- `--post-mortem-dir`, on a directory of `lenny-spool`, and the OpenTelemetry inputs `OTEL_EXPORTER_OTLP_ENDPOINT`, `--otlp-endpoint`, and `--otlp-tls-disabled`. The step deletes the four entries of `tests/registers/exceptions-deployment-boundary.yaml` whose blocker is `R12`, or ADAPTER-I4 once the program's deletion of the remediation plan has re-pointed them (a merge-gate path, reviewed with the `review` skill), which closes ADAPTER-I4.
 - F-6.4.19 and F-6.4.20: the adapter fills `lenny-assets` from the pod set's `artifact` and `inline` assets before READY, without the `--shared-assets` command-line argument, under a size limit that registration enforces. How the asset set reaches the adapter is open decision O21.
 - CHGWPOD-I11: the probes of the agent pod's containers, under open decision O20.
 

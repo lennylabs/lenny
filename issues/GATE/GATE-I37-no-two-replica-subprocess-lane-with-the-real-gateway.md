@@ -25,4 +25,4 @@ The tests of 0145.S1, 0145.S6, 0146.S1, 0131.S7, and 0188, which "Releases and t
 
 ## Suggested resolution
 
-A question for the owner at the M3 sequencing step: which change builds the lane. Candidates are 0193 (static and test infrastructure before the first M3 area) and the first step whose tests need it, 0145.S1. Until then, each step builds the cases it needs on the harness parts above.
+A question for the owner at the M3 sequencing step: which change builds the lane. Candidates are 0193 (static and test infrastructure before the first M3 area) and the first step whose tests need it, 0145.S1. Until then, each step builds the cases it needs on the harness parts above. Step R7's risk note asked for a stress run of the lane (`lenny-test stress`) before any step depends on it, because a harness of several processes is a source of flaky tests; the change that builds the lane runs it (added by the review of 2026-11-30 that checked that nothing of the plan is dropped).

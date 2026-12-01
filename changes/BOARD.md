@@ -349,11 +349,11 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0128](0128-forensics-evidence-preservation/change.md) | Forensics and evidence preservation | `Draft` | 0 of 8 | 22 |
 | [0129](0129-github-credential-addon/change.md) | GitHub credential add-on | `Draft` | 0 of 3 | 6 |
 | [0130](0130-gitlab-credential-addon/change.md) | GitLab credential add-on | `Draft` | 0 of 3 | 8 |
-| [0131](0131-incremental-checkpoint/change.md) | Incremental checkpoints | `Draft` | 0 of 9 | 14 |
+| [0131](0131-incremental-checkpoint/change.md) | Incremental checkpoints | `Draft` | 0 of 9 | 16 |
 | [0132](0132-llm-response-cache-removal/change.md) | LLM response cache removal | `Draft` | 0 of 1 | 2 |
 | [0133](0133-llm-upstreams-and-cost-budgets/change.md) | LLM credential removal and access through a gateway | `Draft` | 0 of 3 | 0 |
 | [0134](0134-mcp-protocol-upgrade/change.md) | MCP protocol upgrade | `Draft` | 0 of 5 | 4 |
-| [0135](0135-message-delivery/change.md) | Message delivery | `Draft` | 0 of 5 | 57 |
+| [0135](0135-message-delivery/change.md) | Message delivery | `Draft` | 0 of 5 | 59 |
 | [0136](0136-placement/change.md) | Placement | `Draft` | 0 of 8 | 16 |
 | [0137](0137-pod-lifecycle-controller/change.md) | Pod lifecycle controllers | `Draft` | 1 of 5 | 5 |
 | [0138](0138-rest-only-client-api/change.md) | REST-only client API | `Draft` | 0 of 6 | 19 |
@@ -363,7 +363,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0142](0142-security-oversight/change.md) | Security oversight for customers and the operator | `Draft` | 0 of 9 | 9 |
 | [0143](0143-service-account-credentials/change.md) | Service account credentials | `Draft` | 0 of 4 | 7 |
 | [0144](0144-session-derive/change.md) | Session derive | `Draft` | 0 of 1 | 5 |
-| [0145](0145-session-isolation/change.md) | Session isolation | `Draft` | 0 of 6 | 27 |
+| [0145](0145-session-isolation/change.md) | Session isolation | `Draft` | 0 of 6 | 29 |
 | [0146](0146-session-lifecycle/change.md) | Session lifecycle | `Draft` | 0 of 4 | 26 |
 | [0147](0147-tenant-derived-runtimes/change.md) | Tenant-derived runtimes | `Draft` | 0 of 13 | 10 |
 | [0148](0148-tenant-outbound-connector/change.md) | Tenant outbound connector | `Draft` | 0 of 4 | 8 |
@@ -385,7 +385,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0182](0182-client-chosen-upload-secret/change.md) | Client-chosen upload secret | `Implemented` | 2 of 2 | 0 |
 | [0183](0183-lenny-ops-idempotency/change.md) | Redesign of the lenny-ops idempotency records | `Draft` | 0 of 5 | 7 |
 | [0184](0184-lenny-ops-lock-tier-recovery/change.md) | lenny-ops lock-tier recovery | `Draft` | 0 of 2 | 8 |
-| [0185](0185-object-store-fixes/change.md) | Object-store fixes | `Draft` | 0 of 4 | 0 |
+| [0185](0185-object-store-fixes/change.md) | Object-store fixes | `Draft` | 0 of 4 | 1 |
 | [0186](0186-legal-hold-and-escrow/change.md) | Legal hold and escrow | `Draft` | 0 of 5 | 0 |
 | [0187](0187-tenant-deletion-completeness/change.md) | Tenant deletion completeness | `Draft` | 0 of 4 | 0 |
 | [0188](0188-coordination-generation-and-fences/change.md) | Gateway–pod coordination generation and fences | `Draft` | 0 of 5 | 0 |

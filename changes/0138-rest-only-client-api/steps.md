@@ -32,6 +32,8 @@ Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this st
 
 Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-10.2.37: an open event stream re-evaluates its reader's access every `gateway.streamAccessRecheckSeconds` and closes on failure (D8). It adds the route-classification ratchet over §29.3 with its table suite, because R7 tags every route: a static test fails on a registered route that carries no §29.3 classification, and the step's diff is reviewed under "Review changes to the merge gate" of `.claude/rules/git-workflow.md`, because it touches `tests/static/`.
 
+Under the review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped, the route-classification ratchet carried from step R10 of the remediation plan comes with the behavior suite that R10 asked for, on `tests/testinfra/lifecycleharness`, over the §29.3 rows that the tests of proposal 0101 do not cover, as "Tests" states.
+
 ### 0138.S2 Authorization of adapter requests
 - status: Planned
 - aliases: [RO-B, RO-4, R9]

@@ -1,6 +1,6 @@
 # Session lifecycle
 
-Status: `Draft`, revision 34, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 35, 2026-12-01. Programs: [v1](../programs/v1.md).
 
 > **Adapter project banner.** Under [`0138-rest-only-client-api`](../0138-rest-only-client-api/change.md), Lenny serves a REST client API alone, and the client protocol mappings of the session lifecycle move to the repositories of the MCP and A2A adapters. The owner settled this as O8 of that design on 2026-11-14, in the words "yes. Don't delete anything though, just flag it appropriately or move it to a subfolder or something", so nothing here is deleted or moved. The parts that move are the A2A table and the MCP Tasks pointer of "SL-11", where that design's D4 replaces the session-level A2A mapping with one task per message; the MCP tools `suspend_session` of "SL-4", `close_session` and `cancel_session` of "SL-7", and `resume_session` of "SL-2"; and decision L22. Those sections carry a mark of their own. The states, transitions, routes, timers, and the `state_change` paragraph of "SL-11" still govern Lenny. That design's R19, the turn interrupt, uses `interrupt_request` of "SL-3" on a runtime that declares `interrupt` and suspends nothing; an adapter that R19 refuses falls back to the suspend route of "SL-4" (its O11). The resume path of "SL-5" wakes a `dormant` provider-adapter session for its conditional send, R16.
 

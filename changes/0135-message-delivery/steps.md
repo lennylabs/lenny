@@ -28,7 +28,7 @@ Each step edits the numbered sections it lists while the page that holds their c
 - status: Planned
 - aliases: [MD-A, MD-1, MD-2, MD-3, MD-4, MD-5, MD-6, MD-7, MD-9 (part), MD-11 (part), MD-12 (part), MD-14]
 - lanes: [specification, code, documentation]
-- closes: [F-28.5.3.4, F-7.2.47, F-7.2.48, F-5.1.38, F-7.2.49, F-7.2.26, F-7.2.32, F-7.2.33, F-7.2.34, F-7.2.40, F-7.2.42, F-7.2.44, F-7.2.41]
+- closes: [F-28.5.3.4, F-7.2.47, F-7.2.48, F-5.1.38, F-7.2.49, F-7.2.26, F-7.2.32, F-7.2.33, F-7.2.34, F-7.2.40, F-7.2.42, F-7.2.44, F-7.2.41, CAPIMSG-I2]
 
 The delivery core: MD-1 to MD-7, MD-9, MD-12, and MD-14, with the `append` intent and its path that revision 26 adds for every sender under decision 38 of [`0166-delegation-primitives`](../0166-delegation-primitives/decisions.md), and the message rows of MD-11 (the `retract` and `retract_result` frames, the `retracted` state, routing, audit, and the SDK call), with the specification changes to §5.1, §7.2, §7.3, §8.5, §11.7, §15.1, §15.2, §15.4, §15.7, §16.1, §24, §28.5.3, and §29.3. It replaces the mechanisms of MDF-1 to MDF-5 under the owner's holistic plan, which closes their findings. It adds the `session_messages` sender and delivery-state columns of MD-3 **Records** with their migration, which SD-1 of [`0144-session-derive`](../0144-session-derive/change.md) reads.
 
@@ -39,6 +39,8 @@ Until the later steps land, this step builds against the tree as follows. It nam
 Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this step edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` for the gateway seam operations it changes. It removes `GWSEAM-SendMessages`, which `Deliver` replaces (MD-6), reshapes the held-delivery operations (`GWSEAM-LockDelivery`, `GWSEAM-HoldMessage`, `GWSEAM-HoldUndeliveredForward`, `GWSEAM-HoldsUndelivered`, `GWSEAM-DeliverHeld`, `GWSEAM-ResumeSuspended`, and `GWSEAM-AdmitResume`), `GWSEAM-EnqueueInbox`, and `GWSEAM-RouteMessage`, which chooses among those paths (MD-3 and MD-5), and reshapes `GWSEAM-AuthorizeSession` and `GWSEAM-SessionAccessible`, which applies the same ownership rule to a session record the platform tools seam read, with the predicate for the root's client that the delivery paths read.
 
 Under the carry-over and the record corrections of the remediation plan (owner's approval of 2026-11-30), the step also closes F-7.2.26, F-7.2.32, F-7.2.33, F-7.2.34, F-7.2.40, F-7.2.42, and F-7.2.44, and F-7.2.41 as obsolete, as "Findings carried from the remediation plan" under MD-6 states.
+
+Under the review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped, the step rewrites the `heldRedelivery` case of `tests/load_local/holder_forward_interleaving_test.go`, which skips with `blocked: F-7.2.41 (owner: R20)`, to assert MD-3 **Deduplication [design].**, and removes the skip and the `heldRedelivery` verdict, so `TestBlockedSkipsNameOpenFindings_spec_7_2` does not fail when F-7.2.41 closes. It also closes CAPIMSG-I2, the uncatalogued `500 EXECUTOR_FAILURE` that carries the internal error text, with the answer open decision O27 chooses; that part waits on O27.
 
 ### 0135.S2 Provider surfaces and client tools
 - status: Planned
