@@ -190,7 +190,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0145.S4](0145-session-isolation/steps.md#0145s4-resource-mapping-and-detection) | Resource mapping and detection | Blocked | 0145.S1, 0121.S1 |
 | [0145.S5](0145-session-isolation/steps.md#0145s5-user-namespaces-on-runc-pools) | User namespaces on runc pools | Blocked | 0145.S1, 0136.S3 |
 | [0145.S6](0145-session-isolation/steps.md#0145s6-recycling-after-the-release) | Recycling after the release | Blocked | 0145.S1, 0145.S3, 0136.S1, 0118.S2; a part waits on 0139.S1 |
-| [0146.S1](0146-session-lifecycle/steps.md#0146s1-states-and-their-rules) | States and their rules | Blocked | 0119.S1, 0119.S2; a part waits on 0131.S8, 0118.S4, 0145.S3, 0135.S4 |
+| [0146.S1](0146-session-lifecycle/steps.md#0146s1-states-and-their-rules) | States and their rules | Blocked | 0119.S1, 0119.S2; a part waits on 0131.S8, 0118.S4, 0145.S1, 0145.S3, 0135.S4 |
 | [0146.S2](0146-session-lifecycle/steps.md#0146s2-child-events) | Child events | Blocked | 0146.S1, 0135.S5; a part waits on 0166.S1 |
 | [0146.S3](0146-session-lifecycle/steps.md#0146s3-helper-runs-at-a-pod-release) | Helper runs at a pod release | Blocked | 0146.S1, 0153.S1, 0153.S5 |
 | [0146.S4](0146-session-lifecycle/steps.md#0146s4-hand-off-and-leaving-a-parent) | Hand-off and leaving a parent | Blocked | 0146.S1, 0166.S1; a part waits on 0138.S1 |
@@ -307,7 +307,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0128](0128-forensics-evidence-preservation/change.md) | Forensics and evidence preservation | `Draft` | 0 of 8 | 26 |
 | [0129](0129-github-credential-addon/change.md) | GitHub credential add-on | `Draft` | 0 of 3 | 6 |
 | [0130](0130-gitlab-credential-addon/change.md) | GitLab credential add-on | `Draft` | 0 of 3 | 8 |
-| [0131](0131-incremental-checkpoint/change.md) | Incremental checkpoints | `Draft` | 0 of 9 | 14 |
+| [0131](0131-incremental-checkpoint/change.md) | Incremental checkpoints | `Draft` | 0 of 9 | 13 |
 | [0132](0132-llm-response-cache-removal/change.md) | LLM response cache removal | `Draft` | 0 of 1 | 2 |
 | [0133](0133-llm-upstreams-and-cost-budgets/change.md) | LLM credential removal and access through a gateway | `Draft` | 0 of 3 | 0 |
 | [0134](0134-mcp-protocol-upgrade/change.md) | MCP protocol upgrade | `Draft` | 0 of 5 | 4 |
@@ -315,18 +315,18 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0136](0136-placement/change.md) | Placement | `Draft` | 0 of 8 | 18 |
 | [0137](0137-pod-lifecycle-controller/change.md) | Pod lifecycle controllers | `Draft` | 1 of 5 | 5 |
 | [0138](0138-rest-only-client-api/change.md) | REST-only client API | `Draft` | 0 of 6 | 19 |
-| [0139](0139-runtime-protocol/change.md) | Runtime protocol | `Draft` | 0 of 3 | 23 |
+| [0139](0139-runtime-protocol/change.md) | Runtime protocol | `Draft` | 0 of 3 | 29 |
 | [0140](0140-runtime-revisions/change.md) | Runtime revisions | `Draft` | 0 of 3 | 15 |
 | [0141](0141-runtime-routing/change.md) | Runtime routing | `Draft` | 0 of 4 | 3 |
 | [0142](0142-security-oversight/change.md) | Security oversight for customers and the operator | `Draft` | 0 of 9 | 8 |
 | [0143](0143-service-account-credentials/change.md) | Service account credentials | `Draft` | 0 of 4 | 7 |
 | [0144](0144-session-derive/change.md) | Session derive | `Draft` | 0 of 1 | 5 |
-| [0145](0145-session-isolation/change.md) | Session isolation | `Draft` | 0 of 6 | 26 |
+| [0145](0145-session-isolation/change.md) | Session isolation | `Draft` | 0 of 6 | 21 |
 | [0146](0146-session-lifecycle/change.md) | Session lifecycle | `Draft` | 0 of 4 | 26 |
 | [0147](0147-tenant-derived-runtimes/change.md) | Tenant-derived runtimes | `Draft` | 0 of 13 | 10 |
 | [0148](0148-tenant-outbound-connector/change.md) | Tenant outbound connector | `Draft` | 0 of 4 | 8 |
 | [0149](0149-tenant-scoping-identity/change.md) | Tenant scoping and identity | `Draft` | 0 of 12 | 11 |
-| [0150](0150-tenant-security-settings/change.md) | Tenant security settings | `Draft` | 0 of 4 | 14 |
+| [0150](0150-tenant-security-settings/change.md) | Tenant security settings | `Draft` | 0 of 4 | 15 |
 | [0151](0151-user-credential-delivery/change.md) | User credential delivery | `Draft` | 0 of 8 | 7 |
 | [0152](0152-user-git-identity/change.md) | User-scoped repository access and pull request authoring | `Draft` | 0 of 4 | 8 |
 | [0153](0153-workspace-materialization/change.md) | Workspace materialization | `Draft` | 0 of 9 | 33 |

@@ -56,6 +56,10 @@ A change writes tests for every tier whose surface it touches. This list says wh
 
 A change usually touches several of these. Implement the tests for each tier the change reaches, not only the lowest one.
 
+## Releases and terminal transitions
+
+A change that releases a pod, a slot, a claim, a credential lease, or a queue entry, or that writes a terminal state, tests every path and every state that reaches the release or the write in a table. Its tests inject a fault at each step of each path, run randomized interleavings of the paths under `-race`, include cases with more than one gateway replica, and assert after each case that no pod, slot, claim, credential lease, or queue entry leaked (owner's answer of 2026-11-30).
+
 ## Gates
 
 The merge, area, and release gates state which tiers run and what must be green. They replace the tier list above as the statement of what runs before a merge.
