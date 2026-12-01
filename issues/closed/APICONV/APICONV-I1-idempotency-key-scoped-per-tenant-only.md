@@ -7,6 +7,7 @@ requirements: []
 change: 0178.S1
 closed: fixed
 closed-by: 0178.S1
+legacy: F-11.5.26
 ---
 
 # Idempotency keys are scoped per tenant, so a caller can replay another caller's cached response

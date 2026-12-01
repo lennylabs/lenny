@@ -7,6 +7,7 @@ requirements: []
 change: 0161.S1
 closed: fixed
 closed-by: 0161.S1
+legacy: F-10.2.32
 ---
 
 # Session creation through MCP and the single-shot path skips the create-permission check
