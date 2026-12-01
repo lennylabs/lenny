@@ -68,9 +68,8 @@ func treeDomain(t *testing.T) (scope.Lister, scope.FileReader) {
 // TestReadDomainSelectsCarrierAndRejectsEveryExcludedGroup pins the walk
 // over the tracked tree: an ordinary carrier is in the read domain, and
 // each excluded group is out of it. The groups are the staged proposal
-// tree, the two historical audit records, the two root planning
-// documents, the two citation registers the gates consume, and every
-// fixture directory.
+// tree, the two historical audit records, the two citation registers the
+// gates consume, and every fixture directory.
 func TestReadDomainSelectsCarrierAndRejectsEveryExcludedGroup(t *testing.T) {
 	t.Parallel()
 	list, _ := treeDomain(t)
@@ -92,8 +91,6 @@ func TestReadDomainSelectsCarrierAndRejectsEveryExcludedGroup(t *testing.T) {
 		{"proposals/0001_example.md", "the staged proposal tree"},
 		{"BUILD-GAPS.md", "the build audit record"},
 		{"TEST-GAPS.md", "the test audit record"},
-		{"gateway-runtime-comms.md", "a root planning document"},
-		{"gateway-runtime-comms-remediation.md", "a root planning document"},
 		{"tests/registers/line-citations.yaml", "the per-file citation register"},
 		{"tests/registers/line-citation-resolution.yaml", "the resolution baseline"},
 		{"pkg/carrier/testdata/fixture.md", "a fixture directory"},
@@ -5013,10 +5010,9 @@ func TestLinePassFailsAConversionThatComposesTheRetiredFormAgain(t *testing.T) {
 }
 
 // TestLinePassLeavesEveryWriteExcludedCarrierByteIdentical pins the
-// write exclusion. A citation in the staged proposal tree, in either
-// historical audit record, and in either root planning document is left
-// exactly as it was written and appears in neither the dry-run output
-// nor the applied diff, while an equivalent citation in an ordinary
+// write exclusion. A citation in the staged proposal tree and in either
+// historical audit record is left exactly as it was written and appears
+// in neither the dry-run output nor the applied diff, while an equivalent citation in an ordinary
 // carrier in the same run is converted.
 //
 // spec: §28.1 (N8, the citation rule: the excluded records are outside
@@ -5028,8 +5024,6 @@ func TestLinePassLeavesEveryWriteExcludedCarrierByteIdentical(t *testing.T) {
 		"proposals/0001_example.md",
 		"BUILD-GAPS.md",
 		"TEST-GAPS.md",
-		"gateway-runtime-comms.md",
-		"gateway-runtime-comms-remediation.md",
 	}
 	before := treeSnapshot(t, root)
 	planned, err := planLinePass(t, root, "tree.yaml")
@@ -6118,8 +6112,6 @@ func TestNamePassLeavesEveryWriteExcludedCarrierByteIdentical(t *testing.T) {
 		"proposals/0001_example.md",
 		"BUILD-GAPS.md",
 		"TEST-GAPS.md",
-		"gateway-runtime-comms.md",
-		"gateway-runtime-comms-remediation.md",
 		"PROPOSAL-QUEUE.md",
 	}
 	before := treeSnapshot(t, root)
@@ -8511,10 +8503,10 @@ func TestAnchorPassRejectsAMissingOrMalformedSenseRegister(t *testing.T) {
 
 // TestAnchorPassLeavesEveryWriteExcludedCarrierByteIdentical pins the
 // write exclusion. A reference into a retired anchor in the staged
-// proposal tree, in either historical audit record, and in either root
-// planning document is left exactly as it was written and appears in
-// neither the dry-run output nor the applied diff, while an equivalent
-// reference in an ordinary carrier in the same run is redirected.
+// proposal tree and in either historical audit record is left exactly as
+// it was written and appears in neither the dry-run output nor the applied
+// diff, while an equivalent reference in an ordinary carrier in the same
+// run is redirected.
 //
 // spec: §28.1 (N8, the citation rule: the excluded records are outside
 // the writable population)
@@ -8525,8 +8517,6 @@ func TestAnchorPassLeavesEveryWriteExcludedCarrierByteIdentical(t *testing.T) {
 		"proposals/0001_example.md",
 		"BUILD-GAPS.md",
 		"TEST-GAPS.md",
-		"gateway-runtime-comms.md",
-		"gateway-runtime-comms-remediation.md",
 	}
 	before := treeSnapshot(t, root)
 	planned, err := planAnchorPass(t, root, "tree.json")
@@ -8977,10 +8967,9 @@ func TestIdentifierPassLeavesASingleChannelSpellingAtANonChannelSiteAsItStands(t
 // TestIdentifierPassLeavesEveryWriteExcludedCarrierByteIdentical pins the
 // write exclusion, which no gate reads and no gate could report. A
 // retired spelling in a staged proposal, in either historical audit
-// record, in either root planning document, or in the root queue record
-// is part of what was written at the time, so the run
-// leaves it byte-identical and names it in neither the dry run nor the
-// applied diff, while an equivalent occurrence in an ordinary carrier is
+// record, or in the root queue record is part of what was written at the
+// time, so the run leaves it byte-identical and names it in neither the
+// dry run nor the applied diff, while an equivalent occurrence in an ordinary carrier is
 // rewritten in the same run.
 //
 // spec: §28.1 (N3, the naming law: the record of a finding is not
@@ -8992,8 +8981,6 @@ func TestIdentifierPassLeavesEveryWriteExcludedCarrierByteIdentical(t *testing.T
 		"proposals/0001_example.md",
 		"BUILD-GAPS.md",
 		"TEST-GAPS.md",
-		"gateway-runtime-comms.md",
-		"gateway-runtime-comms-remediation.md",
 		"PROPOSAL-QUEUE.md",
 	}
 	before := treeSnapshot(t, root)

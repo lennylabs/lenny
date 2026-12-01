@@ -30,21 +30,19 @@ var retired = strings.NewReplacer("@S", "Sand"+"box", "@s", "sand"+"box").Replac
 // retiredNameExemptPrefixes and retiredNameExemptFiles are the exceptions
 // PLCR-11 of change 0137 lists, and no others: the change records, the
 // staged proposals, the decision records under docs/adr/ (until change 0125
-// removes them), the audit records, the frozen root records, and
+// removes them), the audit records, the root records PLCR-11 names, and
 // CHANGELOG.md, each of which records what was true when it was written.
 // testdata/ fixtures present a tree as it was written and are read by no
 // check.
 var retiredNameExemptPrefixes = []string{"changes/", "proposals/", "docs/adr/"}
 
 var retiredNameExemptFiles = map[string]bool{
-	"BUILD-GAPS.md":                        true,
-	"TEST-GAPS.md":                         true,
-	"gateway-runtime-comms.md":             true,
-	"gateway-runtime-comms-remediation.md": true,
-	"BUILD-PLAN.md":                        true,
-	"BUILD-PROGRESS.md":                    true,
-	"CODE-REVIEW.md":                       true,
-	"CHANGELOG.md":                         true,
+	"BUILD-GAPS.md":     true,
+	"TEST-GAPS.md":      true,
+	"BUILD-PLAN.md":     true,
+	"BUILD-PROGRESS.md": true,
+	"CODE-REVIEW.md":    true,
+	"CHANGELOG.md":      true,
 }
 
 // retiredNameExempt reports whether a tracked path is a record PLCR-11
@@ -75,8 +73,7 @@ func TestRetiredNameExemptionsArePLCR11List(t *testing.T) {
 	if got := strings.Join(prefixes, ","); got != wantPrefixes {
 		t.Errorf("exempt prefixes = %s, want %s", got, wantPrefixes)
 	}
-	wantFiles := "BUILD-GAPS.md,BUILD-PLAN.md,BUILD-PROGRESS.md,CHANGELOG.md,CODE-REVIEW.md,TEST-GAPS.md," +
-		"gateway-runtime-comms-remediation.md,gateway-runtime-comms.md"
+	wantFiles := "BUILD-GAPS.md,BUILD-PLAN.md,BUILD-PROGRESS.md,CHANGELOG.md,CODE-REVIEW.md,TEST-GAPS.md"
 	var files []string
 	for f := range retiredNameExemptFiles {
 		files = append(files, f)

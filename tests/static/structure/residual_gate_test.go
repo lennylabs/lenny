@@ -56,8 +56,8 @@ import (
 // scripts/specshift/scope rather than re-derived here, so a class's
 // residual scan, its pass, and its gates read one domain. That domain is
 // the tracked tree less the shared read exclusion, which covers the
-// staged proposals, the two historical audit records, the two root
-// planning documents, and every testdata directory, less the root-level
+// staged proposals, the two historical audit records, and every testdata
+// directory, less the root-level
 // planning records for the classes whose passes exclude them, and less
 // the registers the class cannot read as tree content. A residual entry
 // holds a copy of its member's text, so a scan that read its own
@@ -1698,8 +1698,6 @@ func TestResidualGateReadsNoExcludedFile(t *testing.T) {
 	}{
 		{Path: "BUILD-GAPS.md", Excluded: true},
 		{Path: "TEST-GAPS.md", Excluded: true},
-		{Path: "gateway-runtime-comms.md", Excluded: true},
-		{Path: "gateway-runtime-comms-remediation.md", Excluded: true},
 		{Path: "proposals/0065_a-staged-proposal.md", Excluded: true},
 		{Path: "pkg/carrier/testdata/fixture.go", Excluded: true},
 		{Path: "docs/record.md"},
@@ -1756,8 +1754,7 @@ func residualPlanningPhraseMember(t *testing.T) string {
 // opened.
 //
 // spec: §28.1 (N3, the naming law: the queue record is outside the
-// prohibition's domain, together with the historical audit records and
-// the planning documents)
+// prohibition's domain, together with the historical audit records)
 func TestResidualGateReadsNoPlanningRecordInAClassThatExcludesIt(t *testing.T) {
 	t.Parallel()
 	for _, class := range []struct {
