@@ -30,4 +30,4 @@ Raised on 2026-11-30 when the change was created. Each entry states the question
 
 ## Decisions
 
-None yet.
+1. **One region per deployment (2026-11-30).** The owner's words in chat: "I think we established that cross-region k8s clusters aren't really practical. So, realistically, one lenny deployment would live in a specific region. I don't think we need to worry about regions anymore (other than to make sure the data/workloads/tenant are running on the right region by maybe comparing a deployment's config value). This applies to everything in Lenny, not just data holds/escrows." With the owner's instruction "Single-region deployments: edits should go to the appropriate existing changes, if any. Any leftover should become a new change", the one escrow store (LH-6) joins this change, whose topic is the legal hold and its escrow, and [`0194-single-region-deployments`](../0194-single-region-deployments/change.md) holds the rest. It settles [0128](../0128-forensics-evidence-preservation/decisions.md) O5's per-region part: no per-region escrow client is built.

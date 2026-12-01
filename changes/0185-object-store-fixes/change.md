@@ -1,6 +1,6 @@
 # Object-store fixes
 
-Status: `Draft`, revision 1, 2026-11-30. Program: [v1](../programs/v1.md).
+Status: `Draft`, revision 2, 2026-11-30. Program: [v1](../programs/v1.md).
 
 ## Problem
 
@@ -25,7 +25,7 @@ It leaves out:
 - A Go job that replaces `charts/lenny/templates/minio-bucket-lifecycle-job.yaml`.
 - The object lock of the legal-hold escrow bucket (F-12.8.63), which [0186](../0186-legal-hold-and-escrow/change.md) carries in each backend's package.
 - The per-session delete on the S3, GCS, and Azure backends (ERASE-I36), which is a direct fix, and the upload unwind that misses `cataloging.Store` (F-12.5.34), which [0121.S4](../0121-billing-resource-attribution/steps.md#steps) carries.
-- Per-region escrow clients (F-12.8.52), which [0128](../0128-forensics-evidence-preservation/decisions.md) open decision O5 settles.
+- Per-region escrow clients (F-12.8.52), obsolete under decision 1, and the per-region backup and replication settings, which [`0194-single-region-deployments`](../0194-single-region-deployments/change.md) removes.
 
 ## Terms
 
@@ -92,8 +92,8 @@ Under the recommended option (a) of open decision O6:
 
 - §25.11 **Replication mechanism.** states that a self-managed MinIO replicates to another MinIO cluster that runs a compatible version, through MinIO's bucket replication, which the gateway's replication driver configures, suspends, and measures. A deployment whose `objectStorage.provider` is a cloud provider uses that provider's native replication, which the deployer configures on the provider; Lenny configures, suspends, and measures nothing for it.
 - The §25.11 **Required Helm values** example of `minio.artifactBackup.target.endpoint` names a MinIO endpoint only.
-- The runtime residency preflight, the cross-region replication audit, the lag gauge `lenny_minio_replication_lag_seconds`, and its alerts keep their current statements, which concern the MinIO driver. §25.11 and §12.8 **Backup pipeline residency.** state that the deployer verifies the residency of a cloud provider's replication destination, because Lenny does not read that configuration.
-- When the configured destination does not accept MinIO's replication configuration, the driver's configure call fails and the gateway reports it through the existing replication status (`GET /v1/admin/artifact-replication/{region}/status`) and log; the step confirms the error that a non-MinIO destination returns and states it in the runbook.
+- The runtime residency preflight, the cross-region replication audit, the lag gauge `lenny_minio_replication_lag_seconds`, and its alerts keep their current statements, which concern the MinIO driver, apart from the per-region form and the source region, which 0194.S4 of [`0194-single-region-deployments`](../0194-single-region-deployments/change.md) replaces with one target compared with the deployment region under decision 1. §25.11 and §12.8 **Backup pipeline residency.** state that the deployer verifies the residency of a cloud provider's replication destination, because Lenny does not read that configuration.
+- When the configured destination does not accept MinIO's replication configuration, the driver's configure call fails and the gateway reports it through the existing replication status (`GET /v1/admin/artifact-replication/{region}/status`, which 0194.S4 shortens to `GET /v1/admin/artifact-replication/status`) and log; the step confirms the error that a non-MinIO destination returns and states it in the runbook.
 
 ## Worked example
 

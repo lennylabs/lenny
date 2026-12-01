@@ -1,6 +1,6 @@
 # Legal hold and escrow
 
-Status: `Draft`, revision 1, 2026-11-30. Program: [v1](../programs/v1.md).
+Status: `Draft`, revision 2, 2026-11-30. Program: [v1](../programs/v1.md).
 
 ## Problem
 
@@ -16,12 +16,12 @@ The owner approved this change on 2026-11-30, in the words "D1-D9: ok if you thi
 
 ## Scope
 
-The change covers the tenant-visible legal hold during tenant deletion and its escrow: the error code of the override, the serialization of a hold set with Phase 3.5 and Phase 4, what the escrow of a held session contains, which hold an escrow object belongs to and when its release runs, and the object lock that keeps an escrow object while its hold lasts. The lock is provided by each backend in its own package, as the infrastructure exception of `.claude/rules/design-principles.md` states.
+The change covers the tenant-visible legal hold during tenant deletion and its escrow: the error code of the override, the serialization of a hold set with Phase 3.5 and Phase 4, what the escrow of a held session contains, which hold an escrow object belongs to and when its release runs, the object lock that keeps an escrow object while its hold lasts, and, under decision 1, the one escrow store that replaces the per-region escrow entries. The lock is provided by each backend in its own package, as the infrastructure exception of `.claude/rules/design-principles.md` states.
 
 It leaves out:
 
-- Per-region escrow clients (F-12.8.52), which [0128](../0128-forensics-evidence-preservation/decisions.md) open decision O5 settles, and the region routing of every store (F-12.8.47 and F-12.8.62).
-- Security holds, their escrow prefix, and their retention class, which 0128.S4 builds. Under 0128 O5 (a), 0128.S4 states whether a security-hold copy carries the object lock that this change adds.
+- The region routing of the other stores and of platform-tenant audit events, which [`0194-single-region-deployments`](../0194-single-region-deployments/change.md) retires under the same decision. F-12.8.52, F-12.8.47, and F-12.8.62 are obsolete under it and are filed as the closed issues `RESID-I2`, `RESID-I1`, and `RESID-I3`.
+- Security holds, their escrow prefix, and their retention class, which 0128.S4 builds. Whether a security-hold copy carries the object lock that this change adds is open decision O14 of 0128.
 - The escrow of checkpoint snapshots as pack sets, which [IC-6](../0131-incremental-checkpoint/change.md#ic-6-retention-garbage-collection-erasure-and-legal-hold) of 0131 ("Legal-hold escrow.") defines for the storage format that 0131 introduces (open decision O2).
 - The billing of escrowed bytes, which [0121.S6](../0121-billing-resource-attribution/steps.md#steps) adds on the same escrow records.
 - The user-scope legal-hold preflight of erasure, which proposal 0094 corrected.
@@ -32,8 +32,8 @@ It leaves out:
 | :-- | :-- |
 | Legal hold | The tenant-visible `legal_hold` flag of §12.8 on a session or an artifact, set and cleared through `POST /v1/admin/legal-hold`, and the ledger types `audit_range` and `workspace_snapshot`. |
 | Override | `POST /v1/admin/tenants/{id}/force-delete` with `acknowledgeHoldOverride: true` and a justification, which authorizes Phase 3.5 to escrow the held resources rather than block the deletion. |
-| Escrow object | The sealed copy of a held resource in the region's escrow bucket, at `legal-hold-escrow/{original_tenant_id}/{resourceType}/{resourceId}`, written by `legalholdescrow.Migrator` in Phase 3.5. |
-| Escrow record | The durable row in `legal_hold_escrow_records` (`legalholdescrow.Record`) that names an escrow object, its region, its key, and its release state. |
+| Escrow object | The sealed copy of a held resource in the escrow bucket, at `legal-hold-escrow/{original_tenant_id}/{resourceType}/{resourceId}`, written by `legalholdescrow.Migrator` in Phase 3.5. |
+| Escrow record | The durable row in `legal_hold_escrow_records` (`legalholdescrow.Record`) that names an escrow object, its key, and its release state. Before LH-6 it also names a region. |
 | Escrow cause | **[design]** The hold that made a resource held: the hold of its session, or its own artifact-level hold. An escrow record lists its causes. |
 | Escrow release | The deletion of an escrow object and the marking of its record as released, by `legalholdescrow.Releaser` when a hold is cleared, with the audit event `legal_hold.escrow_released`. |
 | Object lock | A provider's per-object protection that refuses the deletion or overwrite of an object while it is set. This change uses the form that can be set and cleared, called a legal hold on S3 and MinIO (open decisions O4 and O5). |
@@ -59,6 +59,8 @@ Each escrow object carries an object lock from the moment it is written until th
 
 The override's missing-justification refusal answers `400 VALIDATION_ERROR`, as the user-scope override does.
 
+Under decision 1, the escrow is one store in the deployment's region, configured once, and Phase 3.5 resolves no region.
+
 ## Requirements
 
 None by identifier. §12.8 is a numbered section, and the pages that will hold its requirements (HOLD and ERASE) are placeholders.
@@ -72,6 +74,7 @@ On `main` at `e13b6d6d3`:
 - **Escrow contents.** `legalholdescrow.HeldArtifact` carries a `BlobURI`, and a resource "with no blob body" is skipped. The gateway builds the escrow input from catalog records (`heldArtifactFromRecord`, `cmd/lenny-gateway/legalholdescrow.go`), so the escrow holds object-store artifacts only. Phase 4's entries `transcripts`, `checkpoint_manifests`, `checkpoint_retention`, and `checkpoint_meta` (`cmd/lenny-gateway/tenant_erasers.go`) then delete the held session's rows. §12.8 sub-step 3 already escrows audit-log rows as a signed JSON envelope.
 - **Escrow causes.** `legalholdescrow.Record` (`pkg/legalholdescrow/records.go`) carries `SessionID` and `ArtifactURI` and no cause. `heldArtifactFromRecord` records the owning session on every escrowed artifact, including one escrowed from its artifact-level hold, and its comment states that "clearing either the session hold or the artifact's own hold releases it". `setSessionLegalHold` calls `releaseSessionEscrow`, which calls `Releaser.ReleaseForSession`, on any `hold: false`, with no read of a prior hold; `ReleaseForSession` lists `Records.ActiveForSession` and deletes each object.
 - **No object lock.** `blobescrow.Writer.Write` (`pkg/legalholdescrow/blobescrow/blobescrow.go`) stores the sealed payload with `blobstore.Store.Put`; the only retention it expresses is the 100-year URI TTL `RetainUntilRelease`. The release deletes the object through `Tombstoner.HardDeleteObject`. No production code calls an object-lock API, and the phrase `retain-until-hold-release` appears only in comments, including the `EscrowWriter` comment in `pkg/legalholdescrow/migrator.go`, which claims a `COMPLIANCE` lock. The escrow store is built by `blobescrow.NewStore` from the same provider options as the artifact store (`objectStorageOptions(f)`, `cmd/lenny-gateway/adminrouter.go`) over `--legal-hold-escrow-bucket`. The chart provisions no escrow bucket: `storage.regions.<region>.legalHoldEscrow` is a commented example in `charts/lenny/values.yaml`, and the bucket Job runs `mc mb --ignore-existing` without `--with-lock` (`charts/lenny/templates/minio-bucket-lifecycle-job.yaml`).
+- **Region resolution.** `legalholdescrow.Config.Resolve` (`pkg/legalholdescrow/escrow.go`) maps a tenant's `dataResidencyRegion` to a `Regions` entry and fails with `ErrRegionUnresolvable` for a residency tenant, because no region entry is built (F-12.8.52), and resolves an unscoped tenant to `Default`. `cmd/lenny-gateway/legalholdescrow.go` emits `legal_hold.escrow_region_resolved` through `escrowLedger.RegionResolved`, increments `lenny_legal_hold_escrow_region_unresolvable_total`, and returns `tenantdeletion.ErrEscrowRegionUnresolvable`, on which the controller pauses Phase 3.5. `legalholdescrow.Record` carries `EscrowRegion`, stored in the `escrow_region` column of migration `0166`. `pkg/preflight/install_prereqs.go` audits the per-region escrow entries, and `LegalHoldEscrowResidencyViolation` is in `pkg/alerting/rules`.
 
 ## Detailed design
 
@@ -102,7 +105,7 @@ Under the recommended option (a) of open decision O3:
 
 Under the recommended option (b) of open decision O2:
 
-- The escrow of a held session includes the session's transcript: Phase 3.5 reads the session's transcript rows, seals them as one JSON envelope under the region's escrow KEK, as sub-step 3 does for audit-log rows, and writes them as the escrow object `legal-hold-escrow/{original_tenant_id}/session_transcript/{sessionId}` **[design]**, with its own escrow record and cause.
+- The escrow of a held session includes the session's transcript: Phase 3.5 reads the session's transcript rows, seals them as one JSON envelope under the escrow KEK, as sub-step 3 does for audit-log rows, and writes them as the escrow object `legal-hold-escrow/{original_tenant_id}/session_transcript/{sessionId}` **[design]**, with its own escrow record and cause.
 - The checkpoint rows of a held session are escrowed by 0131.S6 under IC-6 **Legal-hold escrow.**, which records the snapshot's row with the packs it references. Until 0131.S6 lands, the override escrows a held session's catalog artifacts and transcript, and §12.8 states that its checkpoint metadata is not escrowed.
 - The transcript is read before Phase 4 deletes it, so its escrow sits in Phase 3.5 with the artifacts, under the tenant hold lock.
 
@@ -114,7 +117,17 @@ Under the recommended options (a) of open decisions O4 and O5:
 - Each backend that can serve the escrow store provides the lock in its own package: `miniostore` and `s3` through the S3 object-lock legal hold, `gcs` and `azureblob` through their providers' equivalent per-object holds, each confirmed against the provider's documentation before it is built ("Validation owed"). Each exposes `SetLegalHold(uri, on bool) error` and `CheckLockEnabled(ctx) error` **[design]** through an interface in `pkg/blobstore` that only the escrow store asserts.
 - `blobescrow.NewStore` asserts that interface once and calls `CheckLockEnabled`; when either fails, the gateway refuses to start with an error naming the escrow bucket. The in-memory and filesystem stores do not provide it, so a deployment that configures an escrow bucket on them does not start. With no escrow bucket, the override fails closed as today.
 - On a lock-enabled bucket an object is versioned, so the releaser deletes the object's version rather than writing a delete marker **[design]**; the step confirms the call that removes the data on each provider.
-- The chart's MinIO bucket Job creates the escrow bucket of each configured region with locking enabled. A cloud deployment provisions its escrow bucket with locking enabled itself, which preflight checks.
+- The chart's MinIO bucket Job creates the escrow bucket with locking enabled. A cloud deployment provisions its escrow bucket with locking enabled itself, which preflight checks.
+
+### LH-6 One escrow store
+
+Under decision 1, the owner's decision of 2026-11-30 that a deployment runs in one region, the escrow is one store in the deployment's region **[design]**:
+
+- §12.8 sub-step 2 resolves no region. Phase 3.5 re-encrypts held material under the deployment's escrow KEK `platform:legal_hold_escrow` and writes to the escrow store configured by `storage.legalHoldEscrow.{endpoint, bucket, kmsKeyId, escrowKekId}`, which replaces `storage.legalHoldEscrowDefault` and every `storage.regions.<region>.legalHoldEscrow` entry. The gateway's `--legal-hold-escrow-bucket` and `--legal-hold-escrow-endpoint` take their values from it.
+- When the escrow store is not configured, its endpoint cannot be reached, or its KEK cannot be resolved, Phase 3.5 aborts fail-closed with `422 LEGAL_HOLD_ESCROW_UNRESOLVABLE` (`PERMANENT`), which replaces `LEGAL_HOLD_ESCROW_REGION_UNRESOLVABLE`, with `details.failure_mode` (`not_configured`, `endpoint_unreachable`, or `kek_unreachable`). The tenant stays in Phase 3.5 as today. The counter `lenny_legal_hold_escrow_unresolvable_total{failure_mode}` and the alert `LegalHoldEscrowUnresolvable` replace `lenny_legal_hold_escrow_region_unresolvable_total` and `LegalHoldEscrowResidencyViolation`, and the abort emits no `DataResidencyViolationAttempt`.
+- The audit event `legal_hold.escrow_region_resolved` is removed, and `legal_hold.escrowed` and the escrow record lose their region: a migration drops `escrow_region` from `legal_hold_escrow_records`, and `escrow_kek_id` carries `platform:legal_hold_escrow`. The escrow ledger rows and the `legal_hold.*` events are written to the platform Postgres, because the region routing of CMP-058 is retired by 0194.S3 of [`0194-single-region-deployments`](../0194-single-region-deployments/change.md).
+- The preflight row "Legal-hold escrow per-region coverage" of §17.6 becomes "Legal-hold escrow coverage", which checks the one store when `features.compliance` is true. The location check of the escrow bucket against the deployment region is SR-4 of [`0194-single-region-deployments`](../0194-single-region-deployments/change.md).
+- The chart replaces the commented `storage.regions` example with `storage.legalHoldEscrow`, and the MinIO bucket Job of LH-5 creates that one bucket.
 
 ## Worked example
 
@@ -142,8 +155,9 @@ The build steps edit these statements; this records step edits no `spec/` file.
 | §12.8 sub-steps 3 and 4 and **Legal hold.** | Escrow causes, the release of a record whose last cause is cleared, and the `escrowReleased` count of a clear. | 0186.S2 |
 | §12.8 sub-step 3 | The transcript of a held session in the escrow, and the checkpoint metadata that waits on 0131.S6. | 0186.S3 |
 | §12.8 sub-step 3, [§17.9.4](../../spec/17_deployment-topology.md#1794-cloud-object-storage-lifecycle-requirements), and [§17.6](../../spec/17_deployment-topology.md#176-packaging-and-installation) preflight | The object lock, the lock-enabled escrow bucket, the startup refusal, and the preflight check. | 0186.S4 |
+| §12.8 **`--acknowledge-hold-override` admin action (tenant scope).** and sub-steps 2 to 4; §11.7's list of residency gates (its escrow entry); §15.1 `LEGAL_HOLD_ESCROW_REGION_UNRESOLVABLE` and the force-delete route's text; §16.1, §16.5, §16.7, and §16.8 (`lenny_legal_hold_escrow_region_unresolvable_total`, `LegalHoldEscrowResidencyViolation`, `legal_hold.escrow_region_resolved`, and the `legal_hold.escrowed` fields); §17.6 "Legal-hold escrow per-region coverage"; §24.10 `lenny-ctl admin tenants force-delete`; §25.11 **Error Codes** and **Audit Events**, and §25's force-delete action tool | One escrow store, `storage.legalHoldEscrow`, the KEK `platform:legal_hold_escrow`, `LEGAL_HOLD_ESCROW_UNRESOLVABLE`, the counter and alert that replace the region ones, the removed event and column, and the preflight row for one store (LH-6). | 0186.S5 |
 
-The build step searches `spec/` for `INVALID_REQUEST`, `COMPLIANCE`, `retain-until-hold-release`, `object-lock`, `escrow_released`, and `advisory lock`, and edits every statement that the decided design contradicts.
+The build steps search `spec/` for `INVALID_REQUEST`, `COMPLIANCE`, `retain-until-hold-release`, `object-lock`, `escrow_released`, `advisory lock`, `legalHoldEscrow`, `legal_hold_escrow`, and `escrow_region`, and edits every statement that the decided design contradicts.
 
 ### Non-specification changes
 
@@ -153,7 +167,8 @@ The build step searches `spec/` for `INVALID_REQUEST`, `COMPLIANCE`, `retain-unt
 - `migrations/`: the cause columns and their data migration, and the Phase 4 start mark on the tenant-delete job row.
 - `cmd/lenny-gateway`: `heldArtifactFromRecord` and the escrow input for transcripts, and the startup check of the escrow store.
 - `pkg/blobstore` and `pkg/blobstore/{miniostore,s3,gcs,azureblob}`: the lock interface and each backend's implementation (LH-5).
-- `charts/lenny`: the escrow bucket of each region in `minio-bucket-lifecycle-job.yaml` with locking enabled, and the preflight check.
+- `charts/lenny`: the escrow bucket in `minio-bucket-lifecycle-job.yaml` with locking enabled, and the preflight check (LH-5); `storage.legalHoldEscrow` in place of the `storage.regions` example, and the alert (LH-6).
+- LH-6: `pkg/legalholdescrow` (`Config` with one store, `Resolve`, `ErrRegionUnresolvable`, `RegionResolved`, and `Record.EscrowRegion` removed), `pkg/legalholdescrow/pgstore`, `cmd/lenny-gateway/legalholdescrow.go` and its flags, `pkg/controller/tenantdeletion` (`ErrEscrowRegionUnresolvable` replaced by an error for `LEGAL_HOLD_ESCROW_UNRESOLVABLE`), `pkg/api/errorclassify`, `pkg/audit/ocsf`, `pkg/alerting/rules`, `pkg/gateway/replica/gatewaymetrics`, `pkg/preflight/install_prereqs.go`, and a migration that drops `escrow_region`.
 
 ## Documentation
 
@@ -161,9 +176,10 @@ The build step searches `spec/` for `INVALID_REQUEST`, `COMPLIANCE`, `retain-unt
 | :-- | :-- | :-- |
 | `docs/runbooks/legal-hold-override.md` | Operator | The `VALIDATION_ERROR` answer, the return to Phase 3.5 when a hold appears, the refusal of a hold after Phase 4 starts, what the escrow holds (transcripts, and checkpoint metadata only after 0131.S6), and the release by cause. |
 | `docs/operator-guide/security.md` and `docs/operator-guide/multi-tenancy.md` | Operator | The escrow bucket's lock requirement for each backend, the startup refusal, the credential that can clear a lock, and the preflight check. |
-| `docs/operator-guide/configuration.md` | Operator | `storage.regions.<region>.legalHoldEscrow` and the lock-enabled bucket that the chart creates for MinIO. |
+| `docs/operator-guide/configuration.md` | Operator | `storage.legalHoldEscrow` with its fields, in place of `storage.regions.<region>.legalHoldEscrow`, and the lock-enabled bucket that the chart creates for MinIO. |
 | `docs/reference/error-catalog.md` and `docs/api/rest.md` | Client and operator | `TENANT_NOT_ACTIVE` on a hold set, and `VALIDATION_ERROR` on the override. |
-| `docs/runbooks/legal-hold-escrow-residency-violation.md` | Operator | The startup refusal for an escrow bucket without locking, beside the region failure. |
+| `docs/runbooks/legal-hold-escrow-residency-violation.md` | Operator | Renamed `docs/runbooks/legal-hold-escrow-unresolvable.md` for `LegalHoldEscrowUnresolvable` (LH-6): the unconfigured or unreachable store and KEK with their `failure_mode`, and the startup refusal for an escrow bucket without locking (LH-5). |
+| `docs/reference/metrics.md`, `docs/reference/error-catalog.md`, `docs/reference/cloudevents-catalog.md`, and `docs/runbooks/legal-hold-override.md` | Operator | The counter, the code, and the alert that replace the region ones, and the removed `legal_hold.escrow_region_resolved` (LH-6). |
 
 ## Tests
 
@@ -181,6 +197,8 @@ The change writes a terminal state (an escrow record's release) and moves the te
 | `chaos` | The controller killed between the Phase 4 entry and the first eraser, and the gateway killed between a clear's commit and the object deletion. | LH-2, LH-3 |
 | `security` | A `tenant-admin` cannot override; a clear on a session that was never held releases nothing; the escrow store's credential without lock rights cannot delete a locked object. | LH-3, LH-5 |
 | `e2e_kind` | The chart creates a lock-enabled escrow bucket on MinIO, and the gateway refuses to start against an escrow bucket without locking. | LH-5 |
+| `unit` | Phase 3.5 with the escrow store unconfigured, its endpoint unreachable, and its KEK unreachable: `LEGAL_HOLD_ESCROW_UNRESOLVABLE` with each `failure_mode`, the counter, and the job paused in Phase 3.5; a tenant with `dataResidencyRegion` escrows to the one store. | LH-6 |
+| `component` | The migration drops `escrow_region` and keeps every record readable. | LH-6 |
 | `docs` | The runbooks name the codes and the startup error that the code emits. | Documentation |
 
 No model under `tests/formal/` covers the legal hold or the escrow, so "Formal models first" in `.claude/rules/working-practices.md` does not bind this change. The `auditchain` model covers the redaction receipts of §12.8, which this change does not edit.
