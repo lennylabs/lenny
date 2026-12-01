@@ -9,8 +9,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | State | Steps |
 | :-- | --: |
 | Ready | 5 |
-| Waiting on decisions | 52 |
-| Blocked | 186 |
+| Waiting on decisions | 51 |
+| Blocked | 187 |
 | Landed | 42 |
 | Cancelled | 6 |
 
@@ -100,7 +100,6 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0187.S3](0187-tenant-deletion-completeness/steps.md#0187s3-the-tables-that-phase-4-deletes) | The tables that Phase 4 deletes | Waiting on decisions | 0187 is `Draft` |
 | [0187.S4](0187-tenant-deletion-completeness/steps.md#0187s4-the-in-memory-checkpoint-metadata-store) | The in-memory checkpoint metadata store | Waiting on decisions | 0187 is `Draft` |
 | [0188.S1](0188-coordination-generation-and-fences/steps.md#0188s1-model-of-the-coordination-generation) | Model of the coordination generation | Waiting on decisions | 0188 is `Draft` |
-| [0189.S1](0189-in-cluster-tls-identities/steps.md#0189s1-gateway-dns-name-from-the-release-namespace) | Gateway DNS name from the release namespace | Waiting on decisions | 0189 is `Draft` |
 | [0191.S1](0191-upload-and-blob-routes/steps.md#0191s1-blob-read-authorization-and-the-reference-form) | Blob read authorization and the reference form | Waiting on decisions | 0191 is `Draft` |
 | [0191.S2](0191-upload-and-blob-routes/steps.md#0191s2-uploads-across-replicas) | Uploads across replicas | Waiting on decisions | 0191 is `Draft` |
 | [0192.S1](0192-postgres-through-the-transaction-pooler/steps.md#0192s1-rotation-lock-on-a-dedicated-connection) | Rotation lock on a dedicated connection | Waiting on decisions | 0192 is `Draft` |
@@ -282,6 +281,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0188.S3](0188-coordination-generation-and-fences/steps.md#0188s3-the-generation-check-on-every-request) | The generation check on every request | Blocked | 0188.S2, 0135.S1, 0146.S1 |
 | [0188.S4](0188-coordination-generation-and-fences/steps.md#0188s4-gateway-side-guards-the-coordination-lease-and-its-mirror) | Gateway-side guards, the coordination lease, and its mirror | Blocked | 0188.S2, 0146.S1 |
 | [0188.S5](0188-coordination-generation-and-fences/steps.md#0188s5-barrier-quiescence-against-operational-requests) | Barrier quiescence against operational requests | Blocked | 0188.S3, 0139.S2 |
+| [0189.S1](0189-in-cluster-tls-identities/steps.md#0189s1-gateway-dns-name-from-the-release-namespace) | Gateway DNS name from the release namespace | Blocked | 0118.S4 |
 | [0189.S2](0189-in-cluster-tls-identities/steps.md#0189s2-agent-pod-certificates-and-the-adapters-identity) | Agent-pod certificates and the adapter's identity | Blocked | 0118.S4, 0189.S1 |
 | [0189.S3](0189-in-cluster-tls-identities/steps.md#0189s3-session-binding-of-forwarded-calls) | Session binding of forwarded calls | Blocked | 0189.S2 |
 | [0189.S4](0189-in-cluster-tls-identities/steps.md#0189s4-gateway-admin-api-tls-listener) | Gateway admin-API TLS listener | Blocked | 0133.S2 |
@@ -389,7 +389,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0186](0186-legal-hold-and-escrow/change.md) | Legal hold and escrow | `Draft` | 0 of 5 | 0 |
 | [0187](0187-tenant-deletion-completeness/change.md) | Tenant deletion completeness | `Draft` | 0 of 4 | 0 |
 | [0188](0188-coordination-generation-and-fences/change.md) | Gateway–pod coordination generation and fences | `Draft` | 0 of 5 | 0 |
-| [0189](0189-in-cluster-tls-identities/change.md) | In-cluster TLS identities | `Draft` | 0 of 4 | 0 |
+| [0189](0189-in-cluster-tls-identities/change.md) | In-cluster TLS identities | `Draft` | 0 of 4 | 18 |
 | [0190](0190-start-and-resume-retries/change.md) | Start and resume retries | `Draft` | 0 of 3 | 7 |
 | [0191](0191-upload-and-blob-routes/change.md) | Upload and blob routes | `Draft` | 0 of 2 | 6 |
 | [0192](0192-postgres-through-the-transaction-pooler/change.md) | Postgres through the transaction-mode pooler | `Draft` | 0 of 3 | 5 |
