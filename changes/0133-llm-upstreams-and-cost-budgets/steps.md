@@ -30,13 +30,15 @@ The specification of "LLM gateways and external charges" in §4.9 with LUR-1 to 
 - aliases: [LU-B, LU-4]
 - lanes: [specification, code, documentation]
 - depends-on: [0127.S2]
-- closes: [F-4.9.48, F-11.2.38, CHEGRESS-I1, CHGWPOD-I9, CHGWPOD-I12, CHGWPOD-I15, F-4.9.29, F-4.9.32, F-4.9.33, F-4.9.34, F-4.9.37, F-4.9.38, F-4.9.39, F-4.9.40, F-4.9.41 (part), F-4.9.47 (part), F-4.7.31, F-11.4.10, F-4.9.49, F-4.9.50, F-4.9.51, F-4.9.52, F-4.9.53, F-4.9.54]
+- closes: [F-4.9.48, F-11.2.38, CHEGRESS-I1, CHGWPOD-I9, CHGWPOD-I12, CHGWPOD-I15, F-4.9.29, F-4.9.32, F-4.9.33, F-4.9.34, F-4.9.37, F-4.9.38, F-4.9.39, F-4.9.40, F-4.9.41 (part), F-4.9.47 (part), F-4.7.31, F-11.4.10, F-4.9.49, F-4.9.50, F-4.9.51, F-4.9.52, F-4.9.53, F-4.9.54, T-25.4.18 (part)]
 
 The removal of "LU-4": LLM credential pools, leases, direct mode and its webhook, the router, fallback, renewal, rotation, the pre-claim check, the LLM proxy with its listener, routes, translators, usage parsing, and in-process budget enforcer, the proxy token and the `llm` member of `session_start`, `PreLLMRequest` and `PostLLMResponse`, `llmFormats`, `supportedProviders`, `credentialCapabilities`, `credentialPropagation`, `vault_transit`, and the `provider` path of `POST /v1/credentials` with the `credentials` table and its gateway-side store, with every section of "Specification changes" that the removal reaches. It resolves the lease and proxy findings of "Records" as obsolete.
 
 It lands before 0133.S1, because 0151.S1 waits on it for the removal of the `credentials` table and 0124.S2, which 0133.S1 needs, waits on 0151. Between this step and 0170.S6, model calls reach no budget, which no deployment relies on before v1 ships. The owner accepted this order on 2026-11-24 (decision 25). It needs EG-2 (0127.S2) for the removal of `provider-direct`, and it deletes the `lenny-direct-mode-isolation` webhook and checks (1) and (2) of the `direct_mode_isolation` validator with `deliveryMode`. 0151.S1 depends on this step for the removal of the `credentials` table (0151-F4).
 
 Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this step edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` for the gateway seam operations it removes: `GWSEAM-CheckChildCredentials`, `GWSEAM-RotateCredential`, `GWSEAM-TenantCredentialProviders`, `GWSEAM-ExtendForBudget` and `GWSEAM-RaiseBudget` in their proxy form, and the LLM half of `GWSEAM-RevokePoolCredentials` and `GWSEAM-RevokeUserLeases`, and it reshapes `GWSEAM-MaterializeChild`, which no longer assigns an LLM credential lease. It keeps `GWSEAM-ExpireSession`, which 0146.S1 needs.
+
+It closes the port-collision half of T-25.4.18: removing the proxy listener frees port 8443, which `gateway.llmProxyPort` and `gateway.internalTLSPort` share by default. The other half, the gateway's missing admin-API TLS listener, closes with [0189.S4](../0189-in-cluster-tls-identities/steps.md#steps), which depends on this step.
 
 It deletes the rows of `tests/registers/gateway-layout.yaml` with `removed-by: '0133'` as it deletes their packages, and its diff is reviewed under "Review changes to the merge gate" of `.claude/rules/git-workflow.md` because it touches `tests/registers/`.
 

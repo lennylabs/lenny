@@ -139,7 +139,7 @@ The envelope, `lenny-evidence`, `EvidenceStore`, the compactor, the chain anchor
 - aliases: [EG-11, proposal 11]
 - lanes: [specification, code, documentation]
 
-The egress CA, its Issuer and leaves with their `lenny.dev/doctor-optout` annotation, the `lenny-egress-ca` ConfigMap, and the rotation procedure, with no consumer until the others use it.
+The egress CA, its Issuer and leaves with their `lenny.dev/doctor-optout` annotation, the `lenny-egress-ca` ConfigMap, and the rotation procedure, with no consumer until the others use it. Open decision O1 of [0189](../0189-in-cluster-tls-identities/decisions.md), one PKI or two for the agent-pod identity and these hops, is settled before this step is built, because its option (b) changes what this step builds.
 
 Requests still open from [`0148-tenant-outbound-connector`, "Changes requested of 0127-egress-and-git"](../0148-tenant-outbound-connector/change.md#changes-requested-of-0127-egress-and-git), which land with this step and with 0148.S1 (OC-1):
 

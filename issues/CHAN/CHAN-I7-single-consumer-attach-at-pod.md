@@ -1,9 +1,10 @@
 ---
 id: CHAN-I7
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0188.S3
 ---
 
 # The pod does not enforce a single Attach consumer per session
@@ -24,6 +25,4 @@ The pod accepts a second `Attach` stream for a session that already has one.
 
 ## Suggested resolution
 
-The row deferred the work to step R20, "Message-plane durability and cross-replica input wait", of `gateway-runtime-comms-remediation.md`.
-
-No member change plans it.
+Step 0188.S3 of [0188](../../changes/0188-coordination-generation-and-fences/change.md) closes it (GC-3, open decision O9): the pod keeps one `Attach` stream per session, and a new stream that passes the generation check replaces the open one, which the adapter closes with `ABORTED` and a `STREAM_REPLACED` reason, under the recommended option. A stream at a lower stamp is refused by the check. The claim-register row deferred the work to step R20 of `gateway-runtime-comms-remediation.md`, which no longer carries it.
