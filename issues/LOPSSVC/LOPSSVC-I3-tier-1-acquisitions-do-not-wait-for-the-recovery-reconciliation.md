@@ -1,9 +1,10 @@
 ---
 id: LOPSSVC-I3
-status: open
+status: planned
 kind: build-gap
 severity: high
 requirements: []
+change: 0184.S2
 ---
 
 # Tier 1 acquisitions do not wait for the recovery reconciliation
@@ -25,4 +26,6 @@ After a Postgres outage, a scope that a live Tier 2 lock holds can be acquired a
 
 ## Suggested resolution
 
-Gate Tier 1 on the reconciliation across replicas. Postgres cannot record the owed pass while it is down, so the signal comes from the epochs: a Postgres epoch below the Redis epoch means a pass is owed. One design has `pgstore.Store.Acquire` take the reconciliation advisory lock in shared mode, compare the Postgres epoch with the Redis epoch the replica last read, and refuse while the Postgres epoch is lower; the pass raises the Postgres epoch in its transaction. The design goes through a change, because it decides how a replica learns the Redis epoch and what an acquisition returns while it waits. Stamp the current Postgres epoch onto each Tier 1 row. The bound on the wait follows the owner's answer to [LOPSSVC-I2](LOPSSVC-I2-which-rule-applies-when-postgres-recovers-and-redis-stays-down.md). Add unit and component tests of an acquisition during a pending reconciliation.
+Gate Tier 1 on the reconciliation across replicas. Postgres cannot record the owed pass while it is down, so the signal comes from the epochs: a Postgres epoch below the Redis epoch means a pass is owed. One design has `pgstore.Store.Acquire` take the reconciliation advisory lock in shared mode, compare the Postgres epoch with the Redis epoch the replica last read, and refuse while the Postgres epoch is lower; the pass raises the Postgres epoch in its transaction. The design goes through a change, because it decides how a replica learns the Redis epoch and what an acquisition returns while it waits. Stamp the current Postgres epoch onto each Tier 1 row. The bound on the wait follows the owner's answer to [LOPSSVC-I2](../closed/LOPSSVC/LOPSSVC-I2-which-rule-applies-when-postgres-recovers-and-redis-stays-down.md). Add unit and component tests of an acquisition during a pending reconciliation.
+
+Change [0184](../../changes/0184-lenny-ops-lock-tier-recovery/change.md) carries this design, and step 0184.S2 builds it: the recovery state in `ops_lock_epoch` (LT-1), the shared check of the advisory lock and the stamp of the Postgres epoch on each Tier 1 row (LT-2), and the pass that any replica runs when it finds the pass owed (LT-3). The owner settled the bound under LOPSSVC-I2 (0184 decision 2). How a replica learns the Redis epoch and what a lock request receives while the pass is owed are open decisions O1 and O2 of 0184.
