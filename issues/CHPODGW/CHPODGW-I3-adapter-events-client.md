@@ -1,9 +1,10 @@
 ---
 id: CHPODGW-I3
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0145.S1
 ---
 
 # The gateway does not consume the AdapterEvents stream
@@ -24,6 +25,4 @@ Events the adapter emits on `CH-ADAPTEREVENTS` reach no gateway consumer.
 
 ## Suggested resolution
 
-The row deferred the work to step R12, "The adapter-to-gateway control direction, with hold state", of `gateway-runtime-comms-remediation.md`.
-
-`CH-ADAPTEREVENTS` survives into the target state: 0139 adds a `runtime_handshake` event that the gateway stores, and 0145 has the adapter report dead slots on it. 0139.S1 or 0145.S1 needs the consumer, and neither names it.
+Step 0145.S1 of change 0145 builds the gateway's `CH-ADAPTEREVENTS` consumer, under the owner's decision D44 of 2026-11-30 ("SI-4", **The `CH-ADAPTEREVENTS` consumer (D44).**). With the consumer it lands one stream per pod with the `FailedPrecondition` refusal and a holder arbitrated against `REG-COORDLEASE`, the hold state entered only when the stream ends without an orderly close, the consumption of `AdapterTerminating`, the dead-slot event, and the delivery guarantee of §28.5.2. 0139.S1 adds its `runtime_handshake` event to this consumer, and 0131.S7 adds the preStop eviction signal.

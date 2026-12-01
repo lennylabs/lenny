@@ -1,9 +1,10 @@
 ---
 id: NAMING-I1
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0145.S1
 ---
 
 # Adapter metric names keep the retired channel spelling
@@ -25,6 +26,4 @@ The adapter's two event metrics carry a name that is not the `CH-ADAPTEREVENTS` 
 
 ## Suggested resolution
 
-The row deferred the work to step R12, "The adapter-to-gateway control direction, with hold state", of `gateway-runtime-comms-remediation.md`.
-
-No member change of the v1 program renames these metrics. `CH-ADAPTEREVENTS` survives into the target state, since 0139 and 0145 add events to it.
+Step 0145.S1 of change 0145 adds the adapter's metrics endpoint and its catalog entries, and renames `lenny_adapter_control_events_total` and `lenny_adapter_control_events_dropped_total` to carry the `CH-ADAPTEREVENTS` identifier, under the owner's decision D44 of 2026-11-30. The step removes the deferral of the metric half from §28.1 **N4.**, and retires `TestControlEventDroppedWhenNoStream_spec_4_7`, which asserts the retired name.

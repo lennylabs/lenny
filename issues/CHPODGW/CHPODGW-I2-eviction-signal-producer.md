@@ -1,9 +1,10 @@
 ---
 id: CHPODGW-I2
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0131.S7
 ---
 
 # The adapter does not send the preStop eviction signal
@@ -24,6 +25,4 @@ The adapter's preStop path sends no event on `CH-ADAPTEREVENTS`.
 
 ## Suggested resolution
 
-The row deferred the work to step R16, "Eviction, the holder path", of `gateway-runtime-comms-remediation.md`.
-
-No member step builds the signal. CHPODGW-I1 records the consumer.
+Step 0131.S7 of change 0131 has the adapter send the eviction signal from the preStop hook, whose body replaces the SIGTERM to its own container's PID 1 in `pkg/adapter/prestop/prestop.go` (BUILD-GAPS F-4.6.38), under the owner's decision D33 of change 0131, 2026-11-30 (IC-7, **Eviction trigger (D33).**). The preStop hook signals the pod's coordinating replica on `CH-ADAPTEREVENTS` through the adapter, and that replica drives the eviction checkpoint of each slot's session on `CH-CHECKPOINT` under its held lease, within `evictionCheckpointCapSeconds` per slot. 0131.S7 depends on 0145.S1, which builds the gateway's `CH-ADAPTEREVENTS` consumer. How the signal reaches the coordinating replica of a session that the stream's holder does not coordinate is open decision D40 of change 0131. The step names the signal's message in the §28.5.2 card. CHPODGW-I1 records the consumer, which the same step closes.
