@@ -38,9 +38,11 @@ GC-3. The specification statements that name this step; the stamp on every reque
 - status: Planned
 - lanes: [specification, code, documentation]
 - depends-on: [0188.S2, 0146.S1]
-- closes: [F-10.1.32, F-10.1.21, F-10.1.39, F-10.1.40, F-10.1.41, CHAN-I2, CHAN-I3, F-10.1.35, F-12.4.31]
+- closes: [F-10.1.32, F-10.1.21, F-10.1.39, F-10.1.40, F-10.1.41, CHAN-I2, CHAN-I3, F-10.1.35, F-12.4.31, GWCOORD-I4]
 
 GC-5, GC-6, and GC-7. The specification statements that name this step; `reportGuard`'s generation comparison for every source state; the forward of a terminal write to the holder of that session's lease in every state with a bound pod, one lease per session on a pod with several slots (decision 8); the lease's release with the mirror row in the transaction of a terminal write, and at the end of a drain once each session's barrier checkpoint has ended and before the stores close (decision 7); the at-bind TTL from `--coordination-interval` with `DefaultCoordinationLeaseTTL` removed; the barrier lister's read of the session row (decision 6); the advisory-lock fallback stated as the code has it (decision 9); and the bound of GC-7 with its tests (decision 10). Then `docs/operator-guide/upgrades.md` and `docs/reference/configuration.md`. It depends on [0146.S1](../0146-session-lifecycle/steps.md#steps), because the guard, the acquisition points, and the release land on that step's states and terminal edges.
+
+Under the review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped, the step also closes GWCOORD-I4: a crash takeover whose re-adopt fails before it starts, as `ReadoptAndFence` in `cmd/lenny-gateway/coordination_seams.go` does when a collaborator is nil, releases the lease it acquired, so a peer adopts the session, and the guard's doc comment states what the code does.
 
 ### 0188.S5 Barrier quiescence against operational requests
 - status: Planned

@@ -168,7 +168,7 @@ The step needs EG proposal 3 ([0127.S3](../0127-egress-and-git/steps.md#steps)),
 - aliases: [WM-E, WM-12]
 - lanes: [specification, code, documentation]
 - depends-on: [0153.S2, 0131.S1, 0135.S5 (part)]
-- closes: [F-13.4.24 (part)]
+- closes: [F-13.4.24 (part), F-15.1.57, UPLOAD-I4]
 
 Mid-session `overlay` for uploads, a parent's push, and child-file imports, `discard`, and the checkpoint's skip of the reserved names. 0166.S3 depends on this step for the overlay that a file part with `materialize: true` uses, and adds `materialize` to `session.send` ([`0166-delegation-primitives`](../0166-delegation-primitives/steps.md#steps), decision 18).
 
@@ -178,12 +178,14 @@ Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this st
 
 It closes the part of F-13.4.24 that covers writes into a live tree: an overlay moves each entry into place under `openat2` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`, and a write through a link the agent planted fails with `path_crosses_symlink`.
 
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-15.1.57 and UPLOAD-I4, as "Findings carried from the remediation plan" under WM-12 states: §15.1 and §29.3 name `upload-to-session`, and a mid-session upload is authenticated by the caller's bearer.
+
 ### 0153.S6 Resume, derive, and snapshotless rebuild
 - status: Planned
 - aliases: [WM-F, WM-13]
 - lanes: [specification, code, documentation]
 - depends-on: [0153.S2, 0153.S4, 0131.S5, 0144.S1]
-- closes: [F-13.4.24 (part)]
+- closes: [F-13.4.24 (part), F-4.5.22]
 
 Resume, derive, and the snapshotless rebuild through the helper.
 
@@ -192,6 +194,8 @@ It delivers and tests the helper, broker, and slot-UID parts of the derive cases
 It closes the last part of F-13.4.24: a source applied over a restored seed resolves under `openat2` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`, so a chained link the seed carries fails the write with `path_crosses_symlink` rather than redirecting it.
 
 The step needs IC-5 ([0131.S5](../0131-incremental-checkpoint/steps.md#steps)) and SD-1 ([0144.S1](../0144-session-derive/steps.md#steps)).
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-4.5.22: an upload blob that a bound plan names is kept until the session's terminal transition plus the artifact retention, so a snapshotless rebuild finds it (WM-13, **Upload blobs a plan names (F-4.5.22).**).
 
 ### 0153.S7 Slot memory floor and writeback pacing
 - status: Planned

@@ -7,6 +7,7 @@ requirements: []
 change: 0177.S1
 closed: fixed
 closed-by: 0177.S1
+legacy: F-12.8.64
 ---
 
 # The redaction receipt signing key is generated per process and discarded, so a receipt signed before a restart or by another replica cannot be verified

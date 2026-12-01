@@ -1,6 +1,6 @@
 # Tenant scoping and identity
 
-Status: `Draft`, revision 51, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 53, 2026-12-01. Programs: [v1](../programs/v1.md).
 
 ## Problem
 
@@ -929,6 +929,19 @@ Lenny supplies admin APIs and no customer-facing identity UI, which §10.2 lists
 | Registry snapshot cannot refresh | The last snapshot serves, and an alert fires past a staleness bound. A source retired during the outage stays trusted until refresh on that replica. |
 | Row read fails | Fails closed on the gateway and the Token Service, as role resolution does |
 
+#### Findings carried from the remediation plan
+
+The owner approved on 2026-11-30 the carry-over of the remaining items of `gateway-runtime-comms-remediation.md` into the steps that edit the same code. The rules marked **[design]** are this record's wording, for the owner's review.
+
+- **0149.S1, PG-I3 (the High finding F-12.3.30).** During a loss of the Postgres primary, the environment middleware answers `500` to every request on an existing session, because it lists the tenant's environments from the primary. What a request on an existing session reads instead is decision 48, and TS-1 **Failure behaviour** gains its row.
+- **0149.S2, F-10.2.23 and F-10.2.24.** A single-tenant gateway creates and deletes tenants other than `default`, a bearer that names a deleted tenant still authenticates, and the development header `X-Lenny-Tenant-ID` can name a deleted tenant. Under TS-2 a single-tenant gateway refuses the creation of a tenant other than `default`, and every tenant a request names, through a bearer or the development header, passes the tenant registry check, which refuses a tenant in `deleting` or `deleted` **[design]**.
+- **0149.S2, F-10.2.31.** The single-tenant admission of a principal with no role to every session permission has no specification statement. Under decision 47 the §10.2 matrix applies on every surface with one explicit exemption for the in-pod principal, so a principal with no role is refused in every tenancy mode, and §10.2 states the exemption **[design]**.
+- **0149.S2, F-10.2.34.** The Postgres user store refuses a custom role in a platform-managed role assignment. The store checks only that the name is not empty, and the admin surface checks a custom role against the tenant registry, as §10.2 **Role assignment:** allows.
+- **0149.S6, F-27.3.16.** The playground's OIDC state cookie is signed with a key random per gateway process, so a callback that another replica serves fails. The step's rewrite of the browser login keeps the flow state in a single-use server-side record that any replica reads, keyed by the state value, rather than in a per-process key, and the key that 0124 removes is not used **[design]**.
+- **0149.S6, F-10.2.27.** No bearer verifier enforces `aud` by default, and the admin credential and impersonation bearers carry an empty audience. The verifier registry states the audience of each Lenny-issued token class and the audiences each verifier, the gateway and `lenny-ops`, accepts, with the check on by default and the values rendered from the chart **[design]**.
+- **0149.S6, the playground rows of F-12.4.40.** The §12.4 **Failure behavior per use case:** table gains rows for the playground's revocation markers and its login state; the link flow's row lands in [0123.S1](../0123-connector-authorization-and-external-memory/steps.md#steps).
+- **0149.S7, F-27.3.12, F-27.3.13, and F-10.2.28.** The playground mint under `/t/{tenantId}` runs the tenant registry check before it mints; the playground session record and its revocation markers are keyed by the resolved tenant, so a revocation in single-tenant mode is found at use; and a rejected mint answers only after its `playground.bearer_mint_rejected` audit row is written, through an emit that returns its error, and answers `500` with the rejection reason in `detail` when the append fails **[design]**. §12.8's scope table lists the playground session store.
+
 #### Who can do what (identity)
 
 | Action | `platform-admin` | `security-admin` | `tenant-admin` | Customer IdP admin | SCIM credential or sync worker |
@@ -1199,6 +1212,8 @@ The `environments` fields, `environmentPolicies`, the effective-policy parameter
 
 ## Specification sections affected
 
+- Carried from the remediation plan: §10.2 (the in-pod exemption, a single-tenant gateway's tenants, the audience rules of each token class), §12.3 and the TS-1 failure table (decision 48), §12.4 **Failure behavior per use case:** (the playground rows), §12.8 (the playground session store in the scope table), and §27.3 (the server-side login state and the mint under `/t/{tenantId}`).
+
 - §14 and §15.1: label rules, `GET` and `PUT /v1/admin/label-rules`, `labelRules` on an environment, and `403 LABEL_NOT_PERMITTED` ("Label rules (TS-10)"), with the settings in the catalog CATSET and the events `label.refused` and `label_rules.updated` in CATEVENT.
 - §2 Goals and Non-Goals: the identity model, and what stays with an operator.
 - §4.3: the environment that a child and a derived session use for credential scope.
@@ -1367,6 +1382,9 @@ Each proposal turns this list into tests with `// spec:` annotations at the tier
 - A full-revoked user's bearer gets `403 USER_INVALIDATED` on the gateway, `lenny-ops`, and `/v1/oauth/token`.
 - A SCIM credential rotated with an overlap authenticates under the old and the new value until the overlap ends and under the new value alone after it, and failed SCIM authentication is rate limited per source address.
 
+- Carried from the remediation plan: `TestSessionOwnerIsolation_spec_10_2` in `tests/security/session_owner_isolation_test.go` assigns its custom role through the platform-managed role assignment again, in place of the bearer role claim it uses until F-10.2.34 is fixed (0149.S2).
+- Carried from the remediation plan: a custom role assigned through the platform-managed mapping round-trips on Postgres (F-10.2.34); a playground login whose callback another replica serves completes (F-27.3.16).
+
 ### `e2e_kind`
 
 - Two environments in one tenant run the first scenario in full: clone, push, a refused fetch, a bound host, and a refused host, through `netagent`, `lenny-egress`, the decision service, and the Token Service.
@@ -1403,6 +1421,8 @@ No behaviour needs cloud resources for automation. A manual per-release check ru
 - The Token Service's read of the user row fails during an exchange, and the exchange is refused.
 - Retried older invalidations interleaved with a reinstate across replicas leave the user active, because the cleared class keeps its stored time.
 
+- A loss of the Postgres primary with a session open: a request on the session follows decision 48, and a session creation fails closed (PG-I3, 0149.S1).
+
 ### `security`
 
 - A client outside a rule's `allow` or `valueFrom` cannot create a session that carries a governed key or value, a session missing a required key is refused, no client sets a key under a reserved prefix, an environment's rules never admit what the tenant's rules refuse, a derive cannot carry a label the current rules refuse, a child cannot cross into an environment whose rules refuse its inherited labels or that requires a key it lacks, and a principal of a second identity source that asserts the same group name as the first, or a group that contains the pattern, does not obtain the label a `valueFrom` rule derives for the first source.
@@ -1428,6 +1448,8 @@ No behaviour needs cloud resources for automation. A manual per-release check ru
 - A SCIM credential reaches only its own tenant and source, and every admin API route refuses it, including `POST /v1/admin/users/{userId}/invalidate` and `/reinstate`. Its value appears in no log.
 - A role holding `manage_user_lifecycle` alone can call `invalidate` and `reinstate` in its own tenant, and nothing else.
 - A `security-admin` or `security-approver` placed under `soft_disable` or `hard_disable`, by an administrator or by a SCIM deactivation, holds no `security-*` role on its live bearer, cannot cancel a weakening or approve an activation or operator access, and does not count as active for approval.
+
+- Carried from the remediation plan: a single-tenant gateway refuses a tenant other than `default` and a bearer or development header naming a deleted tenant (F-10.2.23, F-10.2.24); a principal with no role is refused every session permission outside the in-pod exemption (F-10.2.31); a token presented to a verifier outside its audience is refused (F-10.2.27); the playground mint refuses a tenant the registry refuses, a revocation in single-tenant mode is found at use, and a rejected mint whose audit row cannot be written answers `500` (F-27.3.12, F-27.3.13, F-10.2.28).
 
 ### `conformance`
 

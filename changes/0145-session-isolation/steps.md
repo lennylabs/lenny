@@ -208,7 +208,7 @@ us-west-2, one `m8i.2xlarge` x86_64 node with nested virtualization, Amazon Linu
 - aliases: [SI-A, SI-1, SI-2, SI-4, SI-7]
 - lanes: [specification, code, documentation]
 - depends-on: [0118.S1, 0118.S3, 0119.S1, 0119.S2, 0188.S2 (part)]
-- closes: [T-4.7.5, CHPODGW-I3, NAMING-I1, F-5.2.60, F-5.2.55 (part), F-5.2.45 (part), T-6.2.3 (part), F-10.1.20 (part)]
+- closes: [T-4.7.5, CHPODGW-I3, NAMING-I1, F-5.2.60, F-5.2.55 (part), F-5.2.45 (part), T-6.2.3 (part), F-10.1.20 (part), F-5.2.50, F-4.6.29 (part), F-12.4.39, F-4.7.32, F-10.1.23, F-10.1.38]
 
 Slot containers, per-slot names for runtime and tool connections, two-way checks, the listener drain, the adapter's per-slot not-live state ("SI-4"), the recorded slot count, per-slot credentials and manifests, the per-slot canary check of the start-up order, and the webhook rules. [0118.S4](../0118-agent-pod-layout/steps.md#steps) renders the per-slot volumes that the slot containers mount and the canary order, and this step and that rendering are built on one shared branch (O17, D40). Who adds `spec.slotCount` is O19, and whether this step is split is O23.
 
@@ -216,7 +216,7 @@ The step builds the gateway's `CH-ADAPTEREVENTS` consumer and all of D38, under 
 
 - the hold state entered only on the loss of the coordinator, and never on an ordinary end of the stream such as a gateway replica's close during a rolling restart, with the hold entered for the whole pod on a pod with several slots and ended per session at each session's own fence, the timeout ending only the sessions no fence reached (D53), which replaces the arming in `onCoordinatorChannelClosed` on every close of the stream in `pkg/adapter/adapterevents.go`, and the corrected entry condition of §10.1.4;
 - one stream per pod, the `FailedPrecondition` refusal of a second stream that `pkg/adapter/adapterevents.go` returns today, and the arbitration of the stream's holder and of reconnects against `REG-COORDLEASE`;
-- the gateway's consumption of `AdapterTerminating`, which closes the gateway half of F-10.1.20, with today's §10.1.4 transitions from `resuming` to `resume_pending` or to `awaiting_client_action`; [0146.S1](../0146-session-lifecycle/steps.md#steps), which lands after this step, converts them to its states, and this step takes no edge to it (D46); the half of F-10.1.20 in which the adapter does not exit at the hold timeout stays open;
+- the gateway's consumption of `AdapterTerminating`, which closes the gateway half of F-10.1.20, with today's §10.1.4 transitions from `resuming` to `resume_pending` or to `awaiting_client_action`; [0146.S1](../0146-session-lifecycle/steps.md#steps), which lands after this step, converts them to its states, and this step takes no edge to it (D46); the half of F-10.1.20 in which the adapter does not exit at the hold timeout is open decision O33, and the step builds the answer;
 - the delivery guarantee of §28.5.2, and the drop of an event when the adapter's buffer of 64 events (`controlEventBuffer`) is full, stated normatively;
 - the idempotent write of a dead slot's index from both `CH-ADAPTEREVENTS` and `ReportSessionScrub`, the consumption of an event by the stream's holder when no session is bound, and the adapter's report of every dead slot again when a stream opens;
 - the adapter metrics endpoint and the renames of the two `CH-ADAPTEREVENTS` event metrics under N4, which close NAMING-I1 and discharge the metric half of N4.
@@ -239,13 +239,20 @@ RP's tool connections follow this step. They land in RP-B ([0139.S2](../0139-run
 
 The part of this step that refuses a second `CH-ADAPTEREVENTS` stream, and the slot registry's refusal of a fence for a session it does not hold bound, carry the refusal reasons that [0188.S2](../0188-coordination-generation-and-fences/steps.md#steps) adds (0188 decision 5, settled 2026-11-30), so that part waits on 0188.S2 and the rest of the step can land first. How the hold ends on a pod with several slots is D53, which settled O30 and 0188's O10 on 2026-11-30: each session leaves hold at its own accepted fence, which 0188.S2 builds, and the timeout ends only the sessions no fence reached.
 
+Under the carry-over and the record corrections of the remediation plan (owner's approval of 2026-11-30), the step also closes F-5.2.50, the slot half of F-4.6.29, F-12.4.39, and F-4.7.32, and builds the event and metric bijections G2b and G2c, as "Findings carried from the remediation plan into 0145.S1" under SI-4 states. F-10.1.23 and F-10.1.38 close with the reaction that open decision O31 settles, and that part of the step waits on it.
+
 ### 0145.S2 Supervisor file-descriptor broker
 - status: Planned
 - aliases: [SI-B, SI-5, SI-6]
 - lanes: [specification, code, documentation]
 - depends-on: [0145.S1, 0118.S4]
+- closes: [T-4.4.21, T-6.4.8]
 
 The supervisor broker with `statat`, the parallel stat walk's broker rules, and the adapter's checkpoint, restore, export, and tracker through it, with the `metadata_only` record. The `--fs-root` arguments name the paths of PL-3, which [0118.S4](../0118-agent-pod-layout/steps.md#steps) lands. IC's matching changes are [0131.S1](../0131-incremental-checkpoint/steps.md#steps) and [0131.S5](../0131-incremental-checkpoint/steps.md#steps), which capture and restore through this step's broker and depend on it. From which run in a slot the adapter treats broker replies as untrusted (SIR-22) is open decision O24. Whether this step closes F-8.7.17, the race in `ExportPaths` that the broker's descriptors remove, is O27.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step's `e2e_kind` tests gain a restore into one slot while a sibling slot of the same pod runs a session, which checks that the broker's restore touches only its own slot's roots.
+
+Under the review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped, the step closes T-4.4.21 with its `e2e_kind` case of a restore into one slot beside a running sibling, which is the per-slot round trip that finding asks for, and T-6.4.8 with a two-slot case on a scheduled pod that checks each slot's paths, the un-skip of `TestConcurrentWorkspaceSlots` in `tests/load_kind/scaffolds_test.go`, and the correction of the `TESTING.md` rows that name a suite that does not exist, as "Tests" states.
 
 ### 0145.S3 Asynchronous worker and the CH-SUPERVISE protocol
 - status: Planned
@@ -281,6 +288,7 @@ User namespaces on runc pools by default and the adapter's `uid_map` check, whic
 - aliases: [SI-F]
 - lanes: [specification, code, documentation]
 - depends-on: [0145.S1, 0145.S3, 0136.S1, 0118.S2, 0139.S1 (part)]
+- closes: [F-5.2.35, F-5.2.37, F-5.2.38, F-5.2.42, F-5.2.43, F-5.2.47, F-5.2.48, F-5.2.52, F-5.2.53, F-5.2.54, F-5.2.58, F-6.2.27, F-5.2.34, F-4.6.34, F-4.6.35, F-4.6.36, F-5.2.39 (part)]
 
 Recycling after the release: the one-slot disposition, the **Runtime refused** retirement in place of "Runtime not live", and the scrub profiles `standard` and `vm-restart` (D36, D37, and D39). Dead slots in place of `leaked` slots, with `agent_pod_state.dead_slots` and their rehydration (D38), land in 0145.S1 under D44, with the closes entries for F-5.2.60, F-5.2.55, F-5.2.45, and T-6.2.3. O14 decides the boundary at which a pod with a dead slot scrubs and retires, and O21 decides whether transient failures still count toward the trigger. The step replaces the sentence of §5.2 **Pinned idle inventory.** that calls a per-pool bound on pinned idle pods beyond `maxWarm` and an idle timeout for them future work, and the sentence that gives a pinned idle pod no idle timeout, with the pinned idle timeout of D50: `recycle.pinnedIdleTimeoutSeconds`, 3600 seconds by default, on the pool record and the `PodSet` spec, `status.idleSince` on the `AgentPod`, the drain before the bound, and `lenny_warmpool_pinned_idle_drained_total`, in `pkg/controller/warmpool`, `pkg/apis/lenny/v1alpha1`, `pkg/runtime/poolstore`, `pkg/controller/poolscaling`, and `pkg/gateway/api/admin`. The per-pool bound stays dropped (D45): a runtime process serves one session and none outlives it (D4, D15, D37), and [0118.S2](../0118-agent-pod-layout/steps.md#steps) removes pre-launched runtimes.
 
@@ -289,3 +297,7 @@ It removes `in-place` after PM-A's removal of `allowCrossTenantReuse` ([0136.S1]
 The gateway packages it changes are `pkg/gateway/core/session/recycle/scrubreporter_seams.go` for the recycle disposition, `pkg/gateway/platformtools/leasecontrol/scrubreport_server.go` for `ReportPodScrub`, `pkg/gateway/core/session/sessionserver/isolationlevel.go` and `pkg/session/sessionrow` for `best-effort-in-place`, and `pkg/sandbox/podscrub`, `pkg/runtime/poolstore`, `pkg/runtime/runtimestore`, `pkg/controller/poolscaling/poolstoresource.go`, and `pkg/gateway/api/admin` for the scrub profiles.
 
 Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this step edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` for the gateway seam operations it changes. It reshapes the pod recycle operations (`GWSEAM-IncrementSessionsServed`, `GWSEAM-IncrementScrubFailureCount`, `GWSEAM-RecycleCounters`, `GWSEAM-RetireOnSessionCount`, `GWSEAM-InspectForRecycle`, `GWSEAM-RecyclePod`, `GWSEAM-RetirePod`, `GWSEAM-RecordScrubFailure`, and `GWSEAM-RecordPodRetirement`) for the pod-wide scrub and the retirement (D37 and D39). `GWSEAM-RecordLeak` is reshaped in 0145.S1 (D44).
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-5.2.34, F-5.2.35, F-5.2.38, F-5.2.42, F-5.2.43, F-5.2.47, F-5.2.48, F-5.2.52, F-5.2.53, F-5.2.54, F-5.2.58, F-6.2.27, and F-4.6.34 to F-4.6.36, as "Findings carried from the remediation plan into 0145.S6" under SI-3 states, and F-5.2.37 under open decision O32, which that entry waits on. The tests follow "Releases and terminal transitions" in `.claude/rules/test-coverage.md`.
+
+Under the review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped, the step closes the step-5 part of F-5.2.39: the scrub at each release runs step 5 of the **Lenny scrub procedure.**, "Truncate adapter-local log buffers", which no caller wires today (`TruncateLogs` in `pkg/adapter/scrub/scrub.go` is nil on every path). The step-3 part was fixed by proposal 0087, and the re-warm part leaves with 0118.S2.

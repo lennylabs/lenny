@@ -1,6 +1,6 @@
 # LLM credential removal and access through a gateway
 
-Status: `Draft`, revision 30, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 32, 2026-12-01. Programs: [v1](../programs/v1.md).
 
 The folder keeps its name, `0133-llm-upstreams-and-cost-budgets`, so that links into it keep resolving. Decision 23 sets the title. The change does two jobs: it removes Lenny's LLM credential machinery and its proxy ("LU-4"), and it states how the mechanisms that `0124-connector-removal`, `0127-egress-and-git`, and `0170-budgets` own combine into LLM access through an operator's gateway, with the reference integrations, the gateway guide, and the checks owed. Each rule of that path is stated once, in its owner, and this change cites it. Revision 20 replaces the metering proxy design of revisions 1 to 19 under decision 22, which the owner settled on 2026-11-24. `review-history.md` records the earlier revisions, and the decisions they rest on stay in `decisions.md`, marked where decision 22 supersedes them.
 
@@ -190,7 +190,7 @@ Lenny stops brokering LLM credentials and stops proxying model calls. An operato
 | F-4.9.48 | Open, High | The missing OpenAI routes. Obsolete under LU-B, which removes the proxy. |
 | F-11.2.38 | Open, High | The cached-token undercount. Obsolete under LU-B, which removes the proxy and its usage parser. |
 | F-4.9.32, F-4.9.33, F-4.9.37, F-4.9.39 | Open, High | Lease release, fallback exhaustion, the expired-lease sweep, and per-replica credential counts. LU-B resolves each as obsolete, because the machinery leaves. |
-| F-4.9.34, F-4.9.38, F-4.9.40, F-4.9.41 | Open, Medium | Lease release retry, the user-credential availability check, lease-store errors, and the deny-list key. Obsolete under LU-B for the LLM half. F-4.9.41 is re-checked for VCS pools. |
+| F-4.9.34, F-4.9.38, F-4.9.40, F-4.9.41 | Open, Medium | Lease release retry, the user-credential availability check, lease-store errors, and the deny-list key. Obsolete under LU-B for the LLM half, which 0133.S2 closes. The VCS half of each, with the credential-lease half of F-4.6.29, is CPOOL-I1. |
 | F-4.9.46, F-4.9.47 | Open, Medium | The inert `provider` values and the `/v1/credentials` wire names. Resolved by OD-10 and UC-1. |
 | F-4.7.31, F-11.4.10 | Open | The rotation in-flight gate and the lease set `full_revoke` revokes. Obsolete for LLM leases. |
 | F-8.3.9 | Open, Medium | No `FINAL_USAGE_REPORT` ends the usage quiescence wait. 0166.S2 closes it with the count of a tree at its root, which leaves nothing to return when a child ends, and LU-B removes `FINAL_USAGE_REPORT`. |
@@ -202,6 +202,10 @@ Lenny stops brokering LLM credentials and stops proxying model calls. An operato
 | F-4.9.52 | Open, Low | `OpenAIResponsesTranslator` is unregistered and shares a provider key. Obsolete under LU-B. |
 | F-4.9.53 | Open, Medium | The provider and dialect names differ between §4.9, §26, and `pkg/credential`. Obsolete under LU-B, which removes providers, dialects, and `UserProxyDialect`. |
 | F-4.9.54 | Open, High | Pattern B has no per-pool upstream base URL. Obsolete under LU-B: the gateway's base URL is in the pool's injected configuration. |
+| F-8.3.7 | Open, Low | The cross-environment inherit gate answers a transient store error as `CREDENTIAL_PROVIDER_MISMATCH`. Obsolete under LU-B, which removes `credentialPropagation` and the code. |
+| F-11.2.33 | Open, Low | A late proxied request on a terminal session re-creates an enforcer entry. Obsolete under LU-B, which removes the proxy and its in-process enforcer. |
+| F-4.9.43 | Open, Low | The §4.9 rotation example writes the Secret key `api-key` while the **Secret shape.** table names `apiKey`. Obsolete under LU-B, which removes LLM credential pools, their Secrets, and rotation from §4.9. |
+| CHEGRESS-I2 | Open | The `CH-LLMPROXY` peer check and the proxy token's SPIFFE binding compare against an empty value. Obsolete under LU-B: decision 22 removes the pod-facing `/llm-proxy/v1/*` routes with the proxy, so no proxy token remains to bind, and withdrawn open decision 4 records the question that the removal retired. |
 
 The defect that §11.2.1 names `credential.leased` for LLM leases while no LLM lease emits it has no finding yet. "Validation owed" in `steps.md` lists it for filing.
 

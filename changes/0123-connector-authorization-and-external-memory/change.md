@@ -1,6 +1,6 @@
 # Connector authorization and external memory
 
-Status: `Draft`, revision 21, 2026-11-19. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 22, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 Each factual claim about behaviour carries one of these tags where the source matters:
 
@@ -273,7 +273,7 @@ The account-link attack exists in today's code, and tying its fix to either feat
 
 **Open decisions on CA-0.** Three questions on CA-0 wait on the owner in `decisions.md`. O1 asks what step 0123.S1 builds and when it lands, because the "Browser login" the start page uses lands in 0149.S6 and 0124.S1 deletes the §9.3 handlers this section converts. O2 asks what the start page does in a deployment with no OIDC browser login. O5 asks how long a link URL stays usable when a link prompt shows it for longer than the flow identifier's 10 minutes.
 
-**Flow state.** The flow record lives in the Redis state store of the shared package. It is written once with a 10-minute TTL and consumed atomically at the callback, and a replayed `state` finds a tombstone. Its key is the §12.4 key that CR-1 of the removal design states for the shared flow in place of the connector row `conn:oauth:state:{state}`, and it keeps that row's platform-scope exception to the tenant prefix rule. Any replica serves the callback, because the record is in Redis rather than on the replica that served the start page. When the store is unreachable at the start page or at the callback, the flow is refused. The package carries the name that CR-1 of the removal design gives it in place of `pkg/connectoroauth`.
+**Flow state.** The flow record lives in the Redis state store of the shared package. It is written once with a 10-minute TTL and consumed atomically at the callback, and a replayed `state` finds a tombstone. Its key is the §12.4 key that CR-1 of the removal design states for the shared flow in place of the connector row `conn:oauth:state:{state}`, and it keeps that row's platform-scope exception to the tenant prefix rule. Any replica serves the callback, because the record is in Redis rather than on the replica that served the start page. When the store is unreachable at the start page or at the callback, the flow is refused. 0123.S1 states this outcome as the flow-state row of the §12.4 **Failure behavior per use case:** table, which has no row for it today (F-12.4.40, part). The package carries the name that CR-1 of the removal design gives it in place of `pkg/connectoroauth`.
 
 **Several flows in one browser.** The cookie's name carries the flow identifier, in the form `__Host-lenny-link-<flow-id>`, and the callback reads the cookie named for the flow identifier that `state` signs. Two link URLs from one combined missing-links response, opened in two tabs, therefore keep separate nonces.
 

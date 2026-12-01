@@ -25,6 +25,4 @@ No pod reaches the LLM proxy through the lease's `proxyUrl` in a default install
 
 ## Suggested resolution
 
-The row deferred the work to step R11, "LLM proxy dialects reach a route", of `gateway-runtime-comms-remediation.md`.
-
-Planned for 0133.S2, which lists this issue under `closes`. 0133 ("LU-3" and "LU-4 Removal") redesigns the path: the `CredentialLease`, its `proxyUrl`, and the lease token leave, and the pod receives a per-session proxy token and the base URL of each format in `session_start`. `CH-LLMPROXY` keeps its identifier. Step 0133.S2 builds the routes and the session binding.
+The claim register deferred this row to a step of `gateway-runtime-comms-remediation.md`, which the v1 program retires; the owner approved on 2026-11-30 the carry-over of the plan's remaining items into v1 changes. Planned for 0133.S2, which lists this issue under `closes`. 0133 ("LU-4 Removal", decision 22) removes the LLM proxy with its pod-facing routes, so the pod-side client this row described leaves with it, and the issue closes as obsolete when 0133.S2 lands.

@@ -1,9 +1,10 @@
 ---
 id: CHGWPOD-I19
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0118.S2
 ---
 
 # No client calls the pod's gRPC health service
@@ -24,6 +25,4 @@ The warm pool controller marks a pod `idle` without the gRPC health check the ca
 
 ## Suggested resolution
 
-The row deferred the work to step R23, "Pre-connect and SDK-warm at the deployment boundary", of `gateway-runtime-comms-remediation.md`.
-
-R23 is overtaken: 0118 ("PL-8") removes `preConnect` and SDK-warm, which R23 built on. No member change plans the health client, so this issue needs a new owner.
+The claim register deferred this row to a step of `gateway-runtime-comms-remediation.md`, which the v1 program retires; the owner approved on 2026-11-30 the carry-over of the plan's remaining items into v1 changes. Planned for 0118.S2 of `changes/0118-agent-pod-layout/steps.md`, which lands the warm-pod criterion of D9 and lists this issue under `closes`. Which component calls the health service is open decision O20 of that change, which recommends the kubelet, through a native gRPC readiness probe that answers `SERVING` only once the pod meets D9.

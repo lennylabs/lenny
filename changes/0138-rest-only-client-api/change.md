@@ -1,6 +1,6 @@
 # REST-only client API
 
-Status: `Draft`, revision 22, 2026-11-28. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 24, 2026-12-01. Programs: [v1](../programs/v1.md).
 
 Each factual claim carries one of these tags where the source matters:
 
@@ -561,7 +561,7 @@ Narrowing only removes authority. A `rest` or `mixed` token on a narrowed reques
 
 **Refusal code [design].** §15.1's catalog gains `OPERATION_NOT_PERMITTED_FOR_RESOURCE`: HTTP `403`, category `POLICY`, `retryable: false`, with `details.resource` naming the effective audience and `details.operation` or `details.capability` naming what was refused. The response carries no `insufficient_scope` challenge, because a broader scope does not lift a registration's limit.
 
-**Streams [design].** An event stream closes at its bearer's `exp` and at the revocation of its `jti`, after the final `stream_closed` frame of "RO-1", and the adapter resumes with the client's refreshed bearer and `Last-Event-ID`.
+**Streams [design].** An event stream closes at its bearer's `exp` and at the revocation of its `jti`, after the final `stream_closed` frame of "RO-1", and the adapter resumes with the client's refreshed bearer and `Last-Event-ID`. An open event stream also re-evaluates its reader's access to the session every 60 seconds and closes with `stream_closed` when the reader may no longer read it (D8, F-10.2.37); the interval is a gateway setting, `gateway.streamAccessRecheckSeconds`, 60 by default **[design]**.
 
 **Webhooks [design].** R6 states the rules: creating a subscription, `callbackUrl` included, uses the `webhook` capability; an `adapter-only` token names only a target under its registration's `webhookTargets`; a subscription that a narrowed request creates lives at most `webhooks.maxRestrictedLifetimeSeconds`; each subscription records `azp` and the effective audience; delivery stops while the owner is disabled; and the owner lists and deletes subscriptions by the client that created them. `webhooks.internalTargets` holds exact URL prefixes, and the gateway's NetworkPolicy admits egress to the push relay by pod selector.
 
@@ -651,6 +651,8 @@ Each adapter repository adds its protocol's own conformance tests, such as MCP s
 **Where it runs [design].** Each adapter repository runs the kit in CI against Lenny's latest release and against Lenny's main branch. Lenny's release pipeline runs the kit for every first-party adapter version it intends to pin, in the `e2e_kind` tier, and a failure blocks the release or the pin.
 
 ### RO-7 Lenny's own clients
+
+**Development identity (D9, F-10.2.35).** On a gateway started with `--dev-mode`, a client names its user with the development identity headers, `X-Lenny-Tenant-ID` and `X-Lenny-User-ID`, which §10.2 states. Each client SDK takes a user option beside its tenant option and sends the header, and the gateway, under `--dev-mode` only, falls back to the user `dev-user` with a log line when a request names a tenant and no user **[design]**. The SDK examples set both options.
 
 **Client SDKs [design].** The Go, Python, and TypeScript client SDKs drop their MCP clients (`mcp.go`, `mcp.py`, `mcp.ts`). They wrap REST and the event stream: a send returns the receipt with R1's `seq`, a stream opens at that cursor, a dropped stream reconnects with `Last-Event-ID` and surfaces `gap_detected`, and helpers read R2, R3, and R4. §15.6 lists the Python SDK, which §18.19 already names **[source]**, and states that the SDKs are generated from the OpenAPI document with hand-written streaming.
 
@@ -852,6 +854,8 @@ The provider adapters carry the protocol parts of AM, CT-6, MD-8, and §15's sin
 | [§28.5.4 Inter-replica](../../spec/28_communication-channels.md#2854-inter-replica) | The `CH-HOLDERFORWARD` card carries a narrowed request's effective audience, trusted only from a gateway replica certificate. |
 | [§29.1](../../spec/29_communication-scenarios.md#291-participants-and-trace-notation), [§29.3](../../spec/29_communication-scenarios.md#293-interactive-message-send), [§29.4](../../spec/29_communication-scenarios.md#294-interrupt-terminate-and-delete) | The client participant speaks REST; the Chat Completions, Responses, and MCP rows leave. §29.3's forward over `CH-HOLDERFORWARD` carries the effective audience. §29.4 gains R19's interrupt with its two refusals, after which a client suspends through SL-4's route. |
 | [README](../../spec/README.md) | Follows the renamed and removed headings. |
+| [§10.2 Authentication](../../spec/10_gateway-internals.md#102-authentication) | The development identity headers `X-Lenny-Tenant-ID` and `X-Lenny-User-ID` under `--dev-mode`, with the fallback to `dev-user` (D9, F-10.2.35, 0138.S4). |
+| [§15.1 REST API](../../spec/15_external-api-surface.md#151-rest-api), the event stream route | An open stream re-evaluates its reader's access every `gateway.streamAccessRecheckSeconds` (60) and closes with `stream_closed` on failure (D8, F-10.2.37, 0138.S1). |
 
 The rows above name the numbered sections that held the content when this design was written. The content lands on the pages that replace them. The placeholder pages already list this change for CAPI, CAPIMSG, CAPISES, CAPIEVT, INPUT, AUTHZ, PLAY, COMPAT, CLI, and IFMAP. It also lands on EVTHOOK (the webhook signing that R6 extends), AUTHN (R9's metadata and the audiences), GWAPI (the route-to-operation binding and the coarse prefix gate), PKI (the adapter listener and its certificates), and the error, metric, and settings catalogs, whose placeholder pages do not yet list this change. §18, §21, and §23 are successor stubs, and the program's "Retired records and sections" states where their rows apply.
 
@@ -879,6 +883,8 @@ Published pages cite no specification section numbers. Each entry names its read
 - **Adapter authors (client).** A new page, `docs/client-guide/protocol-adapters.md`, states the adapter model, the identifier rules, how an adapter is registered and what its registration limits, the adapter obligations, the conformance kit with its strict mode and how to run it, and the attribution header.
 - **Changelog (every reader).** `CHANGELOG.md` gains a removal note that names every endpoint, field, error code, metric, Helm value, and admin route of "RO-11".
 
+- **Items carried from the remediation plan.** `docs/client-guide/streaming.md` states that an open stream closes with `stream_closed` when its reader loses access, within `gateway.streamAccessRecheckSeconds` (60 by default), and `docs/reference/configuration.md` lists the setting (client and operator). The SDK pages and `docs/getting-started/` state the user option and the development identity headers, and that a `--dev-mode` gateway answers a request without a user as `dev-user` (client).
+
 ## Tests
 
 | Tier | Test |
@@ -893,6 +899,10 @@ Published pages cite no specification section numbers. Each entry names its read
 | `chaos` | A gateway replica lost during an adapter's stream, resumed from the cursor; a gateway replica lost while it delivers a subscription's webhook events, with delivery resumed from the subscription's cursor by another replica in `SeqNum` order and no event skipped; an adapter replica lost mid-request; the push relay unavailable during deliveries, with retries and the undelivered log. |
 | `security` | No adapter Pod holds a service account token or a Lenny credential; the adapter NetworkPolicy admits egress to the adapter listener alone, and the adapter listener admits only adapter pods with a registered certificate; a client reference never matches across subjects; a webhook target outside `webhooks.internalTargets` with a private address is refused, and an `adapter-only` token's target outside `webhookTargets` is refused; a REST-audience token, a playground bearer, and another adapter's token are refused through each adapter; an `adapter-only` token and a narrowed request are refused at token exchange under every grant and as `actor_token`, at both playground mints, at the impersonation mint, and at `lenny-ops`; `platform-admin` and cross-tenant filters are refused through an adapter; ingress strips client `Lenny-*`, `X-Forwarded-*`, and method-override headers; a per-tenant identifier of one tenant is refused on another tenant's path, and a tenant write naming a deployment identifier is refused; a `cnf` token is refused on a narrowed request; path parameters with `/`, `.`, or `..` after unescaping are refused; the push relay opens no subscriber data whose associated data differs; R13 tokens are refused after expiry, for another session, and after the owner is disabled; no client bearer reaches a pod, a webhook target, subscriber data, a label, an LLM upstream, or a log (ROR-13); an impersonation bearer on every session input route; R21 by a caller that does not own the root, on a descendant of another root, beyond the root grant's `leave` or `leaveMaxDepth`, and under the security record's forbid of delegation; `openToolCalls` and R22's answer route by a caller that may not read the session; R25 by a caller that may not read the session. |
 | `docs` | The documentation gates: `go run ./scripts/specshift docs check` finds every setting, error code, metric, and event that the pages under "Documentation" name in the catalogs, and `go run ./scripts/specshift docs impact` passes for every specification page each step edits. |
+| `static` | The route-classification ratchet of 0138.S1: every route the gateway registers carries a §29.3 classification, a route without one fails, and a table suite checks each classified route's forwarding against the §29.3 matrix (carried from the remediation plan; `tests/static/` is a merge-gate path). |
+| `integration` | Carried from the remediation plan (its step R10, "Re-derived 2026-10-28"): a table-driven suite on `tests/testinfra/lifecycleharness` with two replicas sends each session route of the §29.3 matrix that the tests of proposal 0101 do not cover to the replica that does not hold the session, and checks the row's outcome: forwarded and delivered, `409 TARGET_NOT_READY` when the forward is not delivered, or served from the store for a route that needs no forward (0138.S1). |
+| `integration` | An attached event stream whose reader loses read access, by an ownership change or a role change, receives `stream_closed` within `gateway.streamAccessRecheckSeconds` (F-10.2.37). |
+| `unit` | Each client SDK sends `X-Lenny-User-ID` from its user option, and a `--dev-mode` gateway answers a request that names only a tenant as `dev-user` and logs the fallback (F-10.2.35). |
 
 The tests that leave Lenny are listed under "Root records and tests"; each moves to its adapter repository or into the kit.
 

@@ -7,6 +7,7 @@ severity: low
 requirements: []
 closed: fixed
 closed-by: 0178.S4
+legacy: F-11.5.27
 ---
 
 # The idempotency middleware stores refusals that can clear and replays them for 24 hours

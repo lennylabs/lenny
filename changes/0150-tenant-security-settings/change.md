@@ -1,6 +1,6 @@
 # Tenant security settings
 
-Status: `Draft`, revision 17, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 18, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 Each factual claim carries one of these tags where the source matters:
 
@@ -552,7 +552,7 @@ The probe never changes a setting, as today.
 
 **Backups.** With `backups.erasureReconciler.enabled: false`, `lenny-ops` refuses at start a `backups.retention.retainDays` above the smallest `erasure.userDeadlineHours` of any tenant, `PUT /v1/admin/backups/policy` ([§25.11](../../spec/25_agent-operability.md#2511-backup-and-restore-api)) refuses a `retainDays` above that minimum with `SECURITY_SETTING_UNSATISFIABLE`, and a settings write that would lower that minimum below the retention in effect is refused with `SECURITY_SETTING_UNSATISFIABLE` **[design]**. The chart cannot read tenant rows, so the chart-render check of §12.8 refuses only a `retainDays` above 72 hours, the largest deadline a tenant can hold. How the gateway learns the retention in effect and the reconciler setting, which are `lenny-ops` values that the policy route changes at run time, is item 1 of O18 in `decisions.md`. With the reconciler enabled, no bound applies, as today.
 
-**Tenant deletion.** Phase 1 records `deadline = start + deletion.tenantDeadlineHours` on the tenant record. `TenantDeletionOverdue` fires at 80% of the recorded deadline. `lenny_tenant_deletion_duration_seconds` loses the label `tenant_data_tier` and gains `deadline_hours` with the recorded value, whose values are bounded to 4 to 72 **[design]**.
+**Tenant deletion.** Phase 1 records `deadline = start + deletion.tenantDeadlineHours` on the tenant record. `TenantDeletionOverdue` fires at 80% of the recorded deadline. `lenny_tenant_deletion_duration_seconds` loses the label `tenant_data_tier` and gains `deadline_hours` with the recorded value, whose values are bounded to 4 to 72 **[design]**. Today no code emits the histogram (F-12.8.55), so 0150.S2 also has the tenant deletion reconciler observe it at each pass and at completion, with the new label; the observation was carried from the remediation plan on 2026-11-30.
 
 **Retention.** The retention window stamped at creation and at the terminal transition is `retention.sessionArtifactHours` when set, and the deployment default of §7.1 otherwise. `POST /v1/sessions/{id}/extend-retention` keeps working, and the gateway never shortens a deadline it set later, as §7.1 states **[source]**. The tree's tier-keyed retention, which applied the T4 lease default of 24 hours to workspace artifacts, leaves **[design]**.
 

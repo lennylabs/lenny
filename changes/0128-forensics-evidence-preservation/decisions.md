@@ -37,6 +37,8 @@ Blocks: 0128.S1, 0128.S2, 0128.S3, 0128.S4, and 0128.S7, and 0142.S4 and 0142.S5
 
 **Recommendation: (a).** This change already edits each paragraph, and the code's body names a tenant, which a `platform-admin` caller needs.
 
+F-12.8.45 also records that the `gdpr.erasure_blocked_by_hold` tuples omit `holdSetAt`, `holdSetBy`, and `note`, and that the `409 ERASURE_BLOCKED_BY_LEGAL_HOLD` details omit `userId` and `holdCount`. Neither option reaches that half, so the review of 2026-11-30 that checked that nothing of the remediation plan is dropped filed it as ERASE-I38, which the ERASE area's M3 triage takes unless the answer places it in 0128.S4.
+
 Blocks: 0128.S1 and 0128.S4.
 
 **O6. How the two-person rule of decision 12 selects regulated tenants and covers capture reads** (raised by the M3 readiness review, 2026-11-19; sources: 0128-F8).

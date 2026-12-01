@@ -30,7 +30,7 @@ The specification of "LLM gateways and external charges" in §4.9 with LUR-1 to 
 - aliases: [LU-B, LU-4]
 - lanes: [specification, code, documentation]
 - depends-on: [0127.S2]
-- closes: [F-4.9.48, F-11.2.38, CHEGRESS-I1, CHGWPOD-I9, CHGWPOD-I12, CHGWPOD-I15, F-4.9.29, F-4.9.32, F-4.9.33, F-4.9.34, F-4.9.37, F-4.9.38, F-4.9.39, F-4.9.40, F-4.9.41 (part), F-4.9.47 (part), F-4.7.31, F-11.4.10, F-4.9.49, F-4.9.50, F-4.9.51, F-4.9.52, F-4.9.53, F-4.9.54, T-25.4.18 (part)]
+- closes: [F-4.9.48, F-11.2.38, CHEGRESS-I1, CHGWPOD-I9, CHGWPOD-I12, CHGWPOD-I15, F-4.9.29, F-4.9.32, F-4.9.33, F-4.9.34 (part), F-4.9.37, F-4.9.38 (part), F-4.9.39, F-4.9.40 (part), F-4.9.41 (part), F-4.9.47 (part), F-4.7.31, F-11.4.10, F-4.9.49, F-4.9.50, F-4.9.51, F-4.9.52, F-4.9.53, F-4.9.54, T-25.4.18 (part), F-8.3.7, F-11.2.33, F-4.9.43, CHEGRESS-I2, ADAPTER-I3]
 
 The removal of "LU-4": LLM credential pools, leases, direct mode and its webhook, the router, fallback, renewal, rotation, the pre-claim check, the LLM proxy with its listener, routes, translators, usage parsing, and in-process budget enforcer, the proxy token and the `llm` member of `session_start`, `PreLLMRequest` and `PostLLMResponse`, `llmFormats`, `supportedProviders`, `credentialCapabilities`, `credentialPropagation`, `vault_transit`, and the `provider` path of `POST /v1/credentials` with the `credentials` table and its gateway-side store, with every section of "Specification changes" that the removal reaches. It resolves the lease and proxy findings of "Records" as obsolete.
 
@@ -43,6 +43,10 @@ It closes the port-collision half of T-25.4.18: removing the proxy listener free
 It deletes the rows of `tests/registers/gateway-layout.yaml` with `removed-by: '0133'` as it deletes their packages, and its diff is reviewed under "Review changes to the merge gate" of `.claude/rules/git-workflow.md` because it touches `tests/registers/`.
 
 0132.S1 and 0133.S2 rebase on whichever of them lands first, because both edit `pkg/gateway/meteringproxy/llmproxy/handler.go`, `pkg/credential/credentialpoolstore`, and the admin pool validator (0132-L8).
+
+Under the record corrections of the retirement of the remediation plan (owner's approval of 2026-11-30), the step also resolves F-8.3.7, F-11.2.33, F-4.9.43, and CHEGRESS-I2 as obsolete, because the code and text each names leave with the removal ("Records" in `change.md`). F-4.7.32, which the plan's record corrections placed here, concerns the adapter's enforcement of pod idleness rather than LLM credentials, and [0145.S1](../0145-session-isolation/steps.md#steps) takes it.
+
+Under the review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped, F-4.9.34, F-4.9.38, F-4.9.40, and F-4.9.41 close in part: the step closes their LLM halves, and their VCS halves, with the credential-lease half of F-4.6.29, are CPOOL-I1, which re-checks them against the lease records that VCS mints keep once "Validation owed" establishes them. The step also closes ADAPTER-I3, the flaky `TestRotationAckTimeoutFallsThrough_spec_4_7`, by deleting the rotation gate in `pkg/adapter/rotationgate.go` with credential rotation into pods.
 
 ### 0133.S3 Rate cards and credit budgets
 - status: Cancelled

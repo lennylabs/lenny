@@ -1,9 +1,10 @@
 ---
 id: CHEGRESS-I2
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0133.S2
 ---
 
 # The `CH-LLMPROXY` credential is not bound to a pod identity
@@ -25,6 +26,4 @@ The lease record holds no SPIFFE URI, so the peer check has nothing to compare, 
 
 ## Suggested resolution
 
-The row deferred the work to step R14, "Agent-pod mTLS client identity", of `gateway-runtime-comms-remediation.md`.
-
-Give the agent pod a SPIFFE identity (CHGWPOD-I1 and CHGWPOD-I3), set `PodSpiffeURI` from it at bind, and have the proxy refuse a peer whose SPIFFE URI differs from the one stored with the credential. Open decision 4 of `changes/0133-llm-upstreams-and-cost-budgets/decisions.md`, raised by the security review of 0116.S5, asks whether 0133.S2 depends on that identity.
+The claim register deferred this row to a step of `gateway-runtime-comms-remediation.md`, which the v1 program retires; the owner approved on 2026-11-30 the carry-over of the plan's remaining items into v1 changes. Planned for 0133.S2, which lists this issue under `closes` as obsolete under the record corrections of the plan's retirement: decision 22 of `changes/0133-llm-upstreams-and-cost-budgets/decisions.md` removes the LLM proxy and its pod-facing `/llm-proxy/v1/*` routes, so no proxy token remains to bind to the pod's identity, and withdrawn open decision 4 of that change records the question the removal retired. The pod's mTLS identity is built by change 0189 for its own channels.
