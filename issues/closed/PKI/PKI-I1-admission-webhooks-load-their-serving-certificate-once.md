@@ -28,8 +28,8 @@ A webhook pod that outlives one certificate renewal fails closed on every admiss
 
 ## Suggested resolution
 
-Serve the webhook through a `tls.Config` whose `GetCertificate` is a `certreload.Reloader` over the mounted keypair, with a test that rotates the files under a running listener and observes the new certificate on the next handshake. The token-service server has the same one-shot load and is filed as PKI-I2. The missing row for the admission webhooks in the §10.3 certificate table is filed as PKI-I3.
+Serve the webhook through a `tls.Config` whose `GetCertificate` is a `certreload.Reloader` over the mounted keypair, with a test that rotates the files under a running listener and observes the new certificate on the next handshake. The token-service server had the same one-shot load, filed as PKI-I2 and fixed on the same branch. The missing row for the admission webhooks in the §10.3 certificate table is filed as PKI-I3.
 
 ## Resolution
 
-Branch `fix/webhook-cert-reload`: `serverTLSConfig` in `cmd/lenny-webhook/main.go` builds the listener's `tls.Config` with `GetCertificate` from a `certreload.Reloader` over `--tls-cert-file` and `--tls-key-file`, and the server calls `ListenAndServeTLS("", "")`. A keypair that cannot be read at startup stops the process. `cmd/lenny-webhook/tls_test.go` rotates the files under a running listener and checks that the next handshake presents the renewed certificate, that a half-written renewal keeps the previous certificate, and that a missing keypair is refused.
+Branch `fix/webhook-cert-reload`: `serveTLS` in `cmd/lenny-webhook/main.go` serves with the `tls.Config` of `serverTLSConfig`, whose `GetCertificate` is a `certreload.Reloader` over `--tls-cert-file` and `--tls-key-file`. A keypair that cannot be read at startup stops the process. `cmd/lenny-webhook/tls_test.go` rotates the files under a running listener and checks that the next handshake presents the renewed certificate, that a half-written renewal keeps the previous certificate, and that a missing keypair is refused.

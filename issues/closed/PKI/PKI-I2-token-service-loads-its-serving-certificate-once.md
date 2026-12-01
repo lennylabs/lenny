@@ -1,9 +1,11 @@
 ---
 id: PKI-I2
-status: open
+status: closed
 kind: build-gap
 severity: high
 requirements: []
+closed: fixed
+closed-by: fix/webhook-cert-reload
 legacy: F-10.3.26
 ---
 
@@ -15,7 +17,7 @@ legacy: F-10.3.26
 
 ## Evidence
 
-- `cmd/lenny-token-service/main.go`: `tokenServiceCreds` calls `tls.LoadX509KeyPair(certPath, keyPath)` once and passes the result as `tls.Config.Certificates`, so the gRPC server never reads the renewed keypair.
+- `cmd/lenny-token-service/main.go` (before the fix): `tokenServiceCreds` called `tls.LoadX509KeyPair(certPath, keyPath)` once and passed the result as `tls.Config.Certificates`, so the gRPC server never read the renewed keypair.
 - `charts/lenny/values.yaml`: `mtls.leafDurationHours` gives the Token Service leaf a 24-hour lifetime.
 - BUILD-GAPS F-10.3.26 lists this site as the same pattern as the admission webhooks (PKI-I1). It was not observed failing.
 
@@ -26,3 +28,7 @@ A Token Service pod that runs past its leaf's expiry presents an expired certifi
 ## Suggested resolution
 
 Build the server `tls.Config` with `GetCertificate` from a `certreload.Reloader` over the mounted keypair, as the admission webhooks do after PKI-I1, with a unit test that rotates the files and observes the new certificate on the next handshake.
+
+## Resolution
+
+Branch `fix/webhook-cert-reload`: `tokenServiceCreds` builds the server `tls.Config` with `GetCertificate` from a `certreload.Reloader` over `--tls-cert` and `--tls-key`, and refuses a keypair it cannot read at startup. `cmd/lenny-token-service/certreload_test.go` rotates the files under a running gRPC listener built from the production credentials and checks that the next mTLS handshake presents the renewed certificate.

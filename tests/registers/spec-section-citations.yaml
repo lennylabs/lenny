@@ -58,9 +58,9 @@ packages:
     - package: cmd/lenny-tier-promote
       count: 1
     - package: cmd/lenny-token-service
-      count: 87
+      count: 90
     - package: cmd/lenny-webhook
-      count: 3
+      count: 6
     - package: cmd/openapi-to-mcp
       count: 3
     - package: cmd/runtimes/echo-concurrent
