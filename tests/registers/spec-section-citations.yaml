@@ -1010,7 +1010,7 @@ packages:
     - package: tests/component/controllers
       count: 56
     - package: tests/component/coordination
-      count: 22
+      count: 24
     - package: tests/component/embedded
       count: 5
     - package: tests/component/evalaggregates
