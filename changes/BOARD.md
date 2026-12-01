@@ -321,7 +321,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0142](0142-security-oversight/change.md) | Security oversight for customers and the operator | `Draft` | 0 of 9 | 8 |
 | [0143](0143-service-account-credentials/change.md) | Service account credentials | `Draft` | 0 of 4 | 7 |
 | [0144](0144-session-derive/change.md) | Session derive | `Draft` | 0 of 1 | 5 |
-| [0145](0145-session-isolation/change.md) | Session isolation | `Draft` | 0 of 6 | 23 |
+| [0145](0145-session-isolation/change.md) | Session isolation | `Draft` | 0 of 6 | 21 |
 | [0146](0146-session-lifecycle/change.md) | Session lifecycle | `Draft` | 0 of 4 | 26 |
 | [0147](0147-tenant-derived-runtimes/change.md) | Tenant-derived runtimes | `Draft` | 0 of 13 | 10 |
 | [0148](0148-tenant-outbound-connector/change.md) | Tenant outbound connector | `Draft` | 0 of 4 | 8 |
