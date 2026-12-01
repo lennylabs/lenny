@@ -1,6 +1,6 @@
 # Tenant deletion completeness
 
-Status: `Draft`, revision 1, 2026-11-30. Program: [v1](../programs/v1.md).
+Status: `Draft`, revision 2, 2026-11-30. Program: [v1](../programs/v1.md).
 
 ## Problem
 
@@ -21,7 +21,7 @@ The change covers tenant deletion from Phase 1 to its receipt: the phases' handl
 It leaves out:
 
 - The legal hold during deletion and its escrow, which [0186](../0186-legal-hold-and-escrow/change.md) fixes in the same controller.
-- The periodic billing and quota writers after Phase 4 ([ERASE-I11](../../issues/ERASE/ERASE-I11-periodic-writers-after-tenant-deletion-phase-4.md)) and the fail-open restore of Redis counters after Phase 4 ([ERASE-I18](../../issues/ERASE/ERASE-I18-failopen-restore-after-tenant-deletion-phase-4.md)). The proposal "Erasure of quota and budget data: tombstones and one cleanup pass", which is not in the repository, covers both; its TLA+ model sits on the branch `model/erasure-tombstones` under `tests/formal/erasuretombstones/`, which has not merged (open decision O6).
+- The periodic billing and quota writers after Phase 4 ([ERASE-I11](../../issues/ERASE/ERASE-I11-periodic-writers-after-tenant-deletion-phase-4.md)) and the fail-open restore of Redis counters after Phase 4 ([ERASE-I18](../../issues/ERASE/ERASE-I18-failopen-restore-after-tenant-deletion-phase-4.md)). The proposal "Erasure of quota and budget data: tombstones and one cleanup pass", which is not in the repository, covers both; its TLA+ model sits on the branch `model/erasure-tombstones` under `tests/formal/erasuretombstones/`, which has not merged; under decision 6, this change adds no model, and a change of the periodic writers follows "Formal models first" once that model merges.
 - The tenant deletion deadline, Phase 4a's key state, and the label of `lenny_tenant_deletion_duration_seconds`, which [0150](../0150-tenant-security-settings/change.md) changes.
 - The Phase 2 predicate, which [0176](../0176-erasure-waits-for-terminal-pipeline/change.md) changed and whose steps have landed.
 - The billing of escrowed bytes after Phase 4 ([0121.S6](../0121-billing-resource-attribution/steps.md#steps)), whose `store: escrow` events for a deleted tenant the refusal of TD-2 does not touch.
@@ -30,7 +30,7 @@ It leaves out:
 
 | Term | Meaning |
 | :-- | :-- |
-| Tenant deletion job | The `tenantdeletion.Job` row that the reconciler (`pkg/controller/tenantdeletion`) advances through Phase 1 (soft-disable), Phase 2 (terminate sessions), Phase 3 (revoke credentials), Phase 3.5 (legal-hold segregation), Phase 4 (delete data), Phase 4a (destroy the T4 key), Phase 5 (clean CRDs), and Phase 6 (receipt). `completed` and `failed` are terminal. |
+| Tenant deletion job | The `tenantdeletion.Job` row that the reconciler (`pkg/controller/tenantdeletion`) advances through Phase 1 (soft-disable), Phase 2 (terminate sessions), Phase 3 (revoke credentials), Phase 3.5 (legal-hold segregation), Phase 4 (delete data), Phase 4a (destroy the T4 key), Phase 5 (clean CRDs), and Phase 6 (receipt). `completed` is terminal. Today `failed` is terminal as well, and TD-1 removes it (decision 1). |
 | `TenantState` | The tenant's lifecycle state in §12.8: `active`, `disabling` (Phase 1), `deleting` (Phase 2 to Phase 6), and `deleted` (the tombstone). |
 | Action error | An error returned by a phase's action, such as a store, the KMS, the Kubernetes API, or the audit sink failing, as opposed to a missing dependency of the reconciler. |
 | Pause in phase | The reconciler's response to an action error under §12.8 **Idempotency and resumption.**: the job keeps its phase, records the error in `BlockedReason`, and the next pass runs the phase again (`Reconciler.pausePhase`). |
@@ -41,7 +41,7 @@ It leaves out:
 
 | Resource | Allocated by | Released by |
 | :-- | :-- | :-- |
-| Tenant deletion job | `Reconciler.Start`, called by `DELETE /v1/admin/tenants/{id}` and the force-delete route | Phase 6, which writes `completed` (terminal); under open decision O1 (a), `failed` is written only at startup for a missing dependency, and never after an action error |
+| Tenant deletion job | `Reconciler.Start`, called by `DELETE /v1/admin/tenants/{id}` and the force-delete route | Phase 6, which writes `completed`, the only terminal state under decision 1; an action error pauses the job, and a missing dependency stops the hosting process at startup before any job runs |
 | A deleted tenant's rows in a table that Phase 4 deletes | The tenant's writers before Phase 1 | Phase 4's eraser for the table's store |
 | The in-memory checkpoint metadata store | The gateway wiring, once per process (TD-4) | The process exit; Phase 4's `checkpoint_meta` entry deletes a tenant's entries |
 
@@ -73,7 +73,7 @@ On `main` at `e13b6d6d3`:
 
 ### TD-1 Every phase resumes after an action error
 
-Under the recommended option (a) of open decision O1:
+Under decision 1, which settled open decision O1 as option (a):
 
 - `runPhase` returns every action error of every phase as a pause: Phase 1, Phase 3.5's escrow and enumeration errors other than the two that already pause, Phase 4a, Phase 5, and Phase 6 join Phases 2, 3, and 4. Phase 4a keeps its rule that a failed key cleanup is recorded in the receipt and does not block the later phases; only its transport error pauses.
 - The process that hosts the reconciler checks at startup that every dependency the phases call is wired (`Disabler`, `Terminator`, `LegalHolds`, `Eraser`, `Receipts`, and, where the deployment needs them, `Escrow`, `KMS`, and `Cleaner`) **[design]**, and refuses to start without one. The runtime checks of a missing dependency in `runPhase` stay as a defence and pause rather than fail.
@@ -82,7 +82,7 @@ Under the recommended option (a) of open decision O1:
 
 ### TD-2 Tenant state on token issuance, user creation, and request-driven writes
 
-Under the recommended options of open decisions O2 and O3:
+Under decisions 2 and 3, which settled open decisions O2 and O3 as options (a):
 
 - **Token issuance.** `POST /v1/oauth/token` reads the state of the tenant that the issued token would name, and refuses any grant, the playground mint included, when `AcceptsNewWork` is false, with `400 invalid_grant` and an `error_description` that names the tenant and its state **[design]**. The Token Service gains a read-only tenant state reader **[design]**.
 - **User creation.** Every path that creates a user row, `handleCreateUser`, the bootstrap seed's `users` section, and the user paths that [0149](../0149-tenant-scoping-identity/change.md) adds (SCIM provisioning and sign-in), refuses a tenant that is not `active` with `403 TENANT_NOT_ACTIVE`, `details.tenantId`, and `details.state`.
@@ -92,7 +92,7 @@ Under the recommended options of open decisions O2 and O3:
 
 ### TD-3 The tables that Phase 4 deletes
 
-Under the recommended option (a) of open decision O4:
+Under decision 4, which settled open decision O4 as option (a):
 
 - `usage_events` and `billing_correction_pending` join the erasure scope table under the `billing` store (`EventStore` (billing)), and Phase 4 deletes them with it, by the rule that §12.8 states for that store.
 - `runtime_capability_overrides` and `delegation_policies` join it under the `tenant_definitions` store, and Phase 4 deletes them with the other definitions.
@@ -101,7 +101,7 @@ Under the recommended option (a) of open decision O4:
 
 ### TD-4 The in-memory checkpoint metadata store
 
-Under the recommended option (a) of open decision O5, the gateway wiring holds one `sessioncheckpointmeta` store: the Postgres store when `w.pgPool` is set, and otherwise one in-memory store that the preStop barrier and `checkpointTenantErasers` share. Phase 4's `checkpoint_meta` entry then deletes a tenant's entries in either mode.
+Under decision 5, which settled open decision O5 as option (a), the gateway wiring holds one `sessioncheckpointmeta` store: the Postgres store when `w.pgPool` is set, and otherwise one in-memory store that the preStop barrier and `checkpointTenantErasers` share. Phase 4's `checkpoint_meta` entry then deletes a tenant's entries in either mode.
 
 ## Worked example
 
@@ -112,7 +112,7 @@ A platform admin deletes tenant `acme`. Phase 1 moves `acme` to `disabling`; a c
 - **Periodic writers.** The refusal covers request-driven writers. The periodic billing and quota writers can still write after Phase 4 until the erasure tombstone design is decided (ERASE-I11 and ERASE-I18).
 - **A pause that never clears.** An action error that is not transient, such as a revoked credential of the controller, keeps the job paused until an operator fixes the cause. The deadline alert reports it; the job does not fail.
 - **Tokens issued before Phase 1.** A token issued before the state changed stays valid until Phase 3 revokes it, as §12.8 states.
-- **Rejected: an admin retry endpoint for failed jobs.** It keeps a state that only a person can leave, which §12.8's resumption rule does not need (open decision O1 (c)).
+- **Rejected: an admin retry endpoint for failed jobs.** It keeps a state that only a person can leave, which §12.8's resumption rule does not need (O1 (c), not taken under decision 1).
 
 ## Specification and non-specification changes
 
@@ -166,4 +166,4 @@ The change writes the tenant deletion job's terminal state and every phase trans
 | `security` | A platform admin's write naming a deleted tenant's `tenantId` is refused, and the erasure salt of a deleted tenant cannot be rotated. | TD-2 |
 | `docs` | The runbook names no failed state and no retry command. | Documentation |
 
-"Formal models first" in `.claude/rules/working-practices.md` binds no step of this change today: no merged model under `tests/formal/` covers tenant deletion. The model on the branch `model/erasure-tombstones` covers the fences of the periodic writers for tenant deletion, which this change leaves out (open decision O6).
+"Formal models first" in `.claude/rules/working-practices.md` binds no step of this change today: no merged model under `tests/formal/` covers tenant deletion. The model on the branch `model/erasure-tombstones` covers the fences of the periodic writers for tenant deletion, which this change leaves out; under decision 6, this change adds no model.
