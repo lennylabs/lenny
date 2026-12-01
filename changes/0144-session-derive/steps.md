@@ -7,7 +7,7 @@
 - aliases: [SD-1]
 - lanes: [specification, code, documentation]
 - depends-on: [0122.S1 (part), 0135.S1 (part), 0147.S3 (part), 0118.S1 (part), 0119.S1 (part)]
-- closes: [F-15.1.76 (part), F-15.1.77, F-15.1.78, F-7.3.36, CAPISES-I3]
+- closes: [F-15.1.76 (part), F-15.1.77, F-15.1.78, F-7.3.36, CAPISES-I3, F-4.5.21]
 
 Everything above: the removal of the replay route; the admission and row-build extraction with the gates on the derive's final pool; the transcript sender and delivery state on the REST send path and the `from=client` read; `origin` and `cwd` on the stored plan, the schema, the proto, and the mapping; the session row fields; "every bind stores a plan" on the create, create-and-start, and delegation paths; the resume of a derived session before its own checkpoint; the plan check function; the storage reservation and the upload copy; and `content_stop_epochs`, `planOriginRuntimes`, and the content stop check. Whether the step splits into smaller steps is open decision 11 in `decisions.md`.
 
@@ -34,3 +34,5 @@ The fallback of a `from: latest` derive whose working directory fails the start 
 0119.S2 also removes the derive's execution-mode equality check, `requireReplayRuntimeCompatible`, `INCOMPATIBLE_RUNTIME`, and the test `tests/contract/rest_sessions/replay_incompatible_runtime_contract_test.go`, and this step removes the replay route that holds part of that code. Whichever of the two steps lands second skips the removal the first made. 0119.S2 closes the `executionMode` half of F-15.1.76, and this step closes its `runtimeRef` half.
 
 Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this step names the gateway seam operations whose mechanism it changes. The transcript writes of "Reading client messages" sit behind `GWSEAM-DeliverHeld` and behind the `Deliver` path with which 0135.S1 replaces `GWSEAM-SendMessages`. The writes change no operation's method, parameters, returns, or summary, so the step edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` only if the build finds that one of these must change, and the step's digest records the addition of 0144 to decision 8's list of affected changes, as the amendment of 2026-11-19 states.
+
+Under the record corrections of the retirement of the remediation plan (owner's approval of 2026-11-30), the step also closes F-4.5.21 as obsolete: the finding asks §4.5 to name replay among the writers of `parent_workspace_ref`, and the step removes the replay route. F-12.8.46, which the plan first placed here, goes to [0131.S6](../0131-incremental-checkpoint/steps.md#steps), because under IC-5 a derive copies no object and IC-6 owns the erasure of packs and exports.

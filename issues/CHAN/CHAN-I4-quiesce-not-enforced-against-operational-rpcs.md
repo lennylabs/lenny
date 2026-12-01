@@ -1,9 +1,10 @@
 ---
 id: CHAN-I4
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0188.S5
 ---
 
 # Barrier quiescence is not enforced against operational RPCs
@@ -24,6 +25,4 @@ Tool-call dispatch and the other operational RPCs run while a barrier holds the 
 
 ## Suggested resolution
 
-The row deferred the work to step R16, "Eviction, the holder path", of `gateway-runtime-comms-remediation.md`.
-
-No member change removes the barrier's quiescence or plans its enforcement. 0139 ("RP-3") moves tool calls onto `CH-MSGSOCK` frames, where dispatch still has to stop.
+Step 0188.S5 of [0188](../../changes/0188-coordination-generation-and-fences/change.md) closes it (GC-4): while a barrier holds a session quiesced, the adapter dispatches no new tool call for the session and refuses `Interrupt`, `ExportPaths`, and `SignalDeadline` for it with `UNAVAILABLE` and a `SESSION_QUIESCED` reason until quiescence is released. The step lands after 0139.S2, which moves tool calls onto `CH-MSGSOCK` frames. The claim-register row deferred the work to step R16 of `gateway-runtime-comms-remediation.md`, which no longer carries it.

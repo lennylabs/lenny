@@ -7,6 +7,7 @@ requirements: []
 change: 0161.S1
 closed: fixed
 closed-by: 0161.S1
+legacy: F-15.1.72
 ---
 
 # `POST /v1/sessions/start` skips the pool-drain and dual-store degraded gates that `POST /v1/sessions` runs

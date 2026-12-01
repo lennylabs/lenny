@@ -24,6 +24,4 @@ The adapter can drop revoked providers from the addressed session's credential f
 
 ## Suggested resolution
 
-The row deferred the work to step R14, "Agent-pod mTLS client identity", of `gateway-runtime-comms-remediation.md`.
-
-0133 ("LU-4 Removal") removes the LLM credential lease and the credentials file for LLM leases, and it keeps emergency revocation of VCS credentials. Its "Validation owed" item "Confirm that no VCS path uses `AssignCredentials` or the adapter's credentials file" decides whether this mechanism survives; if no VCS path uses the file, 0133.S2 makes this issue obsolete.
+The claim register deferred this row to a step of `gateway-runtime-comms-remediation.md`, which the v1 program retires; the owner approved on 2026-11-30 the carry-over of the plan's remaining items into v1 changes. 0133 ("LU-4 Removal") removes the LLM credential lease and the credentials file for LLM leases, and it keeps emergency revocation of VCS credentials. Its "Validation owed" item "Confirm that no VCS path uses `AssignCredentials` or the adapter's credentials file" decides whether this mechanism survives: if no VCS path uses the file, 0133.S2 makes this issue obsolete; if one does, the issue awaits the channel area's M3 triage under v1 decision 9.

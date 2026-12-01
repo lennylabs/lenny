@@ -1,9 +1,10 @@
 ---
 id: CHGWPOD-I18
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0188.S3
 ---
 
 # SignalDeadline does not check the coordination generation
@@ -26,4 +27,4 @@ requirements: []
 
 ## Suggested resolution
 
-The row deferred the work to step R16, "Eviction, the holder path", of `gateway-runtime-comms-remediation.md`.
+Step 0188.S3 of [0188](../../changes/0188-coordination-generation-and-fences/change.md) closes it (GC-3): the adapter client stamps the coordinating replica's generation on `SignalDeadlineRequest`, and the adapter checks it through the pod's generation check helper that step 0188.S2 builds, refusing a stamp that differs from the session's fenced generation with `FailedPrecondition` and the `GENERATION_STALE` reason. A `contract` test sends the RPC at a lower stamp after a fence and asserts the refusal. The claim-register row deferred the work to step R16 of `gateway-runtime-comms-remediation.md`, which no longer carries it.

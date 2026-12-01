@@ -56,10 +56,13 @@ The step needs 0121.S2 for the emitter and key. The `shared_pinned` subject, the
 - aliases: [BR-4]
 - lanes: [specification, code, documentation]
 - depends-on: [0121.S2, 0131.S4 (part)]
+- closes: [F-12.5.34]
 
 `storage.usage` for `store: artifact`: the ledger computation, the tombstone watermark in `storage_usage_watermarks` with the sweep's `pruned_at`, the `GET /v1/usage` field `storageByteHours`, and the billing of packs once per pack with the `platform_chunks` artifact type and the platform tenant for platform-owned sets, with a tenant's uploaded `artifact` assets billed through the packs of its tenant-owned set.
 
 The step needs 0121.S2 for the emitter and key. The ledger computation and the tombstone watermark can land first, and the billing of packs waits on the pack catalog and platform chunk sets of [IC-4](../0131-incremental-checkpoint/change.md#ic-4-catalog-reference-closure-and-quota) (0131.S4) for the pack rows.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), this step also closes F-12.5.34, because the ledger it builds counts the same catalog rows: a refused upload's unwind releases its bytes once, through `cataloging.Store`, as "Upload unwind (F-12.5.34)" under `storage.usage` in `change.md` states.
 
 ### 0121.S5 Storage reconciliation
 - status: Planned
@@ -77,7 +80,7 @@ Storage reconciliation: the listing and inventory sources, the snapshot margin, 
 
 `storage.usage` for `store: escrow`: `escrow_object_bytes` on `legal_hold_escrow_records`, the emission after Phase 4, and the escrow watermark.
 
-The step waits on the two traces under "Validation owed" that name it. Known conditions the step builds on, each open in `BUILD-GAPS.md`: F-12.8.52 (per-region escrow clients are not built), F-12.8.63 (the escrow object is written with no object lock), and F-12.8.65 (clearing a session hold deletes escrow objects with no check that a hold covered them, which would end escrow billing early).
+The step waits on the two traces under "Validation owed" that name it. Known conditions the step builds on, each open in `BUILD-GAPS.md`: F-12.8.63 (the escrow object is written with no object lock), and F-12.8.65 (clearing a session hold deletes escrow objects with no check that a hold covered them, which would end escrow billing early). Since 2026-11-30, [`0186-legal-hold-and-escrow`](../0186-legal-hold-and-escrow/change.md) closes F-12.8.63 in 0186.S4 and F-12.8.65 in 0186.S2, whose escrow causes decide when a record is released and so when its escrow billing ends; the order stays a sentence, because this step reads the release whichever lands first. F-12.8.52, which named the per-region escrow clients, is obsolete under the owner's decision of 2026-11-30 that a deployment runs in one region, and is filed as the closed issue `RESID-I2`; the escrow is one store, as [0186](../0186-legal-hold-and-escrow/change.md) LH-6 states.
 
 ### 0121.S7 Dedicated node capacity
 - status: Planned

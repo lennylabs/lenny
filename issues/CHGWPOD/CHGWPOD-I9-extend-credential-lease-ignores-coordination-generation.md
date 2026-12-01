@@ -26,6 +26,4 @@ change: 0133.S2
 
 ## Suggested resolution
 
-The row deferred the work to step R16, "Eviction, the holder path", of `gateway-runtime-comms-remediation.md`.
-
-Planned for 0133.S2, which lists this issue under `closes`. 0133 ("LU-4 Removal") removes `ExtendCredentialLease` with direct delivery and the credentials file, and its non-specification changes remove the RPC from `schemas/lenny-adapter.proto`. Step 0133.S2 lands it.
+The claim register deferred this row to a step of `gateway-runtime-comms-remediation.md`, which the v1 program retires; the owner approved on 2026-11-30 the carry-over of the plan's remaining items into v1 changes. Planned for 0133.S2, which lists this issue under `closes`. 0133 ("LU-4 Removal") removes `ExtendCredentialLease` with direct delivery and the credentials file, and its non-specification changes remove the RPC from `schemas/lenny-adapter.proto`. Step 0133.S2 lands it.

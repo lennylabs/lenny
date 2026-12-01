@@ -42,13 +42,17 @@ The store APIs, the flag's setter, sealing with a fresh generation, the snapshot
 - status: Planned
 - aliases: [FE-3]
 - lanes: [specification, code, documentation]
-- depends-on: [0128.S1, 0127.S10, 0131.S4, 0135.S4 (part), 0150.S1 (part)]
+- depends-on: [0128.S1, 0127.S10, 0131.S4, 0135.S4 (part), 0150.S1 (part), 0186.S1, 0186.S3, 0186.S4, 0186.S5]
 
 The hold API and basis, separate records, continuous copy, the audit segments, the marker's setter, the GC guard and `EnsureCopied`, the §12.8 ledger change, deferred erasure, escrow of evidence and keys, and the retention class. It needs the case record, and the held marker and `EvidenceStore` of [EG-10](../0127-egress-and-git/steps.md#steps).
 
 [IC-6](../0131-incremental-checkpoint/change.md#ic-6-retention-garbage-collection-erasure-and-legal-hold) of [`0131-incremental-checkpoint`](../0131-incremental-checkpoint/change.md) defines a security hold's copy of a checkpoint snapshot, with every session pack and platform pack it references, and calls `EnsureCopied` before it deletes a snapshot, a session pack, or a platform pack.
 
+[`0186-legal-hold-and-escrow`](../0186-legal-hold-and-escrow/change.md) fixes the tenant-visible legal hold and its escrow in the same Phase 3.5 and Phase 4 code: the per-tenant hold lock and the Phase 4 entry check (0186.S1), the transcript in the escrow (0186.S3), the object lock on escrow objects (0186.S4), and the one escrow store of the deployment (0186.S5), which replaces the per-region escrow entries under decision 30. This step builds on them, so it depends on those steps. Under decision 31 (O14 (a)) it writes every security-hold copy through the locking escrow writer of 0186.S4 and clears the lock on each path that deletes a copy, with the `component`, `integration`, and `security` tests of "Tests".
+
 This step copies checkpoints as pack snapshots, with the platform packs they reference, so it depends on the catalog and the platform chunk sets of [IC-4](../0131-incremental-checkpoint/change.md#platform-chunk-sets) (0131.S4). 0131.S6 calls the `EnsureCopied` and the escrow prefix this step defines, so 0131.S6 lands with or after this step. The copy of output files waits for [MD-18](../0135-message-delivery/change.md#md-18-files) (0135.S4), so that part lands with or after 0135.S4, and the rest of the step can land first. If 0135.S4 is split under its O9, the edge names the file export step, as O12 records.
+
+The release of a security hold calls `EvidenceStore.DeleteEscrowed` of [0127.S10](../0127-egress-and-git/steps.md#steps) for each escrowed evidence batch the hold marked and no other hold marks, because 0127 makes that operation the only path that deletes an escrowed batch and clears its lock first (FE-3, the `evidence` row and **Object lock (decision 31).**).
 
 ### 0128.S5 Reconciler
 - status: Planned

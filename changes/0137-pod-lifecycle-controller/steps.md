@@ -36,18 +36,22 @@ The §18 and §23 rows of "Specification changes" are moot, because those sectio
 
 The step rests on D6 and D7, which settled O3 and O4. It follows the designs' own §4.6.1 and §5.2 edits for the fields PLC-4 names: AR-2's removals in [0119.S2](../0119-agent-runtimes-only/steps.md#steps), PL-9's rename in [0118.S3](../0118-agent-pod-layout/steps.md#steps), SI-4's slot count in [0145.S1](../0145-session-isolation/steps.md#steps), and BR-1's class configuration in [0121.S1](../0121-billing-resource-attribution/steps.md#steps). 0137.S1 lands with or after them, so §4.6.1's new text describes the final fields, and the later pass of "Instructions for other designs" renames their staged text before they land.
 
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also corrects the §4.6.1 **AgentPod finalizers:** sentence, which says the finalizer keeps Kubernetes from deleting the pod, as "Items carried from the remediation plan" under PLC-4 states.
+
 ### 0137.S2 Pod-set names, labels, claim scope, and slot fields
 - status: Planned
 - aliases: [PLC-B, PLC-2 (part), PLC-4 (part)]
 - lanes: [code, documentation]
 - depends-on: [0137.S5, 0137.S1, 0118.S3, 0145.S1, 0140.S1]
-- closes: [F-4.6.32 (part)]
+- closes: [F-4.6.32 (part), F-4.6.23, F-4.6.25, F-4.6.33]
 
 The pool and pod-set labels with the per-`PodSet` PDB and the label checks of PLCR-13 and PLCR-14, the `PodSet` names of PLCR-17, the claim scope and the `agent_pod_state.pod_set` column of PLCR-18, and `spec.slotCount` and the pod set's `maxConcurrentSessionsPerPod` of PLC-4, with their tests. The step also covers the immutability of `PodSet.spec.podSetKey` and `spec.podHash`, the owner-reference check at `AgentPod` create, and the `PodSetKeyCollision` condition (PLCR-14, PLCR-17), and the readers that take a `PodSet` name as the pool name: `ResolvePool` in `pkg/gateway/core/session/podsession`, `pkg/runtime/poolstatus`, `pkg/podlifecycle`, `pkg/podregistry/crd.go`, the backup export in `pkg/ops/backup/runner`, and the pool-labelled metrics of `pkg/controller/agentpod` ("Non-specification changes"). The claim code lives in `pkg/gateway/core/podclaim` and `pkg/gateway/core/session/podsession`. The kinds, the merge, and the table rename land earlier with 0137.S5. The label rules come after that merge, because the scoping fault exists only once a pool has several `PodSet` objects.
 
 The step needs 0137.S1 for the specification text that names the fields. It needs PL-9's code in [0118.S3](../0118-agent-pod-layout/steps.md#steps) for `maxConcurrentSessionsPerPod`, and SI-4's code in [0145.S1](../0145-session-isolation/steps.md#steps) for the slot count's reader. It needs RV-3's code in [0140.S1](../0140-runtime-revisions/steps.md#steps) for `spec.podHash` and `spec.podSetKey`, which the names of PLCR-17 and the claim of PLCR-18 read, and RV-2's revision selection in the same step, which gives the claim its pod hash. As written, 0137.S2 and RV-3 land together or RV-3 first. 0140.S1's task 3 states the same names, labels, selectors, and claim scope (RV-2, RV-3, RVR-16), so the two steps overlap, and how they land relative to each other is open decision O6. Which controller deletes a `PodSet` under RV-3 is open decision O5, and which step lands `spec.slotCount` and `maxConcurrentSessionsPerPod`, with the edges to 0145.S1 and 0118.S3 that follow, is open decision O7. The claim set's treatment of an earlier `PodSet` whose key differs only in a tenant's assets is open decision O8. How a write to a pool setting that shapes a pod, such as the size settings or `egressProfile`, reaches warm pods is open decision O11.
 
 Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this step names the gateway seam operations its mechanism sits behind. The claim scope of PLCR-18 changes how `GWSEAM-MaterializeChild` claims a pod for a delegated child. The operation keeps its signature and its refusal set: a claim set of the child's revision with no idle pod answers `ErrPoolWarming`, as a pool with no idle pod does today. The step therefore edits neither `spec/interfaces/gateway-seams.md` nor `pkg/gateway/seam`.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-4.6.23 and F-4.6.33, the claims left bound when the tenant stamp fails, and F-4.6.25, the missing gateway flag of the fallback's mirror lag, because PLCR-18 rewrites the claim and its fallback ("Items carried from the remediation plan" under PLC-4). F-4.6.34 to F-4.6.36, which the plan first placed here, go to [0145.S6](../0145-session-isolation/steps.md#steps), which rewrites recycling and the slot set.
 
 ### 0137.S3 Go type renames
 - status: Cancelled

@@ -2,7 +2,7 @@
 
 ## Open decisions
 
-The M3 readiness review of 2026-11-19 raised O2 to O11, its second pass raised O12 and O13 at the request of other changes, and none has an owner answer. The settled O1 moved to "Record of O1" under "Decisions".
+The M3 readiness review of 2026-11-19 raised O2 to O11, its second pass raised O12 and O13 at the request of other changes, and the records merge of 2026-11-30 raised O14. The settled O1 moved to "Record of O1" under "Decisions", O5 and O13, which decision 30 settled, moved to "Record of O5 and O13", and O14, which decision 31 settled, moved to "Record of O14".
 
 **O2. Name of the evidence report frame and SDK call** (raised by the M3 readiness review, 2026-11-19; sources: 0128-F1, tenancy-security-C5). This is a conflict with [`0135-message-delivery`](../0135-message-delivery/change.md), which records it as its O23.
 
@@ -37,18 +37,9 @@ Blocks: 0128.S1, 0128.S2, 0128.S3, 0128.S4, and 0128.S7, and 0142.S4 and 0142.S5
 
 **Recommendation: (a).** This change already edits each paragraph, and the code's body names a tenant, which a `platform-admin` caller needs.
 
+F-12.8.45 also records that the `gdpr.erasure_blocked_by_hold` tuples omit `holdSetAt`, `holdSetBy`, and `note`, and that the `409 ERASURE_BLOCKED_BY_LEGAL_HOLD` details omit `userId` and `holdCount`. Neither option reaches that half, so the review of 2026-11-30 that checked that nothing of the remediation plan is dropped filed it as ERASE-I38, which the ERASE area's M3 triage takes unless the answer places it in 0128.S4.
+
 Blocks: 0128.S1 and 0128.S4.
-
-**O5. Per-region escrow clients and escrow immutability** (raised by the M3 readiness review, 2026-11-19; sources: 0128-F6).
-
-FE-3 copies held items to the region's escrow bucket through `storage.regions.<region>.legalHoldEscrow`, which "Configuration by scope" calls an existing setting, and FP4 keeps held material in the tenant's region. The tree builds one escrow store from `--legal-hold-escrow-bucket` and none per region (F-12.8.52), and an escrowed object is deletable by any holder of the escrow store's credentials while its hold is active (F-12.8.63). No change of the program closes either finding, so `SECURITY_HOLD_REGION_UNRESOLVABLE` and FP4 cannot hold as written.
-
-- (a) 0128.S4 builds the per-region escrow clients and closes F-12.8.52, and states whether a security-hold copy carries an object-store legal hold.
-- (b) A separate change builds region routing for every store (F-12.8.47) and the per-region escrow clients, and 0128.S4 depends on it.
-
-**Recommendation: (a)**, for the escrow client alone, because FE-3 cannot meet FP4 without it.
-
-Blocks: 0128.S4.
 
 **O6. How the two-person rule of decision 12 selects regulated tenants and covers capture reads** (raised by the M3 readiness review, 2026-11-19; sources: 0128-F8).
 
@@ -127,17 +118,6 @@ Blocks: 0128.S7 and 0128.S8.
 
 Blocks: the `depends-on` entry of 0128.S4.
 
-**O13. One residency region per deployment against per-region escrow** (raised by the M3 readiness review, 2026-11-19; requested by change 0136; mirrors 0136 O10).
-
-[`0136-placement`](../0136-placement/change.md) D24 and PM-7 state that a deployment serves one residency region, while §12.8 **Data residency** item 2 keeps per-region storage routing from the `storage.regions` map, with per-region legal-hold escrow. FE-3 copies held items to `storage.regions.<region>.legalHoldEscrow`, FP4 keeps held material in the tenant's region, and a hold whose region has no escrow entry fails with `SECURITY_HOLD_REGION_UNRESOLVABLE`. O10 of [`0136-placement`](../0136-placement/decisions.md) asks which residency model holds.
-
-- (a) Per-region storage routing stays, as 0136 O10 (a) states. FE-3, FP4, and `SECURITY_HOLD_REGION_UNRESOLVABLE` stand, and O5 decides how 0128.S4 builds the per-region escrow clients.
-- (b) Per-region storage routing is retired in favour of one deployment per region, as 0136 O10 (b) states. FE-3 copies to the deployment's one escrow bucket, `SECURITY_HOLD_REGION_UNRESOLVABLE` and the per-region escrow lookup leave, FP4 holds because the deployment runs in one region, and O5 has nothing left to decide.
-
-**Recommendation: (a)**, following 0136's recommendation for v1, because (b) is a removal that no member change scopes.
-
-Blocks: 0128.S4, and the answer to O5.
-
 ## Decisions
 
 Revision 24 recorded every decision as settled. Decision numbers are referenced above. Decisions 14, 20, and 21 are stated in this list, and the others are in the table:
@@ -174,6 +154,8 @@ Revision 24 recorded every decision as settled. Decision numbers are referenced 
 | 27 | Writer of a break-glass quarantine row | **Settled**, in the owner's word "ok". The forensics reconciler writes the row with `origin: break_glass` and a custody event once the session store (Postgres) is reachable, and `GET` reports the labelled pod as `unregistered` until then. The WarmPoolController projects the label and creates no row. | The row's principal is the forensics reconciler, so the Kubernetes audit log remains the record of who stamped the label. | The WarmPoolController writes the row when it projects the label, which gives a second writer of `pod_quarantines` and a controller loop that otherwise reads only informers. |
 | 29 | Defaults of the quarantine alert, the held-UID budget, and the reconciler schedule | **Settled** on 2026-11-13, when the owner accepted the proposed values in the answers to the consolidated list of open decisions and asked to "record any owed validations". `forensics.quarantine.maxPods` defaults to 10, `gitMirror.heldUidBudget` to a quarter of the mirror's fetch-UID range, as [`0127-egress-and-git`, decision 66](../0127-egress-and-git/decisions.md#decisions) also records, and the `lenny-evidence-reconcile` schedule to hourly. Each has an owed validation ("Validation owed" in `steps.md`, item 7). | An alert at 10 pods can fire late on a small deployment and early during a large incident, a quarter of the range limits concurrent fetches while stores are held, and an hourly reconciler finds a disagreement up to an hour late. | No chart default, which revision 32 left to the chart. |
 | 28 | Evidence keys wrapped by the tenant key when its state becomes `retained` (O1) | **Settled** on 2026-11-13, in the owner's words "FE O1: keep". Data keys wrapped by the tenant key stay so wrapped, `lenny-evidence` unwraps them through the tenant key while it exists, and the tenant security settings count them with the tenant's objects under the key before the state moves from `retained` to `none` ([TSS-4](../0150-tenant-security-settings/change.md#tss-4-tenant-key)). | The key state stays `retained` while any evidence data key of the tenant is wrapped by the tenant key, which can be for the longest stream retention. | Rewrap every data key under the regional evidence key when the state becomes `retained`, at a KMS call pair per key, which takes those records out of reach of the tenant key's deletion. |
+| 30 | One region per deployment (O5 and O13) | **Settled** on 2026-11-30, by the owner's decision in chat: "I think we established that cross-region k8s clusters aren't really practical. So, realistically, one lenny deployment would live in a specific region. I don't think we need to worry about regions anymore (other than to make sure the data/workloads/tenant are running on the right region by maybe comparing a deployment's config value). This applies to everything in Lenny, not just data holds/escrows." O13 is settled as (b) and O5 needs no per-region client. Cases, holds, and custody events sit in the platform Postgres; FE-3 copies to the one escrow store; `SECURITY_HOLD_REGION_UNRESOLVABLE` becomes `SECURITY_HOLD_ESCROW_UNRESOLVABLE`; the evidence keys are the platform evidence key and the tenant keys. [`0194-single-region-deployments`](../0194-single-region-deployments/change.md) retires CMP-058. | The escrow, the cases, and the evidence of a tenant can no longer sit in another region than the deployment's. | Per-region escrow clients and region routing of platform-tenant events, which no deployment would use. |
+| 31 | Escrow lock on security-hold copies (O14) | **Settled** on 2026-11-30, in the owner's words "0128 O14: (a)". FE-3 writes security-hold copies through the locking escrow writer of [0186.S4](../0186-legal-hold-and-escrow/steps.md#steps): a copy is locked until its hold is released, and the release clears the lock before it deletes the copy. | Every path that deletes a copy clears the lock first, and the escrow bucket must have locking enabled. | Copies without the lock, protected only by FE-3's records and the platform-only access of the `security-hold/` prefix. |
 
 ### Record of O1
 
@@ -189,3 +171,50 @@ While a tenant's key state is `active`, `lenny-evidence` wraps each new session 
 **Recommendation: (a).** It matches TSS-4's rule that objects written under the tenant key keep it, so a tenant's evidence and its other data follow one rule, and Phase 4a's deletion of the tenant key still makes every evidence record wrapped under it unreadable. (b) costs a KMS call pair per data key and takes those records out of reach of the tenant key's deletion. (a) needs the one change to the tenant settings design listed under "Changes requested of other designs".
 
 **Settled (2026-11-13): (a)**, in the owner's words "FE O1: keep" (decision 28).
+
+### Record of O5 and O13
+
+The records merge of 2026-11-30 moved these entries here from "Open decisions", because decision 30 settled them.
+
+**O5. Per-region escrow clients and escrow immutability** (raised by the M3 readiness review, 2026-11-19; sources: 0128-F6).
+
+FE-3 copies held items to the region's escrow bucket through `storage.regions.<region>.legalHoldEscrow`, which "Configuration by scope" calls an existing setting, and FP4 keeps held material in the tenant's region. The tree builds one escrow store from `--legal-hold-escrow-bucket` and none per region (F-12.8.52), and an escrowed object is deletable by any holder of the escrow store's credentials while its hold is active (F-12.8.63). No change of the program closes either finding, so `SECURITY_HOLD_REGION_UNRESOLVABLE` and FP4 cannot hold as written.
+
+- (a) 0128.S4 builds the per-region escrow clients and closes F-12.8.52, and states whether a security-hold copy carries an object-store legal hold.
+- (b) A separate change builds region routing for every store (F-12.8.47) and the per-region escrow clients, and 0128.S4 depends on it.
+
+**Recommendation: (a)**, for the escrow client alone, because FE-3 cannot meet FP4 without it.
+
+Since 2026-11-30, [`0186-legal-hold-and-escrow`](../0186-legal-hold-and-escrow/change.md) takes F-12.8.63: its step 0186.S4 builds an object lock on escrow objects in each backend's package, under the owner's answer of 2026-11-30 "D1-D9: ok if you think these don't belong in other existing changes". This question keeps F-12.8.52 and, under (a), whether a security-hold copy carries that lock.
+
+Blocks: 0128.S4.
+
+**Settled (2026-11-30)** by decision 30: per-region escrow clients are not needed, because the escrow is one store in the deployment's region, which [`0186-legal-hold-and-escrow`](../0186-legal-hold-and-escrow/change.md) LH-6 configures. Neither (a) nor (b) is taken. F-12.8.52 is obsolete and is filed as the closed issue `RESID-I2`, F-12.8.47 as `RESID-I1`, and F-12.8.63 stays with 0186.S4. Whether a security-hold copy carries the object lock of 0186.S4 stays open as O14.
+
+**O13. One residency region per deployment against per-region escrow** (raised by the M3 readiness review, 2026-11-19; requested by change 0136; mirrors 0136 O10).
+
+[`0136-placement`](../0136-placement/change.md) D24 and PM-7 state that a deployment serves one residency region, while §12.8 **Data residency** item 2 keeps per-region storage routing from the `storage.regions` map, with per-region legal-hold escrow. FE-3 copies held items to `storage.regions.<region>.legalHoldEscrow`, FP4 keeps held material in the tenant's region, and a hold whose region has no escrow entry fails with `SECURITY_HOLD_REGION_UNRESOLVABLE`. O10 of [`0136-placement`](../0136-placement/decisions.md) asks which residency model holds.
+
+- (a) Per-region storage routing stays, as 0136 O10 (a) states. FE-3, FP4, and `SECURITY_HOLD_REGION_UNRESOLVABLE` stand, and O5 decides how 0128.S4 builds the per-region escrow clients.
+- (b) Per-region storage routing is retired in favour of one deployment per region, as 0136 O10 (b) states. FE-3 copies to the deployment's one escrow bucket, `SECURITY_HOLD_REGION_UNRESOLVABLE` and the per-region escrow lookup leave, FP4 holds because the deployment runs in one region, and O5 has nothing left to decide.
+
+**Recommendation: (a)**, following 0136's recommendation for v1, because (b) is a removal that no member change scopes.
+
+Blocks: 0128.S4, and the answer to O5.
+
+**Settled (2026-11-30): (b)**, by decision 30. FE-3 copies to the deployment's one escrow bucket, `SECURITY_HOLD_REGION_UNRESOLVABLE` and the per-region escrow lookup leave, and FP4 holds because the deployment runs in one region.
+
+### Record of O14
+
+The records merge of 2026-11-30 that recorded decision 31 moved this entry here from "Open decisions".
+
+**O14. Whether a security-hold copy carries the escrow object lock** (raised on 2026-11-30, when decision 30 settled the per-region part of O5). Settled 2026-11-30: (a) (decision 31).
+
+O5 (a) asked 0128.S4 to state whether a security-hold copy in the escrow carries an object-store legal hold. Decision 30 removes the per-region part of O5, and [`0186-legal-hold-and-escrow`](../0186-legal-hold-and-escrow/change.md) LH-5 adds the lock to every object the escrow writer writes.
+
+- (a) FE-3 writes its copies through the locking escrow writer of 0186.S4, so a security-hold copy is locked until its hold is released, and the release clears the lock before it deletes the copy.
+- (b) FE-3 writes its copies without the lock, and its records and the platform-only access of the `security-hold/` prefix are the only protection.
+
+**Recommendation: (a).** A security hold preserves evidence against the tenant under investigation and against a holder of the store's credentials, which is what the lock refuses, and FE-3 already reuses the escrow's write path. It blocks 0128.S4.
+
+**Settled (2026-11-30): (a)**, in the owner's words "0128 O14: (a)" (decision 31). FE-3 writes its copies through the locking escrow writer of 0186.S4, a security-hold copy is locked until its hold is released, and the release clears the lock before it deletes the copy. FE-3 **Object lock (decision 31).** states the design, and 0128.S4 already depends on 0186.S4. The option not taken was (b), copies without the lock.

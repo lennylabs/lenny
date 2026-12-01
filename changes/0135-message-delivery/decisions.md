@@ -2,7 +2,7 @@
 
 ## Open decisions
 
-The M3 readiness review of 2026-11-19 raised O6 to O23, and its second pass raised O24 and O25 at the request of other changes. Revision 26 raised O26, which the owner settled on 2026-11-23, while it took on what [`0166-delegation-primitives`](../0166-delegation-primitives/change.md) "DP-7" lists for this change, and added notes to O13, O14, O15, and O24 where the owner's decisions on 0166 settle part of them. O1 to O5 are settled and sit under "Decisions".
+The M3 readiness review of 2026-11-19 raised O6 to O23, and its second pass raised O24 and O25 at the request of other changes. The review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped raised O27. Revision 26 raised O26, which the owner settled on 2026-11-23, while it took on what [`0166-delegation-primitives`](../0166-delegation-primitives/change.md) "DP-7" lists for this change, and added notes to O13, O14, O15, and O24 where the owner's decisions on 0166 settle part of them. O1 to O5 are settled and sit under "Decisions".
 
 **O6. How 0135.S1 is ordered against 0145.S1 and 0145.S3. Open.**
 
@@ -123,6 +123,8 @@ Under B-O6 and MDR-8, the frame consumes every message that is `delivered` when 
 
 **Recommendation: (a).** It authorizes the file as the session's other subresources are authorized. It blocks 0135.S4. (raised by the M3 readiness review, 2026-11-19; sources: 0135-p2-F8)
 
+*Note of 2026-11-30.* Change [0191](../0191-upload-and-blob-routes/decisions.md) states the authorization of `GET /v1/blobs/{ref}` for every reference, with read access to the owning session and `404` for every refusal, and serves only the object types the specification hands to a client. Its open decision O2 asks whether this question is settled there, with 0135.S4 adding the output-file object type to the served set and landing after 0191.S1. Until the owner answers, both records stand.
+
 **O17. The scope of 0135.S2 and the in-gateway surfaces before 0138.S6. Open.**
 
 O8 of [`0138-rest-only-client-api`](../0138-rest-only-client-api/change.md) moves the provider surfaces and the MCP client endpoint out of Lenny, and 0138.S6 removes them last so that they keep working between steps. 0135.S1 removes `PodExecutor.Send`, which the translators call, and 0135.S2 still lands "MD-8", depends on 0120.S1, and states no order against 0138's removal. Revision 25 marks the specification rows, the translator item, the provider and MCP test cases, and the second worked example as adapter material, and states that the turn waiter has no caller in Lenny.
@@ -210,6 +212,15 @@ SL-Q10 of [`0146-session-lifecycle`](../0146-session-lifecycle/decisions.md) ask
 - (b) Under SL-Q10 (b), 0146.S1 stays whole, and both entries stay as written.
 
 **Recommendation: (a)**, following the recommendation of SL-Q10. The edit to `steps.md` follows the owner's answer to SL-Q10 and needs no separate choice once the split steps have identifiers. It blocks 0135.S1 and 0135.S5. The other change is [`0146-session-lifecycle`](../0146-session-lifecycle/decisions.md), whose SL-Q10 is the matching decision. (raised by the M3 readiness review, 2026-11-19; requested by change 0146)
+
+**O27. What a message send answers when the pod refuses the write (CAPIMSG-I2, 0135.S1). Open.**
+
+`executorFailure` in `pkg/gateway/core/session/sessionserver/messages_delivery.go` answers HTTP 500 with the code `EXECUTOR_FAILURE` and `details.reason` set to the internal error's text. The §15.1 catalog has no row for the code, `pkg/api/errorclassify` labels it transient and retryable by its fallback, and the documentation does not mention it. MD-6 rewrites the send path but states no answer for a refused write.
+
+- (a) The send answers `502 UPSTREAM_ERROR`, the catalog's row for a dependency that returned an error, with a fixed message, and the gateway logs the internal error with the session and the request identifiers. `EXECUTOR_FAILURE` leaves the code.
+- (b) `EXECUTOR_FAILURE` joins the §15.1 catalog with the category `UPSTREAM`, the status 502, and `retryable: true`, and the response carries a fixed message with no internal error text.
+
+**Recommendation: (a).** The catalog already has a row for the case, and the client acts the same way under either code. It blocks the CAPIMSG-I2 part of 0135.S1.
 
 ## Decisions
 
