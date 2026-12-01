@@ -2,7 +2,7 @@
 
 ## Open decisions
 
-The M3 readiness review of 2026-11-19 raised O14 to O22, and its second pass raised O23 at the request of change 0119. Revision 15 raised O24 on 2026-11-23, which the owner settled the same day as D13 and D14. Revision 25 raised O25 and O26 on 2026-11-30 from question RP-11 of the decision document "Retiring the gateway-runtime remediation plan", on which the owner answered "RP-11: ok" to carrying the lane's tier as an open decision of this change that recommends (c). O1 to O13 are settled and sit under "Decisions", in "Settled open decisions O1 to O13".
+The M3 readiness review of 2026-11-19 raised O14 to O22, and its second pass raised O23 at the request of change 0119. Revision 15 raised O24 on 2026-11-23, which the owner settled the same day as D13 and D14. Revision 25 raised O25 and O26 on 2026-11-30 from question RP-11 of the decision document "Retiring the gateway-runtime remediation plan", on which the owner answered "RP-11: ok" to carrying the lane's tier as an open decision of this change that recommends (c). O1 to O13 are settled and sit under "Decisions", in "Settled open decisions O1 to O13". The owner settled O26 on 2026-11-30 as D18, and it sits under "Decisions", in "Settled open decision O26".
 
 **O14. Whether one session's handshake may decide claims for a whole pod set. Open.**
 
@@ -114,15 +114,6 @@ Step R8 of `gateway-runtime-comms-remediation.md`, "Reciprocal host-conformance 
 
 **Recommendation: (c)**, with the battery written as a library so that a reduced `component` run can be added later. Only the rendered pod exercises the host a runtime meets, which is the purpose of the lane. It blocks the step that builds the lane, 0139.S1 under "RP-8" **Host lane.**. (raised on 2026-11-30 from question RP-11 of the decision document "Retiring the gateway-runtime remediation plan", the remediation plan's D6)
 
-**O26. Whether a third-party runtime adapter is still supported after 0118. Open.**
-
-§15.4, "Bind attempt token contract", states that the slot-bind rules of §4.7.1 are "normative for a third-party adapter", and issue CHGWPOD-I20 records that no harness runs them against an adapter other than Lenny's own. Under [`0118-agent-pod-layout`](../0118-agent-pod-layout/change.md) the controller renders every agent pod with Lenny's `lenny-adapter` container, and this change's records do not state whether a pool, a runtime, or a chart value can still name another adapter. Whether a third-party adapter is possible after 0118 has not been verified.
-
-- (a) A third-party adapter is not supported. §15.4 drops the sentence that makes the contract normative for one, the contract stays the statement of Lenny's own adapter, and CHGWPOD-I20 closes as that deletion.
-- (b) A third-party adapter is supported. A contract harness drives the slot-bind rules of §4.7.1 over gRPC against an adapter binary, and CHGWPOD-I20 closes with it.
-
-**Recommendation: (a)** **[design]**, provided the step confirms that no pool, runtime, or chart value lets an operator replace the adapter container. The pod blueprint of 0118 renders the adapter with the platform's other containers, and a harness for an adapter that no deployment can run tests nothing a deployer meets. It blocks the §15.4 row of "Specification changes" and the closing of CHGWPOD-I20, in 0139.S1. (raised on 2026-11-30 from question RP-11 of the decision document "Retiring the gateway-runtime remediation plan")
-
 ## Decisions
 
 Open decision O13 of `0175-session-lifecycle-model`, which concerned "Trust" in "RP-9", is settled by decision 18 of 0175, the owner's answer "LS-11: ok" in chat of 2026-11-28: a leave is refused only while the leaving subtree holds a `blocked` session paused from outside it, so a runtime that suspends itself with the `external_limit` frame holds off no leave of its ancestors. The option not chosen was keeping decision 11 and documenting the veto in "Trust" and in 0146 "Limits".
@@ -150,6 +141,8 @@ The owner proposed the move of the platform MCP server and the handshake on 2026
 | D15 | Whether a runtime may report a limit that a gateway or service enforces outside Lenny (2026-11-24). | The owner wrote "I think it's more than convenience. For many deployers, this would be a much easier setup and it would work just as well in most cases." and then "yes to the runtime and registered reporter. No to netagent observing responses. I would say let's just put the runtime in suspended mode the same way we would if we hit an internal budget. No automatic wake up" (decision 68 of `0170-budgets`). The `external_limit` frame of "RP-9" suspends the runtime's own session with `suspension_cause: external_limit`, as 0146's L39 states, with no automatic resume. |
 | D16 | What the `external_limit` frame does to a paused session, and how its reported time is kept (2026-11-25). | The owner answered "ok, let's leave it advisory" on 2026-11-25, with decisions 82 to 84 of [0170](../0170-budgets/decisions.md#decisions) and L42 and L43 of [0146](../0146-session-lifecycle/decisions.md). A frame for a `blocked` session, or one `suspended` by a budget, suspends it with `suspension_cause: external_limit`, and a frame for a session `suspended` for its client or for an external limit changes nothing. The adapter stamps the event with the time it received the frame, and a frame with `retryAfter` alone is recorded as `resetsAt` from that time. The platform never acts on the time and refuses no resume before it. This amends D15. | RP-9 |
 | D17 | Choices the edits after the second review of the 0166 branch made for the frame without a question. | The owner answered "Ok on 1-22" on 2026-11-25. This confirms, as written: the adapter forwards at most one `external_limit` frame per session every 10 seconds, a fixed value with no setting; the frame's rows cover only states in which the session's runtime runs; and the adapter stamps the event with the time it received the frame, from which a frame's `retryAfter` alone is recorded as `resetsAt`. | RP-9 |
+| D18 | Whether a third-party runtime adapter is still supported after 0118 (O26, 2026-11-30). | "C3 (0139 O26): No (option (a))". A third-party adapter is not supported. §15.4 drops the sentence that makes the **Bind attempt token contract:** normative for a third-party adapter, and the contract stays the statement of Lenny's own adapter. CHGWPOD-I20 closes as that deletion in 0139.S1, provided the step confirms that no pool, runtime, or chart value lets an operator replace the adapter container. | O26, "Specification changes" (§15.4), "What the documentation states", 0139.S1 |
+| D19 | Whether the wording that revision 25 wrote for the host lane stands (2026-11-30). | "0139: ok". The owner accepted the paragraph **Host lane.** of "RP-8", marked **[design]**: a lane runs the battery against Lenny's own adapter host as a runtime meets it, the agent pod the chart renders, booted with a test runtime that checks the frames, sockets, mounts, and manifest it receives, and the battery is a library so that more than one tier can run it. Its **[design]** tag stays, because the tag marks what the design requires. The lane's tier remains open decision O25. | RP-8, O25, 0139.S1 |
 
 **Gateway seam operations (0117, decision 8).** Settled by the owner on 2026-11-17 in [0117](../0117-gateway-package-layout/decisions.md), which raised the conflict between its seam interface page and this change: a member change that removes, reshapes, or adds a mechanism behind a gateway seam operation edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` in the step that changes the mechanism. In this change that is 0139.S2, whose entries in `steps.md` name the operations.
 
@@ -285,3 +278,18 @@ Revision 7 of this design moved such a session to `awaiting_client_action` in "R
 **Recommendation: (b).** The session lifecycle design owns the states and their transitions, and one rule for every failure that is not retryable keeps §7.3 single-sourced. The session lifecycle design recorded the same question as SL-Q2.
 
 **Settled (2026-11-13): (b)** (D10). "RP-1", "RP-2", and the §7.3 row move such a session to `failed`, and SL-Q2 is settled by the same answer.
+
+### Settled open decision O26
+
+The owner settled O26 on 2026-11-30. The entry keeps its options and its reasoning as a record, and states the option taken.
+
+**O26. Whether a third-party runtime adapter is still supported after 0118 (settled as D18).**
+
+§15.4, "Bind attempt token contract", states that the slot-bind rules of §4.7.1 are "normative for a third-party adapter", and issue CHGWPOD-I20 records that no harness runs them against an adapter other than Lenny's own. Under [`0118-agent-pod-layout`](../0118-agent-pod-layout/change.md) the controller renders every agent pod with Lenny's `lenny-adapter` container, and this change's records do not state whether a pool, a runtime, or a chart value can still name another adapter. Whether a third-party adapter is possible after 0118 has not been verified.
+
+- (a) A third-party adapter is not supported. §15.4 drops the sentence that makes the contract normative for one, the contract stays the statement of Lenny's own adapter, and CHGWPOD-I20 closes as that deletion.
+- (b) A third-party adapter is supported. A contract harness drives the slot-bind rules of §4.7.1 over gRPC against an adapter binary, and CHGWPOD-I20 closes with it.
+
+**Recommendation: (a)** **[design]**, provided the step confirms that no pool, runtime, or chart value lets an operator replace the adapter container. The pod blueprint of 0118 renders the adapter with the platform's other containers, and a harness for an adapter that no deployment can run tests nothing a deployer meets. It blocks the §15.4 row of "Specification changes" and the closing of CHGWPOD-I20, in 0139.S1. (raised on 2026-11-30 from question RP-11 of the decision document "Retiring the gateway-runtime remediation plan")
+
+**Settled (2026-11-30): (a)** (D18), in the owner's words "C3 (0139 O26): No (option (a))". The condition of the recommendation stands: 0139.S1 confirms that no pool, runtime, or chart value lets an operator replace the adapter container before it deletes the sentence of §15.4 and closes CHGWPOD-I20. The option not taken was (b), a contract harness for the slot-bind rules against an adapter binary.
