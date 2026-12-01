@@ -2,7 +2,7 @@
 
 ## Open decisions
 
-The M3 readiness review of 2026-11-19 raised O14 to O24, and its second pass raised O25 to O27 at the request of other changes. O2 to O13 are settled and sit under "Decisions", in "Settled open decisions O2 to O13". The owner settled O17, O18, O22, and O24 on 2026-11-20 (D40 to D43), and they sit in "Settled open decisions of the M3 readiness review".
+The M3 readiness review of 2026-11-19 raised O14 to O24, and its second pass raised O25 to O27 at the request of other changes. O2 to O13 are settled and sit under "Decisions", in "Settled open decisions O2 to O13". The owner settled O17, O18, O22, and O24 on 2026-11-20 (D40 to D43), and O15 on 2026-11-30 (D44), and they sit in "Settled open decisions of the M3 readiness review". Recording D44 raised O28 and O29.
 
 **O14. When a pod that holds a dead slot runs the pod-wide scrub and retires. Open.**
 
@@ -13,16 +13,6 @@ A dead slot counts in the pod's occupancy for the pod's life (SIR-15, "SI-4"), a
 - (c) Keep the text as written, and accept idle pods that never retire until the replacement trigger or the uptime limit retires them.
 
 **Recommendation: (a).** It matches RP-1's wording, keeps the scrub rules simple, and a pod with a dead slot has already lost capacity. It blocks 0145.S6 (SIR-41, SI-3 **The pod-wide scrub.** and **Retirement (D37, SIR-41).**, and the `unit` and `e2e_kind` tests of occupancy and retirement with a dead slot). The other change is [`0139-runtime-protocol`](../0139-runtime-protocol/decisions.md), whose RP-1 states the boundary and whose open O14 decides whether a refusal stops binds on the pod set at all. (raised by the M3 readiness review, 2026-11-19; sources: 0145-F1)
-
-**O15. Which step builds the gateway's `CH-ADAPTEREVENTS` consumer and the gateway half of dead slots. Open.**
-
-"SI-4" has the adapter report a dead slot on `CH-ADAPTEREVENTS`, and D38 and the §4.7.1 row have `ReportSessionScrub` report `dead`. No production code under `pkg/` or `cmd/` consumes `CH-ADAPTEREVENTS` today (issue CHPODGW-I3, open), and no step names the consumer. 0145.S1 lists "dead slots and the recorded slot count", while 0145.S6 lists "dead slots in place of `leaked` slots with `agent_pod_state.dead_slots` and their rehydration" and carries the decision-8 line for `GWSEAM-RecordLeak`. If 0145.S1 adds `dead:<n>` members and 0145.S6 adds the column that records them, two slot states coexist between the steps and SIR-42 does not hold. [0139.S1](../0139-runtime-protocol/steps.md#steps) adds its `runtime_handshake` event to the consumer "that 0145.S1 lands".
-
-- (a) 0145.S1 builds the consumer and all of D38: the `dead:<n>` member, the `dead_slots` column, rehydration, the Postgres fallback's count, and the merge of `leaked` into the dead slot, with the decision-8 line for `GWSEAM-RecordLeak` moved to it. 0145.S6 keeps the recycling of D36, D37, and D39, and the closes entries for F-5.2.55, F-5.2.60, F-5.2.45, and T-6.2.3 move to 0145.S1 with CHPODGW-I3.
-- (b) 0145.S1 builds the consumer and the adapter's per-slot not-live state, and reports a failed release as `leaked` until 0145.S6 lands the gateway half of D38. Two slot states then coexist on `main` between the steps.
-- (c) 0139.S1 builds the consumer, and 0145.S6, which then depends on it, lands the gateway half. 0139's records change to match.
-
-**Recommendation: (a).** It lands D38 whole with no interim slot state, and it matches 0139's records. Under every option the owning step also states one rule for each of the following, which the review found unstated: the gateway writes a dead slot's index idempotently from both reports, so `CH-ADAPTEREVENTS` and `ReportSessionScrub` cannot disagree; any replica that holds the pod's stream consumes the event when no session is bound, and the adapter reports every dead slot again when the stream reconnects; and the result of SI-9's detection reaches the controller through a record the controller reads, such as the pool's status written by the consuming replica, because the controller is not a party to `CH-ADAPTEREVENTS`. It blocks 0145.S1, 0145.S6, and 0139.S1's `runtime_handshake` consumer. The other change is [`0139-runtime-protocol`](../0139-runtime-protocol/decisions.md). (raised by the M3 readiness review, 2026-11-19; sources: 0145-F2, 0145-F6, CHPODGW-I3)
 
 **O16. How the slot release maps onto `Shutdown`, its clean-exit flag, the slot-identifier reclaim hold, and the gateway's removal of the slot member. Open.**
 
@@ -58,13 +48,13 @@ D38 removes the `leaked` slot, and a dead slot counts toward the trigger. Today'
 - (a) Only dead slots count toward the trigger, and the rolling-window count of `failed` slots and its per-replica ledger leave.
 - (b) Transient failures still count within the window. The change names the causes that remain transient, and the ledger moves to a store the replicas share.
 
-**Recommendation: (a).** Every failure that shows a slot cannot serve already makes it dead, and (a) removes the per-replica ledger rather than moving it. It blocks the step that lands the trigger's dead-slot count (0145.S6, or 0145.S1 under O15 (a)) and the §5.2 **Failure isolation:** row. (raised by the M3 readiness review, 2026-11-19; sources: 0145-F17)
+**Recommendation: (a).** Every failure that shows a slot cannot serve already makes it dead, and (a) removes the per-replica ledger rather than moving it. It blocks the step that lands the trigger's dead-slot count (0145.S1, under D44) and the §5.2 **Failure isolation:** row. (raised by the M3 readiness review, 2026-11-19; sources: 0145-F17)
 
 **O23. Whether 0145.S1 is split, and how a slot's runtime launches before 0145.S3. Open.**
 
 0145.S1 carries slot containers, socket names and two-way checks, the drain, dead slots, the slot count, credentials and manifests, the canary check, every webhook rule, and the SDK server-UID check, across the controller, the adapter, the gateway, the webhooks, and the SDKs. It does not say how a slot's runtime launches between 0145.S1 and 0145.S3, which lands the launch at bind.
 
-- (a) Split 0145.S1 into the rendering and the webhooks (on the branch O17 settles), the sockets and the two-way checks, and the dead-slot work (as O15 settles), and state that until 0145.S3 lands each slot container's supervisor launches its runtime process before READY and after each release, as today's `restart` pod does.
+- (a) Split 0145.S1 into the rendering and the webhooks (on the branch O17 settles), the sockets and the two-way checks, and the dead-slot work with the `CH-ADAPTEREVENTS` consumer (which D44 places in 0145.S1), and state that until 0145.S3 lands each slot container's supervisor launches its runtime process before READY and after each release, as today's `restart` pod does.
 - (b) Keep 0145.S1 whole and state the same interim launch.
 
 **Recommendation: (a).** The parts land under different open decisions, and smaller steps keep each branch reviewable. It blocks 0145.S1. (raised by the M3 readiness review, 2026-11-19; sources: 0145-F22)
@@ -97,6 +87,25 @@ F-8.7.17 (High, open in `BUILD-GAPS.md`) records that `addExportFile` in `pkg/ad
 - (b) A 0153 step that moves `ExportPaths` onto the broker lists it.
 
 **Recommendation: (a).** The broker that closes the race lands in 0145.S2, and that step already moves the export onto it. It blocks the `closes` list of 0145.S2. The other changes are [`0135-message-delivery`](../0135-message-delivery/decisions.md#open-decisions), whose O19 item 1 is this question with the same options, and [`0153-workspace-materialization`](../0153-workspace-materialization/decisions.md). (raised by the M3 readiness review, 2026-11-19; requested by change 0135)
+
+**O28. Which record carries the result of SI-9's detection from the consuming replica to the controller. Open.**
+
+D44 settles O15 as (a), whose recommendation states that the result of SI-9's detection reaches the controller "through a record the controller reads, such as the pool's status written by the consuming replica, because the controller is not a party to `CH-ADAPTEREVENTS`". Under [§4.6.3](../../spec/04_system-components.md#463-crd-field-ownership-and-write-boundaries) the WarmPoolController owns the `status` subresources of `AgentPod` and `PodSet`, and the gateway's ServiceAccount holds no grant on them, so a gateway replica that writes the pool's status conflicts with the field ownership that section states. "SI-9" **Detection.** states that "the controller records that on the pool".
+
+- (a) The consuming replica writes the result to a gateway-written column of the pod's `agent_pod_state` row, as it writes `dead_slots`, and the WarmPoolController reads the column and records the result on the pool's status itself, so it stays the only writer of that status.
+- (b) The consuming replica writes a condition on the pool's status, and §4.6.3's ownership table and the gateway's RBAC grants gain that write.
+
+**Recommendation: (a).** It keeps one writer for each status subresource, as §4.6.3 states, and uses the gateway-written columns of the mirror that D38 already extends. It blocks the report of the detection in 0145.S4 and the `e2e_kind` test of later pods rendered after the detection. (raised while recording D44, 2026-11-30)
+
+**O29. How the `AdapterTerminating` consumer of 0145.S1 takes the target states of 0146.S1's §10.1.4 edit, which lands after it. Open.**
+
+D44 has 0145.S1 consume `AdapterTerminating` with the target states of 0146.S1's edit of [§10.1.4](../../spec/10_gateway-internals.md#1014-coordinator-loss-detection-and-hold-state). [0146.S1](../0146-session-lifecycle/steps.md#steps) depends on 0145.S3 for part of it, and 0145.S3 depends on 0145.S1, so 0145.S1 lands first, and an edge from 0145.S1 to 0146.S1 closes a cycle. Today's §10.1.4 moves the session from `resuming` to `resume_pending` or to `awaiting_client_action`. The state table of [`0146-session-lifecycle`](../0146-session-lifecycle/change.md) keeps both states and adds `blocked` under a paused ancestor when the retries run out, and 0146.S1's records do not name the consumer.
+
+- (a) 0145.S1 builds the consumer with today's §10.1.4 transitions, and 0146.S1, which restates the states, carries the consumer's transitions to its states; 0146.S1's entry and its §10.1.4 row state it.
+- (b) 0145.S1 builds the consumer without the `AdapterTerminating` transitions, and 0146.S1 adds them on its states.
+- (c) The `AdapterTerminating` part of 0145.S1 waits for 0146.S1 as `0146.S1 (part)`, and 0146.S1's edge to 0145.S3 is narrowed so that no cycle forms.
+
+**Recommendation: (a).** The gateway learns of a hold timeout from the first step that consumes the stream, which F-10.1.20 asks for, and 0146.S1 already converts every transition it restates. It blocks the `AdapterTerminating` part of 0145.S1 and the text of 0146.S1. The other change is [`0146-session-lifecycle`](../0146-session-lifecycle/steps.md#steps). (raised while recording D44, 2026-11-30)
 
 ## Decisions
 
@@ -145,8 +154,9 @@ F-8.7.17 (High, open in `BUILD-GAPS.md`) records that `addExportFile` in `pkg/ad
 | D41 | Whether a process that escapes a `prestage` run can reach the next session (O18, 2026-11-20). | (a): an attested End after every `prestage` run before the slot accepts a bind, and `launch` refused after `prestage` until that End. | O18, SI-3, SIR-13 in a later revision |
 | D42 | What keeps another container from taking a slot's `CH-SUPERVISE` name in nonce-only mode (O22, 2026-11-20). | (b), the page's option (a): the adapter fails the whole pod when it cannot bind any slot's name at start. | O22, SI-2 in a later revision |
 | D43 | From which run in a slot the adapter treats broker replies as untrusted (O24, 2026-11-20). | (a): from the first worker run in the slot, `prestage` included. | O24, SIR-22 in a later revision |
+| D44 | Which step builds the gateway's `CH-ADAPTEREVENTS` consumer and the gateway half of dead slots (O15, 2026-11-30). | "Ok" to "(a) 0145.S1, with the hold-state, `AdapterTerminating`, §28.5.2, and metrics rules added": 0145.S1 builds the consumer and all of D38. It also states and builds the hold state entered only on coordinator loss and pod-scoped on a pod with several slots, one stream per pod with reconnect arbitration against `REG-COORDLEASE`, the gateway's consumption of `AdapterTerminating`, the delivery guarantee and the overflow drop of §28.5.2, and the adapter metrics endpoint with the metric renames of NAMING-I1. 0145.S6 keeps D36, D37, and D39. | O15, SI-4, 0145.S1, 0145.S6 |
 
-**Gateway seam operations (0117, decision 8).** Settled by the owner on 2026-11-17 in [0117](../0117-gateway-package-layout/decisions.md), which raised the conflict between its seam interface page and this change: a member change that removes, reshapes, or adds a mechanism behind a gateway seam operation edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` in the step that changes the mechanism. In this change that is 0145.S1 for `GWSEAM-InspectForRecycle`, which serves the pod's recorded slot count (SIR-16), and 0145.S6 for the pod recycle operations, whose entries in `steps.md` name the operations. O15 decides which step carries `GWSEAM-RecordLeak`.
+**Gateway seam operations (0117, decision 8).** Settled by the owner on 2026-11-17 in [0117](../0117-gateway-package-layout/decisions.md), which raised the conflict between its seam interface page and this change: a member change that removes, reshapes, or adds a mechanism behind a gateway seam operation edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` in the step that changes the mechanism. In this change that is 0145.S1 for `GWSEAM-InspectForRecycle`, which serves the pod's recorded slot count (SIR-16), and for `GWSEAM-RecordLeak`, which records a dead slot (D38, D44), and 0145.S6 for the pod recycle operations, whose entries in `steps.md` name the operations. D44 places `GWSEAM-RecordLeak` in 0145.S1.
 
 ### Settled open decisions O2 to O13
 
@@ -194,7 +204,27 @@ The owner settled the question on PL's O8 instead, in a revised form that keeps 
 
 ### Settled open decisions of the M3 readiness review
 
-The owner settled these on the M3 readiness decision page. Each entry keeps its label, its options, and its recommendation, and states the answer.
+The owner settled O17, O18, O22, and O24 on the M3 readiness decision page, and O15 on the decision document "Retiring the gateway-runtime remediation plan". Each entry keeps its label, its options, and its recommendation, and states the answer.
+
+**O15. Which step builds the gateway's `CH-ADAPTEREVENTS` consumer and the gateway half of dead slots. Settled 2026-11-30: (a) (D44).**
+
+"SI-4" has the adapter report a dead slot on `CH-ADAPTEREVENTS`, and D38 and the §4.7.1 row have `ReportSessionScrub` report `dead`. No production code under `pkg/` or `cmd/` consumes `CH-ADAPTEREVENTS` today (issue CHPODGW-I3, open), and no step names the consumer. 0145.S1 lists "dead slots and the recorded slot count", while 0145.S6 lists "dead slots in place of `leaked` slots with `agent_pod_state.dead_slots` and their rehydration" and carries the decision-8 line for `GWSEAM-RecordLeak`. If 0145.S1 adds `dead:<n>` members and 0145.S6 adds the column that records them, two slot states coexist between the steps and SIR-42 does not hold. [0139.S1](../0139-runtime-protocol/steps.md#steps) adds its `runtime_handshake` event to the consumer "that 0145.S1 lands".
+
+- (a) 0145.S1 builds the consumer and all of D38: the `dead:<n>` member, the `dead_slots` column, rehydration, the Postgres fallback's count, and the merge of `leaked` into the dead slot, with the decision-8 line for `GWSEAM-RecordLeak` moved to it. 0145.S6 keeps the recycling of D36, D37, and D39, and the closes entries for F-5.2.55, F-5.2.60, F-5.2.45, and T-6.2.3 move to 0145.S1 with CHPODGW-I3.
+- (b) 0145.S1 builds the consumer and the adapter's per-slot not-live state, and reports a failed release as `leaked` until 0145.S6 lands the gateway half of D38. Two slot states then coexist on `main` between the steps.
+- (c) 0139.S1 builds the consumer, and 0145.S6, which then depends on it, lands the gateway half. 0139's records change to match.
+
+**Recommendation: (a).** It lands D38 whole with no interim slot state, and it matches 0139's records. Under every option the owning step also states one rule for each of the following, which the review found unstated: the gateway writes a dead slot's index idempotently from both reports, so `CH-ADAPTEREVENTS` and `ReportSessionScrub` cannot disagree; any replica that holds the pod's stream consumes the event when no session is bound, and the adapter reports every dead slot again when the stream reconnects; and the result of SI-9's detection reaches the controller through a record the controller reads, such as the pool's status written by the consuming replica, because the controller is not a party to `CH-ADAPTEREVENTS`. It blocks 0145.S1, 0145.S6, and 0139.S1's `runtime_handshake` consumer. The other change is [`0139-runtime-protocol`](../0139-runtime-protocol/decisions.md). (raised by the M3 readiness review, 2026-11-19; sources: 0145-F2, 0145-F6, CHPODGW-I3)
+
+**Settled 2026-11-30: (a)** (D44), question RP-4 of the decision document "Retiring the gateway-runtime remediation plan", on which the owner answered "Ok" to the recommendation "(a) 0145.S1, with the hold-state, `AdapterTerminating`, §28.5.2, and metrics rules added". 0145.S1 builds the gateway's `CH-ADAPTEREVENTS` consumer and all of D38: the `dead:<n>` member, the `dead_slots` column, rehydration, the Postgres fallback's count, the merge of `leaked` into the dead slot, and the decision-8 line for `GWSEAM-RecordLeak`. 0145.S6 keeps the recycling of D36, D37, and D39. The closes entries for F-5.2.60, F-5.2.55, F-5.2.45, and T-6.2.3 move to 0145.S1, with CHPODGW-I3. "SI-4" states the rules that the recommendation names under every option. The rules the owner added take over step R12 of `gateway-runtime-comms-remediation.md`, are stated in "SI-4" under **The `CH-ADAPTEREVENTS` consumer (D44).**, and land in 0145.S1:
+
+1. The adapter enters hold state only on the loss of its coordinator, and an ordinary end of the stream, such as a gateway replica's close during a rolling restart, does not enter it. Today `pkg/adapter/adapterevents.go` enters hold state through `onCoordinatorChannelClosed` on every close of the stream while a session is live. On a pod with several slots the hold is pod-scoped. The §10.1.4 entry condition is corrected to match.
+2. The pod serves one stream, and a replica that opens a second is refused with `FailedPrecondition`, as `pkg/adapter/adapterevents.go` does today. Which replica holds the stream, and which reconnects after it ends, is arbitrated against `REG-COORDLEASE`.
+3. The gateway consumes `AdapterTerminating`, which closes the gateway half of BUILD-GAPS F-10.1.20, and moves each named session to the target states of 0146.S1's §10.1.4 edit. How that consumer takes states that land after it is O29.
+4. §28.5.2 states normatively the delivery guarantee of the stream and the drop of an event when the adapter's buffer of 64 events (`controlEventBuffer` in `pkg/adapter/adapterevents.go`) is full.
+5. The adapter serves a metrics endpoint, and the two metrics that count `CH-ADAPTEREVENTS` events take the channel's identifier, as NAMING-I1 records and the metric half of the naming law's N4 requires. The step retires `TestControlEventDroppedWhenNoStream_spec_4_7` in `pkg/adapter/adapterevents_test.go`.
+
+The options not taken were (b), the adapter reporting a failed release as `leaked` until 0145.S6, and (c), 0139.S1 building the consumer. Which record carries the result of SI-9's detection to the controller, against the field ownership of §4.6.3, is O28.
 
 **O17. How 0145.S1 is ordered against 0118.S4, which renders the per-slot volumes. Settled 2026-11-20: (a) (D40).**
 
