@@ -32,3 +32,7 @@ A question for the owner. Options:
 - (c) Leave it: `main`'s gate catches it after the merge.
 
 Recommendation: (a).
+
+## Decision
+
+The owner answered "GATE-I42 and 43: ok" on 2026-12-01, which settles this issue as option (a). `changes.py check` refuses an issue record whose status is closed, or a move into `issues/closed/`, while a `blocker:` under `tests/registers/` names its identifier. The fix is small and lands as its own fix branch under the v1 merge policy, after the branch that deletes the remediation plan, which moves the blocker domain to the issues.

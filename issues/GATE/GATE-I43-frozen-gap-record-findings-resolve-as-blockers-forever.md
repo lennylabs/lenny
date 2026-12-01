@@ -32,3 +32,7 @@ A question for the owner. Options:
 - (c) Leave it while no register uses a finding identifier.
 
 Recommendation: (a). The change edits `cmd/lenny-test/` and takes the merge-gate review.
+
+## Decision
+
+The owner answered "GATE-I42 and 43: ok" on 2026-12-01, which settles this issue as option (a). The blocker domain of `cmd/lenny-test/cmd_validate_yaml.go` drops the findings of `BUILD-GAPS.md` and `TEST-GAPS.md`, so that only open or planned issues resolve a `blocker:`. The fix edits `openItemIDs`, which the branch that deletes the remediation plan also edits, so it lands after that branch, on its own fix branch with the merge-gate review.
