@@ -648,6 +648,7 @@ The gates report a page over these sizes.
 | :-- | :-- |
 | The phased build sequence, phase gates, and milestones | A program under `changes/programs/`. |
 | Absent-behavior claims and open questions | An issue under `issues/<CODE>/`. |
+| Evidence of what the code does today, such as a file and line | The "Current state" section of a change under `changes/`, or an issue under `issues/<CODE>/`. Specification prose carries none. |
 | Decision history and alternatives | The archived change under `changes/archive/`, or the proposal under `proposals/`. |
 | Roadmap and post-v1 items | The program's milestones, and `docs/about/status.md`, which is generated from them. |
 | Comparison with other products and community strategy | `docs/about/`. |
