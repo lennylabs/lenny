@@ -377,22 +377,18 @@ func (s *Store) SoftDeleteRow(ctx context.Context, uri string, retention time.Du
 	return nil
 }
 
-// DeleteBySession forwards the §12.8 erasure sweep to the inner store
-// when it implements the per-session deleter contract, then drops the
+// DeleteBySession deletes every object of the session from the inner
+// store, through the inner store's own DeleteBySession when it has one and
+// through the generic sweep of sweepSession otherwise, then drops the
 // matching catalog rows so the §12.8 ledger no longer references the
-// erased session. A nil count return (0, nil) means the session had
-// no artifacts.
+// erased session. A (0, nil) return means the session had no artifacts.
+// An inner store that can do neither fails the call with
+// ErrSessionSweepUnsupported, so an erasure on such a backend does not
+// complete while the session's objects remain.
 //
 // spec: §12.8 — erasure orchestrator's per-store adapter.
 func (s *Store) DeleteBySession(ctx context.Context, tenantID, sessionID string) (int, error) {
-	type sessionDeleter interface {
-		DeleteBySession(ctx context.Context, tenantID, sessionID string) (int, error)
-	}
-	inner, ok := s.inner.(sessionDeleter)
-	if !ok {
-		return 0, nil
-	}
-	deleted, err := inner.DeleteBySession(ctx, tenantID, sessionID)
+	deleted, err := s.deleteSessionObjects(ctx, tenantID, sessionID)
 	if err != nil {
 		return deleted, err
 	}
