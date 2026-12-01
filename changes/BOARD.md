@@ -9,8 +9,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | State | Steps |
 | :-- | --: |
 | Ready | 5 |
-| Waiting on decisions | 33 |
-| Blocked | 165 |
+| Waiting on decisions | 34 |
+| Blocked | 176 |
 | Landed | 42 |
 | Cancelled | 6 |
 
@@ -64,7 +64,6 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0127.S11](0127-egress-and-git/steps.md#0127s11-egress-pki) | Egress PKI | Waiting on decisions | 0127 is `Draft` |
 | [0127.S9](0127-egress-and-git/steps.md#0127s9-egress-policy-objects) | Egress policy objects | Waiting on decisions | 0127 is `Draft` |
 | [0131.S2](0131-incremental-checkpoint/steps.md#0131s2-storage-format) | Storage format | Waiting on decisions | 0131 is `Draft` |
-| [0131.S3](0131-incremental-checkpoint/steps.md#0131s3-checkpoint-stream) | Checkpoint stream | Waiting on decisions | 0131 is `Draft` |
 | [0131.S4](0131-incremental-checkpoint/steps.md#0131s4-catalog-reference-closure-and-quota) | Catalog, reference closure, and quota | Waiting on decisions | 0131 is `Draft` |
 | [0131.S9](0131-incremental-checkpoint/steps.md#0131s9-removal-of-the-embedded-sigstop-checkpoint-path) | Removal of the embedded SIGSTOP checkpoint path | Waiting on decisions | 0131 is `Draft` |
 | [0132.S1](0132-llm-response-cache-removal/steps.md#0132s1-removal-of-the-llm-response-cache) | Removal of the LLM response cache | Waiting on decisions | 0132 is `Draft` |
@@ -90,6 +89,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0183.S1](0183-lenny-ops-idempotency/steps.md#0183s1-one-idempotency-implementation-for-the-gateway-and-lenny-ops) | One idempotency implementation for the gateway and lenny-ops | Waiting on decisions | 0183 is `Draft` |
 | [0183.S4](0183-lenny-ops-idempotency/steps.md#0183s4-the-paths-of-the-ops-ingress) | The paths of the ops Ingress | Waiting on decisions | 0183 is `Draft` |
 | [0184.S1](0184-lenny-ops-lock-tier-recovery/steps.md#0184s1-model-of-the-lock-tier-recovery) | Model of the lock-tier recovery | Waiting on decisions | 0184 is `Draft` |
+| [0188.S1](0188-coordination-generation-and-fences/steps.md#0188s1-model-of-the-coordination-generation) | Model of the coordination generation | Waiting on decisions | 0188 is `Draft` |
+| [0189.S1](0189-in-cluster-tls-identities/steps.md#0189s1-gateway-dns-name-from-the-release-namespace) | Gateway DNS name from the release namespace | Waiting on decisions | 0189 is `Draft` |
 | [0118.S1](0118-agent-pod-layout/steps.md#0118s1-removal-of-the-embedded-deployment-model) | Removal of the embedded deployment model | Blocked | 0119.S1, 0119.S2, 0131.S9 |
 | [0118.S2](0118-agent-pod-layout/steps.md#0118s2-removal-of-pre-launched-runtimes) | Removal of pre-launched runtimes | Blocked | 0118.S1 |
 | [0118.S3](0118-agent-pod-layout/steps.md#0118s3-renames-and-acknowledgesharedpod) | Renames and acknowledgeSharedPod | Blocked | 0119.S2 |
@@ -141,7 +142,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0130.S2](0130-gitlab-credential-addon/steps.md#0130s2-user-authored-merge-requests) | User-authored merge requests | Blocked | 0130.S1, 0130.S3, 0152.S3 |
 | [0130.S3](0130-gitlab-credential-addon/steps.md#0130s3-the-gitlab-deny-preset) | The gitlab-deny preset | Blocked | 0130.S1, 0151.S4, 0152.S3 |
 | [0131.S1](0131-incremental-checkpoint/steps.md#0131s1-capture-in-passes) | Capture in passes | Blocked | 0131.S2, 0131.S3, 0131.S4, 0145.S2, 0145.S3, 0118.S4 |
-| [0131.S5](0131-incremental-checkpoint/steps.md#0131s5-restore-derive-download-and-seal) | Restore, derive, download, and seal | Blocked | 0131.S2, 0131.S4, 0145.S2, 0145.S3 |
+| [0131.S3](0131-incremental-checkpoint/steps.md#0131s3-checkpoint-stream) | Checkpoint stream | Blocked | 0188.S2 |
+| [0131.S5](0131-incremental-checkpoint/steps.md#0131s5-restore-derive-download-and-seal) | Restore, derive, download, and seal | Blocked | 0131.S2, 0131.S4, 0145.S2, 0145.S3, 0188.S2 |
 | [0131.S6](0131-incremental-checkpoint/steps.md#0131s6-retention-garbage-collection-erasure-and-legal-hold) | Retention, garbage collection, erasure, and legal hold | Blocked | 0131.S4 |
 | [0131.S7](0131-incremental-checkpoint/steps.md#0131s7-size-limits-and-drain-budgets) | Size limits and drain budgets | Blocked | 0145.S1 |
 | [0131.S8](0131-incremental-checkpoint/steps.md#0131s8-checkpoint-policy-interval-and-change-tracker) | Checkpoint policy, interval, and change tracker | Blocked | 0131.S1 |
@@ -185,7 +187,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0143.S2](0143-service-account-credentials/steps.md#0143s2-client-credentials-source) | Client credentials source | Blocked | 0143.S1, 0127.S2, 0127.S6; a part waits on 0148.S2 |
 | [0143.S3](0143-service-account-credentials/steps.md#0143s3-issuer-exchange-source) | Issuer exchange source | Blocked | 0143.S2, 0127.S4, 0142.S2; a part waits on 0142.S4 |
 | [0143.S4](0143-service-account-credentials/steps.md#0143s4-delivery-for-the-new-sources) | Delivery for the new sources | Blocked | 0143.S2, 0143.S3, 0151.S5, 0127.S4; a part waits on 0142.S4, 0151.S6 |
-| [0145.S1](0145-session-isolation/steps.md#0145s1-slot-containers) | Slot containers | Blocked | 0118.S1, 0118.S3, 0119.S1, 0119.S2 |
+| [0145.S1](0145-session-isolation/steps.md#0145s1-slot-containers) | Slot containers | Blocked | 0118.S1, 0118.S3, 0119.S1, 0119.S2; a part waits on 0188.S2 |
 | [0145.S2](0145-session-isolation/steps.md#0145s2-supervisor-file-descriptor-broker) | Supervisor file-descriptor broker | Blocked | 0145.S1, 0118.S4 |
 | [0145.S3](0145-session-isolation/steps.md#0145s3-asynchronous-worker-and-the-ch-supervise-protocol) | Asynchronous worker and the CH-SUPERVISE protocol | Blocked | 0145.S1, 0118.S4 |
 | [0145.S4](0145-session-isolation/steps.md#0145s4-resource-mapping-and-detection) | Resource mapping and detection | Blocked | 0145.S1, 0121.S1 |
@@ -255,6 +257,16 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0183.S3](0183-lenny-ops-idempotency/steps.md#0183s3-idempotency-through-the-mcp-bridge) | Idempotency through the MCP bridge | Blocked | 0183.S2 |
 | [0183.S5](0183-lenny-ops-idempotency/steps.md#0183s5-erasure-cleanup-and-the-inventory-of-the-lenny-ops-records) | Erasure, cleanup, and the inventory of the lenny-ops records | Blocked | 0183.S2 |
 | [0184.S2](0184-lenny-ops-lock-tier-recovery/steps.md#0184s2-lock-tier-recovery) | Lock-tier recovery | Blocked | 0184.S1 |
+| [0188.S2](0188-coordination-generation-and-fences/steps.md#0188s2-fence-acceptance-refusal-classes-and-the-generation-floor) | Fence acceptance, refusal classes, and the generation floor | Blocked | 0188.S1 |
+| [0188.S3](0188-coordination-generation-and-fences/steps.md#0188s3-the-generation-check-on-every-request) | The generation check on every request | Blocked | 0188.S2, 0135.S1, 0146.S1 |
+| [0188.S4](0188-coordination-generation-and-fences/steps.md#0188s4-gateway-side-guards-the-coordination-lease-and-its-mirror) | Gateway-side guards, the coordination lease, and its mirror | Blocked | 0188.S2, 0146.S1 |
+| [0188.S5](0188-coordination-generation-and-fences/steps.md#0188s5-barrier-quiescence-against-operational-requests) | Barrier quiescence against operational requests | Blocked | 0188.S3, 0139.S2 |
+| [0189.S2](0189-in-cluster-tls-identities/steps.md#0189s2-agent-pod-certificates-and-the-adapters-identity) | Agent-pod certificates and the adapter's identity | Blocked | 0118.S4, 0189.S1 |
+| [0189.S3](0189-in-cluster-tls-identities/steps.md#0189s3-session-binding-of-forwarded-calls) | Session binding of forwarded calls | Blocked | 0189.S2 |
+| [0189.S4](0189-in-cluster-tls-identities/steps.md#0189s4-gateway-admin-api-tls-listener) | Gateway admin-API TLS listener | Blocked | 0133.S2 |
+| [0190.S1](0190-start-and-resume-retries/steps.md#0190s1-slot-retry-at-start-and-its-stop-condition) | Slot retry at start and its stop condition | Blocked | 0145.S1, 0137.S2 |
+| [0190.S2](0190-start-and-resume-retries/steps.md#0190s2-pre-attached-retry-on-the-one-call-creation) | Pre-attached retry on the one-call creation | Blocked | 0190.S1, 0145.S1, 0137.S2 |
+| [0190.S3](0190-start-and-resume-retries/steps.md#0190s3-the-claim-of-a-failed-resume-reservation) | The claim of a failed resume reservation | Blocked | 0145.S1, 0137.S2 |
 | [0117.S14](0117-gateway-package-layout/steps.md#0117s14-session-row-package) | Session row package | Landed |  |
 | [0175.S1](0175-session-lifecycle-model/steps.md#0175s1-review-and-model-of-the-session-lifecycle) | Review and model of the session lifecycle | Landed |  |
 | [0175.S2](0175-session-lifecycle-model/steps.md#0175s2-the-paused-subtree-redesign-in-the-records-and-the-model) | The paused-subtree redesign in the records and the model | Landed |  |
@@ -345,3 +357,6 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0182](0182-client-chosen-upload-secret/change.md) | Client-chosen upload secret | `Implemented` | 2 of 2 | 0 |
 | [0183](0183-lenny-ops-idempotency/change.md) | Redesign of the lenny-ops idempotency records | `Draft` | 0 of 5 | 7 |
 | [0184](0184-lenny-ops-lock-tier-recovery/change.md) | lenny-ops lock-tier recovery | `Draft` | 0 of 2 | 8 |
+| [0188](0188-coordination-generation-and-fences/change.md) | Gateway–pod coordination generation and fences | `Draft` | 0 of 5 | 9 |
+| [0189](0189-in-cluster-tls-identities/change.md) | In-cluster TLS identities | `Draft` | 0 of 4 | 7 |
+| [0190](0190-start-and-resume-retries/change.md) | Start and resume retries | `Draft` | 0 of 3 | 7 |

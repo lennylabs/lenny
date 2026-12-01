@@ -1,9 +1,10 @@
 ---
 id: CHAN-I6
-status: open
+status: planned
 kind: build-gap
 severity: medium
 requirements: []
+change: 0189.S2
 ---
 
 # The adapter does not send its service-account token on GatewayControl
@@ -24,6 +25,4 @@ The adapter does not attach the mounted token, so an enforcing gateway refuses i
 
 ## Suggested resolution
 
-The row deferred the work to step R12, "The adapter-to-gateway control direction, with hold state", of `gateway-runtime-comms-remediation.md`.
-
-No member change plans it.
+Step 0189.S2 of [`0189-in-cluster-tls-identities`](../../changes/0189-in-cluster-tls-identities/change.md) (TI-2) renders an adapter flag, `--sa-token-file`, with the projected token path, and the adapter attaches the token to every `LNK-GWCONTROL` call through `gatewaycontrol.WithSAToken`. The claim register row deferred this work to step R12 of `gateway-runtime-comms-remediation.md`; 0189 carries it with the agent pod's other in-cluster identities under the owner's approval of 2026-11-30 (0189 decision 1).
