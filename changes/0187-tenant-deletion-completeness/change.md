@@ -127,7 +127,7 @@ The build steps edit these statements; this records step edits no `spec/` file.
 | §12.8 **Lifecycle fence and drain.** | The refusal of request-driven writes in `deleting` and `deleted`, and the read of the state in the write's transaction. | 0187.S2 |
 | [§15.1 REST API](../../spec/15_external-api-surface.md#151-rest-api) **Error code catalog**, and the canonical token endpoint of [§4.3 Token Service](../../spec/04_system-components.md#43-token-service) and [§13.3 Credential Flow](../../spec/13_security-model.md#133-credential-flow) | `TENANT_NOT_ACTIVE` names the writers of TD-2; the token endpoint's `invalid_grant` refusal for a tenant that is not `active`. | 0187.S2 |
 | [§17.6 Packaging and Installation](../../spec/17_deployment-topology.md#176-packaging-and-installation) **Bootstrap seed mechanism.** | The refusal of every section's row for a tenant in `deleting` or `deleted`, and of the admin-token provisioner. | 0187.S2 |
-| §12.8 **Storage backends in erasure scope:** and the Phase 4 row | The four tables under their stores, and the rule that every tenant-keyed table is placed or exempted. | 0187.S3 |
+| §12.8 **Storage backends in erasure scope:** and the Phase 4 row | The tables of TD-3 under their stores, and the rule that every tenant-keyed table is placed or exempted. | 0187.S3 |
 
 F-12.8.35's fix (TD-4) changes no statement: §12.8 Phase 4 already deletes every store in the scope table. The build steps search `spec/` for `failed`, `Retry`, `TENANT_NOT_ACTIVE`, `sign-up`, and the scope table's rows, and edit every statement that the decided design contradicts.
 
@@ -137,7 +137,7 @@ F-12.8.35's fix (TD-4) changes no statement: §12.8 Phase 4 already deletes ever
 - `migrations/`: the removal of the job's `failed` phase value and its failure column, if the job store persists them.
 - `pkg/tokenservice` and `cmd/lenny-token-service`: the tenant state reader and the refusal.
 - `pkg/gateway/api/admin`: the users, tenants, credential-pool, environment, pool, runtime-access, delegation-policy, role, erasure-salt, and admin-token writers, and the bootstrap seed sections.
-- `pkg/storage/erasure` and `cmd/lenny-gateway/tenant_erasers.go`: the four tables and the table map of TD-3.
+- `pkg/storage/erasure` and `cmd/lenny-gateway/tenant_erasers.go`: the tables and the table map of TD-3.
 - `cmd/lenny-gateway/httpsurface.go`, `tenant_erasers.go`, and `wiring_fields.go`: the shared store of TD-4.
 
 ## Documentation
@@ -159,7 +159,7 @@ The change writes the tenant deletion job's terminal state and every phase trans
 | `unit` | A table over every phase and every action that can fail: each error pauses the job in phase, the next pass resumes it, and Phase 4a's failed key cleanup is recorded and does not pause. | TD-1 |
 | `unit` | The startup check refuses each missing dependency. | TD-1 |
 | `unit` | The token endpoint refuses each grant for each state other than `active`; each writer of TD-2 refuses `deleting` and `deleted`, and the user paths refuse `disabling`; each bootstrap section records a `SEED_VALIDATION` entry. | TD-2 |
-| `integration` | A tenant deletion on the compose stack with rows in the four tables: none remains after Phase 4; the `information_schema` check fails on a table with a `tenant_id` and no store. | TD-3 |
+| `integration` | A tenant deletion on the compose stack with rows in each table of TD-3: none remains after Phase 4; the `information_schema` check fails on a table with a `tenant_id` and no store. | TD-3 |
 | `integration` | The gateway without Postgres: a deleted tenant's checkpoint metadata is gone from the barrier's store after Phase 4. | TD-4 |
 | `load_local` | Writers of TD-2 racing Phase 1 and Phase 2 across two gateway replicas under `-race`: every write either commits before the state change and is deleted by Phase 4, or is refused. | TD-2 |
 | `chaos` | A fault injected in each phase's dependency (Postgres, the KMS, the Kubernetes API, the audit sink), and the controller restarted in each phase: every job reaches `completed` once the fault clears. | TD-1 |

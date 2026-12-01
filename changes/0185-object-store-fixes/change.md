@@ -15,7 +15,7 @@ The owner approved this change on 2026-11-30, in the words "D1-D9: ok if you thi
 
 ## Scope
 
-The change fixes the four defects. Provider code it adds stays in the provider's package under `pkg/blobstore/`, and no provider name enters an API field, a metric, or an error code that the change adds or edits, as the infrastructure exception of `.claude/rules/design-principles.md` states.
+The change fixes these defects. Provider code it adds stays in the provider's package under `pkg/blobstore/`, and no provider name enters an API field, a metric, or an error code that the change adds or edits, as the infrastructure exception of `.claude/rules/design-principles.md` states.
 
 It leaves out:
 

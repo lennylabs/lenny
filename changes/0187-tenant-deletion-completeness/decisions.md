@@ -18,9 +18,9 @@ Raised on 2026-11-30 when the change was created. Each entry states the question
   - (b) Every request-driven writer refuses every state other than `active`. It is one rule, and it blocks settings changes during Phase 1.
   - (c) Option (a), and the periodic writers read the tenant state as well, as ERASE-I11 option (a) suggests. It takes ERASE-I11 into this change ahead of the erasure tombstone design, whose model covers those writers (O6).
 
-- **O4. Where the four tables join the erasure scope (F-12.8.58).** `idempotency_keys` is already ranked; `usage_events`, `billing_correction_pending`, `runtime_capability_overrides`, and `delegation_policies` are not.
-  - (a) `usage_events` and `billing_correction_pending` join the `billing` store and follow its §12.8 rule; `runtime_capability_overrides` and `delegation_policies` join `tenant_definitions`; a table map and an `integration` test over `information_schema` keep every later `tenant_id` table placed or exempted with a reason. *Recommended*: each table follows the store whose data it holds, and the test closes the cause of the finding rather than the four instances.
-  - (b) Each table becomes its own store with its own rank in `canonicalRank` and its own eraser. It is explicit, and it adds four ranks and erasers.
+- **O4. Where the unranked tables join the erasure scope (F-12.8.58).** `idempotency_keys` is already ranked; `usage_events`, `billing_correction_pending`, `runtime_capability_overrides`, and `delegation_policies` are not.
+  - (a) `usage_events` and `billing_correction_pending` join the `billing` store and follow its §12.8 rule; `runtime_capability_overrides` and `delegation_policies` join `tenant_definitions`; a table map and an `integration` test over `information_schema` keep every later `tenant_id` table placed or exempted with a reason. *Recommended*: each table follows the store whose data it holds, and the test closes the cause of the finding as well as its instances.
+  - (b) Each table becomes its own store with its own rank in `canonicalRank` and its own eraser. It is explicit, and it adds a rank and an eraser for each table.
   - (c) Option (a) without the `information_schema` test. A later table can be missed again.
 
 - **O5. The in-memory checkpoint metadata store (F-12.8.35).** Proposal 0095 left it open as an accepted departure, bounded by a process restart.

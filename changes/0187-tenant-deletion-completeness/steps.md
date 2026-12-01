@@ -35,7 +35,7 @@ TD-2 of `change.md`. First the Phase 1 row and **Lifecycle fence and drain.** of
 - depends-on: []
 - closes: [F-12.8.58]
 
-TD-3 of `change.md`. First §12.8 **Storage backends in erasure scope:** and the Phase 4 row. Then the four tables in the `billing` and `tenant_definitions` erasers, the table map in `pkg/storage/erasure`, and the `information_schema` test, with the `integration` tests of "Tests". Then the security page. Waits on open decision O4.
+TD-3 of `change.md`. First §12.8 **Storage backends in erasure scope:** and the Phase 4 row. Then the tables in the `billing` and `tenant_definitions` erasers, the table map in `pkg/storage/erasure`, and the `information_schema` test, with the `integration` tests of "Tests". Then the security page. Waits on open decision O4.
 
 ### 0187.S4 The in-memory checkpoint metadata store
 - status: Planned
