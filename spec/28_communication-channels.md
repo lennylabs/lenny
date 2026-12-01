@@ -25,8 +25,7 @@ matcher joins two consecutive comment lines before it applies either spelling, s
 comment boundary is one site. The prohibition's domain is `spec/`, `docs/`, `schemas/`, a Go doc comment in
 a tracked Go file, and a tracked root-level markdown document the exclusion list below leaves in scope, of
 which `README.md` and `TESTING.md` are the two that carry the phrase today. Outside that
-domain are the historical audit records `BUILD-GAPS.md` and `TEST-GAPS.md`, the two root planning documents
-`gateway-runtime-comms.md` and `gateway-runtime-comms-remediation.md`, the queue record
+domain are the historical audit records `BUILD-GAPS.md` and `TEST-GAPS.md`, the queue record
 `PROPOSAL-QUEUE.md`, the `proposals/` directory, and every
 `testdata/` directory, each of which records a finding, a plan, or a fixture as it was written rather than
 the current contract. This section describes the two reserved words rather than reproducing the banned
@@ -88,9 +87,10 @@ Every channel records six axes.
 ### 28.3 Registers
 
 Three registers carry the entries of the three classes, one row per entry. The provenance column carries
-the entry number the channel inventory in `gateway-runtime-comms.md` assigns, so a reader can recover the
+the entry number the channel inventory of this section's source document assigned, so a reader can recover the
 derivation of every column without the retired prose being reproduced here. A channel added after that
-inventory carries `None` in the column. The naming table below the
+inventory carries `None` in the column. The source document is retired, and the repository history holds
+its last version at commit `cac5cd8d0`. The naming table below the
 three registers records the spelling each carrier takes for a channel whose identifier changed, per N7.
 
 The link register declares a transport connection that more than one channel row refers to, either as the
