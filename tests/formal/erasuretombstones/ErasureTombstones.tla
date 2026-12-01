@@ -55,6 +55,7 @@ CONSTANTS
     Orphans,        \* the orphan scan: "none", "run" (in every qualifying run and at its interval), "interval" (only at its interval)
     Fresh,          \* TRUE: the returning user writes after the receipt
     RetireNeedsRun, \* TRUE: a budget or tenant tombstone retires only after a qualifying run
+    Backing,        \* "none"; "rows": a retired budget or tenant tombstone stays in the replicas' list (revision 4)
     Retention,      \* budgets.tombstoneRetentionSeconds, in ticks
     T0Max,          \* the latest instant at which the tombstone's transaction starts
     MaxTime,        \* the last instant of a behavior
@@ -77,6 +78,7 @@ ASSUME Order \in {"rev2", "rev3", "nowait"}
 ASSUME StaleMode \in BOOLEAN /\ StaleAge >= 1
 ASSUME Orphans \in {"none", "run", "interval"}
 ASSUME Fresh \in BOOLEAN /\ RetireNeedsRun \in BOOLEAN
+ASSUME Backing \in {"none", "rows"}
 ASSUME D >= 1 /\ M >= 0 /\ Skew >= 0 /\ HorizonTicks >= 0
 ASSUME T0Max >= 0 /\ MaxTime > T0Max /\ MaxNet >= 1 /\ MaxLog >= 2
 
@@ -99,8 +101,10 @@ VARIABLES
     now,
     \* clock offsets
     gOff, rOff, lOff, pgOff, sbOff,
-    \* per replica: its tombstone list, the list's time (t) and whether it
-    \* names the subject (n)
+    \* per replica: its tombstone list, the list's time (t), whether it
+    \* names the subject by a live tombstone (n), and, under Backing =
+    \* "rows", whether it names a budget or tenant tombstone of the subject,
+    \* live or retired (b)
     lst,
     \* per replica: an in-memory charge (wd) and the time it contributes to a
     \* deadline (wst); under Inputs = "snapshot", data read from a store
@@ -133,6 +137,9 @@ VARIABLES
     \* ghosts: a record named the subject at the receipt; the filter dropped
     \* a write of the returning user
     receiptResidue, freshFiltered,
+    \* "none", "pending" from a Redis failover until the next orphan scan,
+    \* "scanned" after it
+    foScan,
     \* fault budgets
     lossLeft, rfoLeft, pfoLeft
 
@@ -141,7 +148,7 @@ writerVars == <<lst, wd, wst, wr, wtx>>
 storeVars == <<net, rp, rr, rlog, pg>>
 tombVars == <<tomb, t0, tcreated, tbegin, tdel>>
 jobVars == <<tombVars, job, run, qualified>>
-ghostVars == <<receiptResidue, freshFiltered>>
+ghostVars == <<receiptResidue, freshFiltered, foScan>>
 budgetVars == <<lossLeft, rfoLeft, pfoLeft>>
 vars == <<now, clockVars, writerVars, storeVars, jobVars, ghostVars, budgetVars>>
 
@@ -169,8 +176,17 @@ AppendClears(s, ks) ==
 -----------------------------------------------------------------------------
 
 \* The write filter drops the subject's part of a write when the list
-\* names the subject.
-Filtered(r) == Filter /\ lst[r].n
+\* names the subject, by a live tombstone or, under Backing = "rows", by a
+\* retired budget or tenant tombstone.
+Filtered(r) == Filter /\ (lst[r].n \/ lst[r].b)
+
+\* Under Backing = "rows" (revision 4): a budget or tenant tombstone keeps
+\* its identifier in the replicas' list after it retires, because a budget's
+\* or tenant's rows are gone from the tombstone's commit on and neither
+\* identifier is reused. A user tombstone is deleted at the end of the job,
+\* because a user's ID can return: no row then tells a user's past
+\* partition from the returning user's.
+RowsGone == Backing = "rows" /\ Kind # "user" /\ tomb # "none"
 
 \* BE-7 (a): a replica whose list is older than StaleAge makes no write and
 \* holds what it has.
@@ -218,7 +234,7 @@ HasData(r) == wd[r] \/ wr[r]
 \*   "gone": until the subject is gone.
 CanCharge(r) ==
     CASE ChargesUntil = "tombstone" -> tomb = "none"
-      [] ChargesUntil = "list"      -> tomb # "retired" /\ ~lst[r].n
+      [] ChargesUntil = "list"      -> tomb # "retired" /\ ~lst[r].n /\ ~lst[r].b
       [] ChargesUntil = "gone"      -> tomb # "retired" /\ job \notin {"retiring", "done"}
 
 \* A charge naming the subject is accumulated in memory.
@@ -250,7 +266,7 @@ Read(r) ==
 Refresh(r) ==
     /\ \E t \in (IF ListStamp = "send" THEN {LocalNow(r)}
                  ELSE LocalNow(r)..(LocalNow(r) + 1)) :
-          lst' = [lst EXCEPT ![r] = [t |-> t, n |-> tomb = "live"]]
+          lst' = [lst EXCEPT ![r] = [t |-> t, n |-> tomb = "live", b |-> RowsGone]]
     /\ wr' = [wr EXCEPT ![r] = FALSE]
     /\ UNCHANGED <<now, clockVars, wd, wst, wtx, storeVars, jobVars, ghostVars, budgetVars>>
 
@@ -331,11 +347,13 @@ PgAbort(r) ==
 
 \* The returning user's charge is written after the receipt (revision 3
 \* clears the restriction there). A replica in the stale mode holds it.
+\* Only a live user tombstone names the returning user.
 WriteFresh(r) ==
     /\ Fresh /\ Kind = "user" /\ job = "done"
     /\ ~Stale(r)
-    /\ freshFiltered' = (freshFiltered \/ Filtered(r))
-    /\ UNCHANGED <<now, clockVars, writerVars, storeVars, jobVars, receiptResidue, budgetVars>>
+    /\ freshFiltered' = (freshFiltered \/ (Filter /\ lst[r].n))
+    /\ UNCHANGED <<now, clockVars, writerVars, storeVars, jobVars, receiptResidue, foScan,
+                   budgetVars>>
 
 -----------------------------------------------------------------------------
 (* Stores and faults                                                       *)
@@ -366,8 +384,9 @@ RedisFailover ==
     /\ rfoLeft' = rfoLeft - 1
     /\ rp' = rr /\ rlog' = <<>>
     /\ run' = RunAfterRedisFault
+    /\ foScan' = "pending"
     /\ UNCHANGED <<now, clockVars, writerVars, net, rr, pg, tombVars, job, qualified,
-                   ghostVars, lossLeft, pfoLeft>>
+                   receiptResidue, freshFiltered, lossLeft, pfoLeft>>
 
 \* The synchronous standby is promoted: committed rows and the tombstone
 \* survive, every open transaction aborts, the primary's clock is the
@@ -455,12 +474,20 @@ RunWaited ==
 
 \* The keys the orphan scan deletes: a hash whose partition a live user or
 \* tenant tombstone names, or whose budget has no row. For a deleted budget
-\* or tenant that is every hash of the subject.
-OrphanKeys == IF Kind = "user" THEN {"o"} \cap Keys ELSE Keys
+\* or tenant that is every hash of the subject. For an erased user it is
+\* every hash of the user while the user tombstone is live, and afterwards
+\* only the orphan "o", whose budget has no row: the computed key "k" names
+\* a budget that still exists and a user ID that can return.
+OrphanKeys ==
+    IF Kind = "user" /\ tomb # "live" THEN {"o"} \cap Keys ELSE Keys
 
 \* The keys the run deletes: the computed key, and what the orphan scan
 \* deletes when it runs in the qualifying run.
 RunKeys == IF Orphans = "run" THEN ({"k"} \cup OrphanKeys) \cap Keys ELSE {"k"}
+
+\* The orphan scan, here or at its interval, ends the window that a Redis
+\* failover opened.
+ScanDone == IF foScan = "pending" THEN "scanned" ELSE foScan
 
 RunDelete ==
     /\ run.ph = "del"
@@ -469,8 +496,9 @@ RunDelete ==
     /\ rlog' = AppendClears(rlog, RunKeys)
     /\ run' = [run EXCEPT !.ph = IF RedisWait = "regrace" THEN "grace" ELSE "waitr",
                           !.d = now]
+    /\ foScan' = IF Orphans = "run" THEN ScanDone ELSE foScan
     /\ UNCHANGED <<now, clockVars, writerVars, net, rr, tombVars, job, qualified,
-                   ghostVars, budgetVars>>
+                   receiptResidue, freshFiltered, budgetVars>>
 
 \* BE-10 (a): without WAIT, the run deletes again after a grace.
 RunRedelete ==
@@ -492,13 +520,17 @@ RunDone ==
     /\ UNCHANGED <<now, clockVars, writerVars, storeVars, tombVars, job,
                    ghostVars, budgetVars>>
 
-\* The orphan scan at its own interval: it deletes the orphan key.
+\* The orphan scan at its own interval: it deletes the orphan key. It runs
+\* also when it finds nothing; such a run changes the state only when it
+\* ends a failover's window.
 OrphanScan ==
     /\ Orphans # "none"
-    /\ rp \cap OrphanKeys # {}
+    /\ rp \cap OrphanKeys # {} \/ foScan = "pending"
     /\ rp' = rp \ OrphanKeys
     /\ rlog' = AppendClears(rlog, rp \cap OrphanKeys)
-    /\ UNCHANGED <<now, clockVars, writerVars, net, rr, pg, jobVars, ghostVars, budgetVars>>
+    /\ foScan' = ScanDone
+    /\ UNCHANGED <<now, clockVars, writerVars, net, rr, pg, jobVars,
+                   receiptResidue, freshFiltered, budgetVars>>
 
 \* User erasure, revision 3: after a qualifying run and the verification,
 \* the job deletes its tombstone.
@@ -527,7 +559,7 @@ Complete ==
     /\ receiptResidue' = AnyRecord
     /\ tomb' = IF Kind = "user" THEN "retired" ELSE tomb
     /\ UNCHANGED <<now, clockVars, writerVars, storeVars, t0, tcreated, tbegin, tdel,
-                   run, qualified, freshFiltered, budgetVars>>
+                   run, qualified, freshFiltered, foScan, budgetVars>>
 
 \* A budget or tenant tombstone retires after the retention.
 RetireKept ==
@@ -551,7 +583,7 @@ Init ==
     /\ \A r \in Replicas : Abs(gOff[r] - sbOff) <= Skew
     /\ Abs(rOff - sbOff) <= Skew
     /\ Abs(lOff - sbOff) <= Skew
-    /\ lst = [r \in Replicas |-> [t |-> gOff[r], n |-> FALSE]]
+    /\ lst = [r \in Replicas |-> [t |-> gOff[r], n |-> FALSE, b |-> FALSE]]
     /\ wd = [r \in Replicas |-> FALSE]
     /\ wst = [r \in Replicas |-> Inf]
     /\ wr = [r \in Replicas |-> FALSE]
@@ -563,7 +595,7 @@ Init ==
     /\ job = "pre"
     /\ run = IdleRun
     /\ qualified = FALSE
-    /\ receiptResidue = FALSE /\ freshFiltered = FALSE
+    /\ receiptResidue = FALSE /\ freshFiltered = FALSE /\ foScan = "none"
     /\ lossLeft = MaxRedisLoss /\ rfoLeft = MaxRedisFailover /\ pfoLeft = MaxPgFailover
 
 Next ==
@@ -609,7 +641,7 @@ TypeOK ==
     /\ now \in 0..MaxTime
     /\ gOff \in [Replicas -> Offsets] /\ rOff \in Offsets /\ lOff \in Offsets
     /\ pgOff \in Offsets /\ sbOff \in Offsets
-    /\ lst \in [Replicas -> [t : Stamps, n : BOOLEAN]]
+    /\ lst \in [Replicas -> [t : Stamps, n : BOOLEAN, b : BOOLEAN]]
     /\ wd \in [Replicas -> BOOLEAN] /\ wr \in [Replicas -> BOOLEAN]
     /\ wst \in [Replicas -> Stamps]
     /\ wtx \in [Replicas -> {"none", "xid", "checked", "open"}]
@@ -622,6 +654,7 @@ TypeOK ==
     /\ run.ph \in {"idle", "waitx", "del", "grace", "waitr"} /\ run.w \subseteq Replicas
     /\ qualified \in BOOLEAN
     /\ receiptResidue \in BOOLEAN /\ freshFiltered \in BOOLEAN
+    /\ foScan \in {"none", "pending", "scanned"}
 
 \* S1: when user erasure writes its receipt (or tenant deletion enters
 \* Phase 5), no Redis key, on the primary or the replica, and no committed
@@ -642,6 +675,14 @@ CleanAfterRetire == tomb = "retired" => ~AnyRecord
 \* S5 (L7 of revision 3): the filter never drops a write of the returning
 \* user.
 FreshNeverFiltered == ~freshFiltered
+
+\* S6 (BE-10, revision 4): S3 on a backend without WAIT. Without WAIT the
+\* Redis replica can hold a deleted key until it applies the deletion, and
+\* a failover that promotes it restores the key. Once a qualifying run has
+\* completed, no key on the Redis primary and no committed Postgres row
+\* names the subject, except between a Redis failover and the next orphan
+\* scan.
+CleanAfterFailoverScan == (qualified /\ foScan # "pending") => (rp = {} /\ ~pg)
 
 \* The behavior reached its last instant while the job waits for a later
 \* clock reading: no run can still start after the horizon, or revision 3's
