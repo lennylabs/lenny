@@ -9,8 +9,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | State | Steps |
 | :-- | --: |
 | Ready | 5 |
-| Waiting on decisions | 36 |
-| Blocked | 166 |
+| Waiting on decisions | 39 |
+| Blocked | 167 |
 | Landed | 42 |
 | Cancelled | 6 |
 
@@ -93,6 +93,9 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0185.S1](0185-object-store-fixes/steps.md#0185s1-endpoint-and-path-style-for-the-s3-provider) | Endpoint and path style for the `s3` provider | Waiting on decisions | 0185 is `Draft` |
 | [0185.S2](0185-object-store-fixes/steps.md#0185s2-key-unavailable-refusals-for-each-backend) | Key-unavailable refusals for each backend | Waiting on decisions | 0185 is `Draft` |
 | [0185.S4](0185-object-store-fixes/steps.md#0185s4-replication-of-the-artifact-bucket) | Replication of the artifact bucket | Waiting on decisions | 0185 is `Draft` |
+| [0186.S1](0186-legal-hold-and-escrow/steps.md#0186s1-the-overrides-refusal-code-and-a-hold-set-during-deletion) | The override's refusal code and a hold set during deletion | Waiting on decisions | 0186 is `Draft` |
+| [0186.S2](0186-legal-hold-and-escrow/steps.md#0186s2-escrow-causes-and-release) | Escrow causes and release | Waiting on decisions | 0186 is `Draft` |
+| [0186.S4](0186-legal-hold-and-escrow/steps.md#0186s4-the-object-lock-on-escrow-objects) | The object lock on escrow objects | Waiting on decisions | 0186 is `Draft` |
 | [0118.S1](0118-agent-pod-layout/steps.md#0118s1-removal-of-the-embedded-deployment-model) | Removal of the embedded deployment model | Blocked | 0119.S1, 0119.S2, 0131.S9 |
 | [0118.S2](0118-agent-pod-layout/steps.md#0118s2-removal-of-pre-launched-runtimes) | Removal of pre-launched runtimes | Blocked | 0118.S1 |
 | [0118.S3](0118-agent-pod-layout/steps.md#0118s3-renames-and-acknowledgesharedpod) | Renames and acknowledgeSharedPod | Blocked | 0119.S2 |
@@ -132,7 +135,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0128.S1](0128-forensics-evidence-preservation/steps.md#0128s1-cases-and-custody) | Cases and custody | Blocked | 0149.S2 |
 | [0128.S2](0128-forensics-evidence-preservation/steps.md#0128s2-quarantine) | Quarantine | Blocked | 0128.S1, 0127.S2, 0127.S7, 0131.S9, 0145.S1, 0145.S3, 0153.S1 |
 | [0128.S3](0128-forensics-evidence-preservation/steps.md#0128s3-mirror-store-hold) | Mirror store hold | Blocked | 0128.S1, 0128.S4, 0127.S5 |
-| [0128.S4](0128-forensics-evidence-preservation/steps.md#0128s4-security-holds-and-the-retention-class) | Security holds and the retention class | Blocked | 0128.S1, 0127.S10, 0131.S4; a part waits on 0135.S4, 0150.S1 |
+| [0128.S4](0128-forensics-evidence-preservation/steps.md#0128s4-security-holds-and-the-retention-class) | Security holds and the retention class | Blocked | 0128.S1, 0127.S10, 0131.S4, 0186.S1, 0186.S3, 0186.S4; a part waits on 0135.S4, 0150.S1 |
 | [0128.S5](0128-forensics-evidence-preservation/steps.md#0128s5-reconciler) | Reconciler | Blocked | 0127.S2, 0127.S3, 0127.S5, 0127.S10, 0128.S2 |
 | [0128.S6](0128-forensics-evidence-preservation/steps.md#0128s6-capture-runbook-and-abuse-workflow) | Capture runbook and abuse workflow | Blocked | 0128.S1, 0128.S2, 0128.S3, 0128.S4, 0128.S5, 0127.S8, 0136.S2, 0136.S7, 0118.S4; a part waits on 0150.S1 |
 | [0128.S7](0128-forensics-evidence-preservation/steps.md#0128s7-tool-activity) | Tool activity | Blocked | 0127.S9, 0127.S10, 0139.S2, 0145.S1, 0135.S5; a part waits on 0121.S2, 0150.S1 |
@@ -259,6 +262,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0183.S5](0183-lenny-ops-idempotency/steps.md#0183s5-erasure-cleanup-and-the-inventory-of-the-lenny-ops-records) | Erasure, cleanup, and the inventory of the lenny-ops records | Blocked | 0183.S2 |
 | [0184.S2](0184-lenny-ops-lock-tier-recovery/steps.md#0184s2-lock-tier-recovery) | Lock-tier recovery | Blocked | 0184.S1 |
 | [0185.S3](0185-object-store-fixes/steps.md#0185s3-the-backup-object-store-probe) | The backup object-store probe | Blocked | 0185.S1 |
+| [0186.S3](0186-legal-hold-and-escrow/steps.md#0186s3-the-transcript-of-a-held-session-in-the-escrow) | The transcript of a held session in the escrow | Blocked | 0186.S2 |
 | [0117.S14](0117-gateway-package-layout/steps.md#0117s14-session-row-package) | Session row package | Landed |  |
 | [0175.S1](0175-session-lifecycle-model/steps.md#0175s1-review-and-model-of-the-session-lifecycle) | Review and model of the session lifecycle | Landed |  |
 | [0175.S2](0175-session-lifecycle-model/steps.md#0175s2-the-paused-subtree-redesign-in-the-records-and-the-model) | The paused-subtree redesign in the records and the model | Landed |  |
@@ -350,5 +354,5 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0183](0183-lenny-ops-idempotency/change.md) | Redesign of the lenny-ops idempotency records | `Draft` | 0 of 5 | 7 |
 | [0184](0184-lenny-ops-lock-tier-recovery/change.md) | lenny-ops lock-tier recovery | `Draft` | 0 of 2 | 8 |
 | [0185](0185-object-store-fixes/change.md) | Object-store fixes | `Draft` | 0 of 4 | 6 |
-| [0186](0186-legal-hold-and-escrow/change.md) | Legal hold and escrow | `Draft` | 0 of 0 | 0 |
+| [0186](0186-legal-hold-and-escrow/change.md) | Legal hold and escrow | `Draft` | 0 of 4 | 5 |
 | [0187](0187-tenant-deletion-completeness/change.md) | Tenant deletion completeness | `Draft` | 0 of 0 | 0 |
