@@ -1,6 +1,6 @@
 # Forensics and evidence preservation
 
-Status: `Draft`, revision 40, 2026-11-24. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 41, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 ## Problem
 
@@ -851,7 +851,7 @@ If `acme` asks for tenant deletion instead, Phase 3.5 waits for the hold to fini
 
 ## Defects found while verifying
 
-These exist in today's tree independent of this design and are filed in `BUILD-GAPS.md`. No FE proposal closes them.
+These exist in today's tree independent of this design and are filed in `BUILD-GAPS.md`. No FE proposal closes them. [`0186-legal-hold-and-escrow`](../0186-legal-hold-and-escrow/change.md) closes F-12.8.65 in 0186.S2 (2026-11-30).
 
 | Finding | Severity | Defect |
 | :-- | :-- | :-- |

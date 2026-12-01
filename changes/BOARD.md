@@ -9,8 +9,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | State | Steps |
 | :-- | --: |
 | Ready | 5 |
-| Waiting on decisions | 40 |
-| Blocked | 179 |
+| Waiting on decisions | 49 |
+| Blocked | 182 |
 | Landed | 42 |
 | Cancelled | 6 |
 
@@ -89,6 +89,15 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0183.S1](0183-lenny-ops-idempotency/steps.md#0183s1-one-idempotency-implementation-for-the-gateway-and-lenny-ops) | One idempotency implementation for the gateway and lenny-ops | Waiting on decisions | 0183 is `Draft` |
 | [0183.S4](0183-lenny-ops-idempotency/steps.md#0183s4-the-paths-of-the-ops-ingress) | The paths of the ops Ingress | Waiting on decisions | 0183 is `Draft` |
 | [0184.S1](0184-lenny-ops-lock-tier-recovery/steps.md#0184s1-model-of-the-lock-tier-recovery) | Model of the lock-tier recovery | Waiting on decisions | 0184 is `Draft` |
+| [0185.S1](0185-object-store-fixes/steps.md#0185s1-endpoint-and-path-style-for-the-s3-provider) | Endpoint and path style for the `s3` provider | Waiting on decisions | 0185 is `Draft` |
+| [0185.S2](0185-object-store-fixes/steps.md#0185s2-key-unavailable-refusals-for-each-backend) | Key-unavailable refusals for each backend | Waiting on decisions | 0185 is `Draft` |
+| [0185.S4](0185-object-store-fixes/steps.md#0185s4-replication-of-the-artifact-bucket) | Replication of the artifact bucket | Waiting on decisions | 0185 is `Draft` |
+| [0186.S1](0186-legal-hold-and-escrow/steps.md#0186s1-the-overrides-refusal-code-and-a-hold-set-during-deletion) | The override's refusal code and a hold set during deletion | Waiting on decisions | 0186 is `Draft` |
+| [0186.S2](0186-legal-hold-and-escrow/steps.md#0186s2-escrow-causes-and-release) | Escrow causes and release | Waiting on decisions | 0186 is `Draft` |
+| [0186.S4](0186-legal-hold-and-escrow/steps.md#0186s4-the-object-lock-on-escrow-objects) | The object lock on escrow objects | Waiting on decisions | 0186 is `Draft` |
+| [0187.S2](0187-tenant-deletion-completeness/steps.md#0187s2-tenant-state-on-token-issuance-user-creation-and-request-driven-writes) | Tenant state on token issuance, user creation, and request-driven writes | Waiting on decisions | 0187 is `Draft` |
+| [0187.S3](0187-tenant-deletion-completeness/steps.md#0187s3-the-tables-that-phase-4-deletes) | The tables that Phase 4 deletes | Waiting on decisions | 0187 is `Draft` |
+| [0187.S4](0187-tenant-deletion-completeness/steps.md#0187s4-the-in-memory-checkpoint-metadata-store) | The in-memory checkpoint metadata store | Waiting on decisions | 0187 is `Draft` |
 | [0188.S1](0188-coordination-generation-and-fences/steps.md#0188s1-model-of-the-coordination-generation) | Model of the coordination generation | Waiting on decisions | 0188 is `Draft` |
 | [0189.S1](0189-in-cluster-tls-identities/steps.md#0189s1-gateway-dns-name-from-the-release-namespace) | Gateway DNS name from the release namespace | Waiting on decisions | 0189 is `Draft` |
 | [0191.S1](0191-upload-and-blob-routes/steps.md#0191s1-blob-read-authorization-and-the-reference-form) | Blob read authorization and the reference form | Waiting on decisions | 0191 is `Draft` |
@@ -136,7 +145,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0128.S1](0128-forensics-evidence-preservation/steps.md#0128s1-cases-and-custody) | Cases and custody | Blocked | 0149.S2 |
 | [0128.S2](0128-forensics-evidence-preservation/steps.md#0128s2-quarantine) | Quarantine | Blocked | 0128.S1, 0127.S2, 0127.S7, 0131.S9, 0145.S1, 0145.S3, 0153.S1 |
 | [0128.S3](0128-forensics-evidence-preservation/steps.md#0128s3-mirror-store-hold) | Mirror store hold | Blocked | 0128.S1, 0128.S4, 0127.S5 |
-| [0128.S4](0128-forensics-evidence-preservation/steps.md#0128s4-security-holds-and-the-retention-class) | Security holds and the retention class | Blocked | 0128.S1, 0127.S10, 0131.S4; a part waits on 0135.S4, 0150.S1 |
+| [0128.S4](0128-forensics-evidence-preservation/steps.md#0128s4-security-holds-and-the-retention-class) | Security holds and the retention class | Blocked | 0128.S1, 0127.S10, 0131.S4, 0186.S1, 0186.S3, 0186.S4; a part waits on 0135.S4, 0150.S1 |
 | [0128.S5](0128-forensics-evidence-preservation/steps.md#0128s5-reconciler) | Reconciler | Blocked | 0127.S2, 0127.S3, 0127.S5, 0127.S10, 0128.S2 |
 | [0128.S6](0128-forensics-evidence-preservation/steps.md#0128s6-capture-runbook-and-abuse-workflow) | Capture runbook and abuse workflow | Blocked | 0128.S1, 0128.S2, 0128.S3, 0128.S4, 0128.S5, 0127.S8, 0136.S2, 0136.S7, 0118.S4; a part waits on 0150.S1 |
 | [0128.S7](0128-forensics-evidence-preservation/steps.md#0128s7-tool-activity) | Tool activity | Blocked | 0127.S9, 0127.S10, 0139.S2, 0145.S1, 0135.S5; a part waits on 0121.S2, 0150.S1 |
@@ -263,6 +272,9 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0183.S3](0183-lenny-ops-idempotency/steps.md#0183s3-idempotency-through-the-mcp-bridge) | Idempotency through the MCP bridge | Blocked | 0183.S2 |
 | [0183.S5](0183-lenny-ops-idempotency/steps.md#0183s5-erasure-cleanup-and-the-inventory-of-the-lenny-ops-records) | Erasure, cleanup, and the inventory of the lenny-ops records | Blocked | 0183.S2 |
 | [0184.S2](0184-lenny-ops-lock-tier-recovery/steps.md#0184s2-lock-tier-recovery) | Lock-tier recovery | Blocked | 0184.S1 |
+| [0185.S3](0185-object-store-fixes/steps.md#0185s3-the-backup-object-store-probe) | The backup object-store probe | Blocked | 0185.S1 |
+| [0186.S3](0186-legal-hold-and-escrow/steps.md#0186s3-the-transcript-of-a-held-session-in-the-escrow) | The transcript of a held session in the escrow | Blocked | 0186.S2 |
+| [0187.S1](0187-tenant-deletion-completeness/steps.md#0187s1-every-phase-resumes-after-an-action-error) | Every phase resumes after an action error | Blocked | 0186.S1 |
 | [0188.S2](0188-coordination-generation-and-fences/steps.md#0188s2-fence-acceptance-refusal-classes-and-the-generation-floor) | Fence acceptance, refusal classes, and the generation floor | Blocked | 0188.S1 |
 | [0188.S3](0188-coordination-generation-and-fences/steps.md#0188s3-the-generation-check-on-every-request) | The generation check on every request | Blocked | 0188.S2, 0135.S1, 0146.S1 |
 | [0188.S4](0188-coordination-generation-and-fences/steps.md#0188s4-gateway-side-guards-the-coordination-lease-and-its-mirror) | Gateway-side guards, the coordination lease, and its mirror | Blocked | 0188.S2, 0146.S1 |
@@ -366,6 +378,9 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0182](0182-client-chosen-upload-secret/change.md) | Client-chosen upload secret | `Implemented` | 2 of 2 | 0 |
 | [0183](0183-lenny-ops-idempotency/change.md) | Redesign of the lenny-ops idempotency records | `Draft` | 0 of 5 | 7 |
 | [0184](0184-lenny-ops-lock-tier-recovery/change.md) | lenny-ops lock-tier recovery | `Draft` | 0 of 2 | 8 |
+| [0185](0185-object-store-fixes/change.md) | Object-store fixes | `Draft` | 0 of 4 | 6 |
+| [0186](0186-legal-hold-and-escrow/change.md) | Legal hold and escrow | `Draft` | 0 of 4 | 5 |
+| [0187](0187-tenant-deletion-completeness/change.md) | Tenant deletion completeness | `Draft` | 0 of 4 | 6 |
 | [0188](0188-coordination-generation-and-fences/change.md) | Gateway–pod coordination generation and fences | `Draft` | 0 of 5 | 9 |
 | [0189](0189-in-cluster-tls-identities/change.md) | In-cluster TLS identities | `Draft` | 0 of 4 | 7 |
 | [0190](0190-start-and-resume-retries/change.md) | Start and resume retries | `Draft` | 0 of 3 | 7 |
