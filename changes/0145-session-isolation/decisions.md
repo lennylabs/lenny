@@ -2,7 +2,7 @@
 
 ## Open decisions
 
-The M3 readiness review of 2026-11-19 raised O14 to O24, and its second pass raised O25 to O27 at the request of other changes. O2 to O13 are settled and sit under "Decisions", in "Settled open decisions O2 to O13". The owner settled O17, O18, O22, and O24 on 2026-11-20 (D40 to D43), and O15 on 2026-11-30 (D44), and they sit in "Settled open decisions of the M3 readiness review". Recording D44 raised O28 and O29. The owner settled O29 (D46) and O28 (D48) on 2026-11-30, and they sit in "Questions settled on the decision document on the remediation plan". The owner's answers in chat of 2026-11-30 add an idle timeout for pinned idle pods (D50), accept B5 and B7 of the D48 wording (D51), and settle B6 (D52), and they sit in "Questions settled in chat on 2026-11-30".
+The M3 readiness review of 2026-11-19 raised O14 to O24, and its second pass raised O25 to O27 at the request of other changes. O2 to O13 are settled and sit under "Decisions", in "Settled open decisions O2 to O13". The owner settled O17, O18, O22, and O24 on 2026-11-20 (D40 to D43), and O15 on 2026-11-30 (D44), and they sit in "Settled open decisions of the M3 readiness review". Recording D44 raised O28 and O29. The owner settled O29 (D46) and O28 (D48) on 2026-11-30, and they sit in "Questions settled on the decision document on the remediation plan". The owner's answers in chat of 2026-11-30 add an idle timeout for pinned idle pods (D50), accept B5 and B7 of the D48 wording (D51), and settle B6 (D52), and they sit in "Questions settled in chat on 2026-11-30". The check of 0188's decision 8 against this change raised O30, a conflict with [0188](../0188-coordination-generation-and-fences/decisions.md) on how a pod-scoped hold ends.
 
 **O14. When a pod that holds a dead slot runs the pod-wide scrub and retires. Open.**
 
@@ -87,6 +87,16 @@ F-8.7.17 (High, open in `BUILD-GAPS.md`) records that `addExportFile` in `pkg/ad
 - (b) A 0153 step that moves `ExportPaths` onto the broker lists it.
 
 **Recommendation: (a).** The broker that closes the race lands in 0145.S2, and that step already moves the export onto it. It blocks the `closes` list of 0145.S2. The other changes are [`0135-message-delivery`](../0135-message-delivery/decisions.md#open-decisions), whose O19 item 1 is this question with the same options, and [`0153-workspace-materialization`](../0153-workspace-materialization/decisions.md). (raised by the M3 readiness review, 2026-11-19; requested by change 0135)
+
+**O30. How a pod-scoped hold ends on a pod with several slots (conflict with 0188). Open.**
+
+This change and [0188](../0188-coordination-generation-and-fences/change.md) state the end of the hold differently. "SI-4" **Hold state on the loss of the coordinator alone (SIR-46).**, the "Limits" bullet **A pod-scoped hold.**, and the §10.1.4 row of "Specification changes" state that on a pod with several slots the hold is pod-scoped and that a successful `CoordinatorFence` ends it, so one session's fence resumes every session on the pod. 0188's GC-2 **The end of a hold.** states that the pod-scoped hold ends when each session that has a coordinating replica is fenced again. Under 0188's decision 8 (2026-11-30) each session has its own `REG-COORDLEASE` lease, which different replicas can hold, and a fence proves a coordinator for its own session only. The pod cannot tell which of its sessions still has a coordinating replica. 0188 records the same question as its O10, under "Members that disagree" in "Reading the program" of [the v1 program](../programs/v1.md).
+
+- (a) One accepted fence ends the hold for every session on the pod, as this change states. A session whose coordinating replica was lost resumes runtime activity with no coordinator until another replica adopts its lease and fences it, and the hold timeout no longer ends it.
+- (b) The hold is entered for the whole pod and ends per session: an accepted fence ends the hold for its own session, every other session stays held, and the hold timeout ends each session that no fence reached. SIR-46, the "Limits" bullet, the §10.1.4 row, and 0188's GC-2 change to say so.
+- (c) The hold ends for the whole pod once every session the pod has started is fenced again, and the timeout ends every session when one is not. A session whose coordinator returned waits for the sessions of other replicas.
+
+**Recommendation: (b).** A fence is the evidence that a session has a coordinator, and it is evidence for that session alone. Option (a) lets a session run with no coordinator, which the hold exists to prevent, and option (c) makes one session's lost coordinator cost every session on the pod. It touches 0145.S1 (SIR-46, the §10.1.4 row) and 0188.S2 (GC-2). (raised on 2026-11-30 by the check of 0188's decision 8 against D44, "SI-3", and SIR-45)
 
 ## Decisions
 

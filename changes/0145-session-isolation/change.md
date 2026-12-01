@@ -1,6 +1,6 @@
 # Session isolation
 
-Status: `Draft`, revision 28, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 29, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 Each factual claim carries one of these tags where the source matters:
 

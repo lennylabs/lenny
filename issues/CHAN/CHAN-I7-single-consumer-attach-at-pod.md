@@ -25,4 +25,4 @@ The pod accepts a second `Attach` stream for a session that already has one.
 
 ## Suggested resolution
 
-Step 0188.S3 of [0188](../../changes/0188-coordination-generation-and-fences/change.md) closes it (GC-3, open decision O9): the pod keeps one `Attach` stream per session, and a new stream that passes the generation check replaces the open one, which the adapter closes with `ABORTED` and a `STREAM_REPLACED` reason, under the recommended option. A stream at a lower stamp is refused by the check. The claim-register row deferred the work to step R20 of `gateway-runtime-comms-remediation.md`, which no longer carries it.
+Step 0188.S3 of [0188](../../changes/0188-coordination-generation-and-fences/change.md) closes it (GC-3, decision 11, which settled O9 as (a) on 2026-11-30): the pod keeps one `Attach` stream per session, and a new stream that passes the generation check replaces the open one, which the adapter closes with `ABORTED` and a `STREAM_REPLACED` reason. A stream at a lower stamp is refused by the check. The claim-register row deferred the work to step R20 of `gateway-runtime-comms-remediation.md`, which no longer carries it.
