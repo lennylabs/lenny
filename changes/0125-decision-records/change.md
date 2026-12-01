@@ -193,7 +193,7 @@ The documentation site loses the "Architecture Decisions" navigation entry with 
 
 | Tier | Coverage |
 | :-- | :-- |
-| `static` | A repository check in `tests/static/lint` finds no `docs/adr/` and no `scripts/check-adr-catalog.sh` (RECR-1), and no match of `\bADRs?\b`, `ADR-[0-9]+`, `docs/adr`, or "Architecture Decision Record" outside `changes/`, `proposals/`, `issues/`, the audit records (`BUILD-GAPS.md`, `TEST-GAPS.md`, `gateway-runtime-comms.md`, and `gateway-runtime-comms-remediation.md`), `CODE-REVIEW.md`, `CHANGELOG.md`, and every `testdata/` directory (RECR-2). The word boundaries keep identifiers such as `LOADRUNNER` from matching, and the check spells its own patterns without matching itself, as `tests/static/lint/pod_lifecycle_kind_names_test.go` does with placeholders. |
+| `static` | A repository check in `tests/static/lint` finds no `docs/adr/` and no `scripts/check-adr-catalog.sh` (RECR-1), and no match of `\bADRs?\b`, `ADR-[0-9]+`, `docs/adr`, or "Architecture Decision Record" outside `changes/`, `proposals/`, `issues/`, the audit records (`BUILD-GAPS.md` and `TEST-GAPS.md`), `CODE-REVIEW.md`, `CHANGELOG.md`, and every `testdata/` directory (RECR-2). The word boundaries keep identifiers such as `LOADRUNNER` from matching, and the check spells its own patterns without matching itself, as `tests/static/lint/pod_lifecycle_kind_names_test.go` does with placeholders. |
 | `chaos` | `TestLeaderKillMidClaimNoDoubleAssignment` runs from `leader_kill_claim_test.go`, and the concurrent-claim tests run unchanged (RECR-4). |
 | `docs` | The existing link gate finds no link into `docs/adr/` from `docs/`, the root documents, or `.github/`. |
 

@@ -45,3 +45,4 @@ Dropped: none.
 ## Status under the owner's answer to PG-C5 (2026-11-23)
 
 The status becomes `Decided`. The owner's answer of 2026-11-19 to question PG-C5 of the M3 readiness decision page (option (a), program-C5) sets every member change with no open decision and no started step to `Decided`, and this change has no open decision and no started step. The revision stays 2, because no content changed.
+- 2026-12-01. The branch that deletes the remediation plan and the frozen reference under "Sequencing and validation of M3" of the v1 program drops the two files from the audit records the `static` check of RECR-2 leaves out, because they leave the tree. No design changes.
