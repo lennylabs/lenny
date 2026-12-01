@@ -62,10 +62,11 @@ func (s *Store) deleteSessionObjects(ctx context.Context, tenantID, sessionID st
 // out but which still hold the session's data until the hard-prune sweep
 // removes them. It stops at the first error and returns the count deleted
 // before it; the erasure orchestrator retries the store, and a repeated
-// delete of an absent object is a no-op.
+// delete of an absent object is a no-op. It carries out step 7 of the
+// DeleteByUser sequence and the legal-hold refusal over the object key
+// layout of the artifact store.
 //
-// spec: §12.8 (Compliance Interfaces) DeleteByUser step 7 and legal hold;
-// §12.5 (Artifact Store) object key layout
+// spec: §12.8 (Compliance Interfaces), §12.5 (Artifact Store)
 func (s *Store) sweepSession(ctx context.Context, sw sessionSweeper, tenantID, sessionID string) (int, error) {
 	rows, err := s.catalog.ListBySession(ctx, tenantID, sessionID)
 	if err != nil {

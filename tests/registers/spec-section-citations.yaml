@@ -218,7 +218,7 @@ packages:
     - package: pkg/blobstore/azureblob
       count: 37
     - package: pkg/blobstore/cataloging
-      count: 59
+      count: 60
     - package: pkg/blobstore/gcs
       count: 37
     - package: pkg/blobstore/miniostore
