@@ -23,8 +23,9 @@ Raised on 2026-11-30 when the change was created. Each entry states the question
   - (c) No probe credential: the connectivity entry reports the result of the latest backup Job's verification. It sends no request at diagnosis time, so it reports a stale state between backups.
 
 - **O5. The names that lose the provider.** The change touches the probe and the flags that configure it. `.claude/rules/design-principles.md` keeps a provider's name out of API fields, metrics, and error codes, and does not require a rewrite of existing code that a change does not touch.
-  - (a) Rename the flags to `--backup-object-store-endpoint` and `--backup-object-store-bucket`, their environment variables to `LENNY_BACKUP_OBJECT_STORE_*`, and the connectivity key to `objectStore`, with no alias. The Secret `lenny-backup-minio`, the `backup` Helm values, and the per-region `minioEndpoint` field keep their names. *Recommended*: the connectivity key is an API field that the change edits, and the flags are read only by the code the change edits, while the Secret and the values reach the chart, §17, and the restore tooling.
-  - (b) Option (a), and the Secret, the per-region `minioEndpoint` field, and the backup Helm values are renamed too.
+  - (a) Rename the flags to `--backup-object-store-endpoint` and `--backup-object-store-bucket`, their environment variables to `LENNY_BACKUP_OBJECT_STORE_*`, and the connectivity key to `objectStore`, with no alias. The Secret `lenny-backup-minio` and the `backup` Helm values keep their names. *Recommended*: the connectivity key is an API field that the change edits, and the flags are read only by the code the change edits, while the Secret and the values reach the chart, §17, and the restore tooling.
+  - (b) Option (a), and the Secret and the backup Helm values are renamed too.
+  - Under decision 1, 0194.S4 removes `backups.regions` with its per-region `minioEndpoint` field, so neither option names that field. The records merge of 2026-11-30 removed it from (a) and (b).
   - (c) Rename nothing; fix the probe only.
 
 - **O6. Replication of the artifact bucket (F-25.11.24).** MinIO's bucket replication needs MinIO at both ends, and the only driver is MinIO's.
@@ -33,4 +34,4 @@ Raised on 2026-11-30 when the change was created. Each entry states the question
 
 ## Decisions
 
-None yet.
+1. **One region per deployment (2026-11-30).** The owner's words in chat: "I think we established that cross-region k8s clusters aren't really practical. So, realistically, one lenny deployment would live in a specific region. I don't think we need to worry about regions anymore (other than to make sure the data/workloads/tenant are running on the right region by maybe comparing a deployment's config value). This applies to everything in Lenny, not just data holds/escrows." F-12.8.52, which this change left to 0128's open decision O5, is obsolete and filed as the closed issue `RESID-I2`. [`0194-single-region-deployments`](../0194-single-region-deployments/change.md) removes `backups.regions` and the per-region replication targets and routes, which OS-4 and O5 name.
