@@ -82,3 +82,7 @@ Second pass, 2026-11-19, requests from other changes. Seven requests: already do
 ## Owner answers on the M3 readiness decision page (2026-11-23)
 
 Revision 17 records the owner's answers of 2026-11-20: O12 as (a) by question PR-A16 (D25), and O13 as (a) by question PR-A8 (D26), which 0142's decision 40 and 0150's O14 record as well. Both move to "Settled open decisions O12 and O13". `change.md` does not yet apply D25 and D26 in PM-4, and the next revision brings it in line. It was revision 16 on `main`. The merge of `main` into the branch of change 0166 on 2026-11-24 renumbered it, because that branch had used revision 16 and later revisions for its own edits.
+
+## Revision 18 (2026-11-30)
+
+Revision 18 applies decision D48 of [`0145-session-isolation`](../0145-session-isolation/decisions.md#decisions), the owner's answer of 2026-11-30 to question RP-16 of the decision document "Retiring the gateway-runtime remediation plan". The `uid_map` check's failure, `user_namespace_missing`, reaches the WarmPoolController as the adapter's exit before READY with a reserved exit code and the reason in its termination message, and the controller counts it as `lenny_warmpool_warmup_failure_total{error_type="user_namespace_missing"}` and records nothing on the pool. The paragraph on the adapter's check under "PM-6" states it. No rule of this change changes: 0145.S5 builds the check, and 0145 owns the carrier.
