@@ -1,6 +1,6 @@
 # Placement
 
-Status: `Draft`, revision 19, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 20, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 Each factual claim carries one of these tags where the source matters:
 
@@ -721,6 +721,8 @@ Outside `single-node`, system and agent pods never share a node, so the system p
 | `lenny-quota-agent` | `lenny-node-agents` | DaemonSet, while `quotaAgent.mode` is `auto` | One per node of every agent class | None | None | None | system |
 
 An exclusive gateway group of [OC-4](../0148-tenant-outbound-connector/change.md) is a further `lenny-outbound-gateway` Deployment in `lenny-outbound` and takes that component's row: 3 replicas by default, its own PDB with `maxUnavailable: 1`, preferred hostname anti-affinity among its own replicas, the required anti-affinity against the Token Service, `lenny-egress-authz`, and `lenny-git-mirror`, zone spread, and the system priority class. The required terms of those three components against `lenny-outbound-gateway` select every group's pods, because each group's pods carry the outbound gateway's component label. [0148.S4](../0148-tenant-outbound-connector/steps.md#steps), which adds the groups, renders each group's Deployment through the chart helper of 0136.S2.
+
+**Zone spread.** "Zone" in the Spread column is a topology spread constraint on `topology.kubernetes.io/zone` among the component's replicas, and `ScheduleAnyway` marks it as a preference. The scheduler counts only the zones of the nodes a pod may use, the nodes that its node selector, its affinity, and any `componentPlacement` overlay admit, so nodes in one zone meet every zone spread entry of the table **[inference]** ([Kubernetes, "Pod Topology Spread Constraints"](https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/), checked 2026-11-30: an eligible domain is one "whose nodes meet the requirements of nodeAffinityPolicy and nodeTaintsPolicy", and the skew is measured against the smallest eligible domain). The table requires no second zone. How a deployment uses its region's zones, one zone, several, or Kubernetes in one zone beside stores replicated across zones, is the deployer's choice under decision 6 of [`0194-single-region-deployments`](../0194-single-region-deployments/decisions.md), and a deployer who keeps a component in one zone of a multi-zone cluster selects that zone's nodes through `componentPlacement`.
 
 Required anti-affinity is enforced by the scheduler in both directions: a pod cannot schedule onto a node whose existing pods' required terms exclude it. The chart renders each required pair on both components, so the rule holds when either side is disabled and when an operator reads one component's manifest alone. Under `global.devMode`, every required anti-affinity term of this table renders as preferred, so a single-node cluster schedules **[design]**. This design owns the relaxation for every component, the git mirror and the outbound gateway included, which [`0127-egress-and-git`](../0127-egress-and-git/change.md) and [`0148-tenant-outbound-connector`](../0148-tenant-outbound-connector/change.md) stated for their own components before this table took their anti-affinity over. Outside `global.devMode` no required term is relaxed.
 

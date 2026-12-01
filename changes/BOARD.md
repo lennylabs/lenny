@@ -346,7 +346,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0125](0125-decision-records/change.md) | Decision records | `Decided` | 0 of 2 | 0 |
 | [0126](0126-delegation-availability/change.md) | Delegation availability | `Draft` | 0 of 1 | 9 |
 | [0127](0127-egress-and-git/change.md) | Egress and git access for agent pods | `Draft` | 0 of 12 | 15 |
-| [0128](0128-forensics-evidence-preservation/change.md) | Forensics and evidence preservation | `Draft` | 0 of 8 | 24 |
+| [0128](0128-forensics-evidence-preservation/change.md) | Forensics and evidence preservation | `Draft` | 0 of 8 | 22 |
 | [0129](0129-github-credential-addon/change.md) | GitHub credential add-on | `Draft` | 0 of 3 | 6 |
 | [0130](0130-gitlab-credential-addon/change.md) | GitLab credential add-on | `Draft` | 0 of 3 | 8 |
 | [0131](0131-incremental-checkpoint/change.md) | Incremental checkpoints | `Draft` | 0 of 9 | 13 |
@@ -368,7 +368,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0147](0147-tenant-derived-runtimes/change.md) | Tenant-derived runtimes | `Draft` | 0 of 13 | 10 |
 | [0148](0148-tenant-outbound-connector/change.md) | Tenant outbound connector | `Draft` | 0 of 4 | 8 |
 | [0149](0149-tenant-scoping-identity/change.md) | Tenant scoping and identity | `Draft` | 0 of 12 | 11 |
-| [0150](0150-tenant-security-settings/change.md) | Tenant security settings | `Draft` | 0 of 4 | 13 |
+| [0150](0150-tenant-security-settings/change.md) | Tenant security settings | `Draft` | 0 of 4 | 10 |
 | [0151](0151-user-credential-delivery/change.md) | User credential delivery | `Draft` | 0 of 8 | 7 |
 | [0152](0152-user-git-identity/change.md) | User-scoped repository access and pull request authoring | `Draft` | 0 of 4 | 8 |
 | [0153](0153-workspace-materialization/change.md) | Workspace materialization | `Draft` | 0 of 9 | 33 |
@@ -394,4 +394,4 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0191](0191-upload-and-blob-routes/change.md) | Upload and blob routes | `Draft` | 0 of 2 | 6 |
 | [0192](0192-postgres-through-the-transaction-pooler/change.md) | Postgres through the transaction-mode pooler | `Draft` | 0 of 3 | 5 |
 | [0193](0193-wiring-reachability-gates/change.md) | Wiring reachability gates | `Draft` | 0 of 4 | 5 |
-| [0194](0194-single-region-deployments/change.md) | Single-region deployments | `Draft` | 0 of 6 | 7 |
+| [0194](0194-single-region-deployments/change.md) | Single-region deployments | `Draft` | 0 of 6 | 0 |

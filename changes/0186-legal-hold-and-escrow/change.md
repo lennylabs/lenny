@@ -1,6 +1,6 @@
 # Legal hold and escrow
 
-Status: `Draft`, revision 2, 2026-11-30. Program: [v1](../programs/v1.md).
+Status: `Draft`, revision 3, 2026-11-30. Program: [v1](../programs/v1.md).
 
 ## Problem
 
@@ -21,7 +21,7 @@ The change covers the tenant-visible legal hold during tenant deletion and its e
 It leaves out:
 
 - The region routing of the other stores and of platform-tenant audit events, which [`0194-single-region-deployments`](../0194-single-region-deployments/change.md) retires under the same decision. F-12.8.52, F-12.8.47, and F-12.8.62 are obsolete under it and are filed as the closed issues `RESID-I2`, `RESID-I1`, and `RESID-I3`.
-- Security holds, their escrow prefix, and their retention class, which 0128.S4 builds. Whether a security-hold copy carries the object lock that this change adds is open decision O14 of 0128.
+- Security holds, their escrow prefix, and their retention class, which 0128.S4 builds. Under decision 31 of 0128 its copies are written through this change's locking escrow writer (LH-5).
 - The escrow of checkpoint snapshots as pack sets, which [IC-6](../0131-incremental-checkpoint/change.md#ic-6-retention-garbage-collection-erasure-and-legal-hold) of 0131 ("Legal-hold escrow.") defines for the storage format that 0131 introduces (open decision O2).
 - The billing of escrowed bytes, which [0121.S6](../0121-billing-resource-attribution/steps.md#steps) adds on the same escrow records.
 - The user-scope legal-hold preflight of erasure, which proposal 0094 corrected.
@@ -118,6 +118,7 @@ Under the recommended options (a) of open decisions O4 and O5:
 - `blobescrow.NewStore` asserts that interface once and calls `CheckLockEnabled`; when either fails, the gateway refuses to start with an error naming the escrow bucket. The in-memory and filesystem stores do not provide it, so a deployment that configures an escrow bucket on them does not start. With no escrow bucket, the override fails closed as today.
 - On a lock-enabled bucket an object is versioned, so the releaser deletes the object's version rather than writing a delete marker **[design]**; the step confirms the call that removes the data on each provider.
 - The chart's MinIO bucket Job creates the escrow bucket with locking enabled. A cloud deployment provisions its escrow bucket with locking enabled itself, which preflight checks.
+- The security-hold copies of [`0128-forensics-evidence-preservation`](../0128-forensics-evidence-preservation/change.md) FE-3 under `security-hold/{tenant}/{case}/` are written through the same writer and carry the same lock, under decision 31 of 0128 (the owner's answer of 2026-11-30, "0128 O14: (a)"). FE-3 keeps its own records, and its release paths clear the lock through the same interface before they delete a copy, so `Releaser` still has no path to a security-hold copy. The interface that only the escrow store asserts is the one both writers use.
 
 ### LH-6 One escrow store
 
