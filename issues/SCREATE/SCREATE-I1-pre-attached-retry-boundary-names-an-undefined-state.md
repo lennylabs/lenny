@@ -15,7 +15,7 @@ legacy: F-6.2.33
 
 ## Evidence
 
-- The §6.2 diagram and the `Sandbox.status.phase` enum define no `attached` phase, and `pkg/sandbox/state/state.go` defines no `attached` constant.
+- The §6.2 diagram and the `AgentPod.status.phase` enum define no `attached` phase, and `pkg/sandbox/state/state.go` defines no `attached` constant.
 - `spec/06_warm-pod-model.md` and `spec/07_session-lifecycle.md` still use the boundary, checked on 2026-11-30.
 - BUILD-GAPS F-6.2.33 records the defect, filed from proposal 0085 on 2026-10-29.
 - Change 0190 (start and resume retries) edits the §6.2 **Pre-attached failure retry policy:** paragraph and does not restate the boundary.
