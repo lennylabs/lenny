@@ -60,7 +60,7 @@ packages:
     - package: cmd/lenny-token-service
       count: 87
     - package: cmd/lenny-webhook
-      count: 2
+      count: 3
     - package: cmd/openapi-to-mcp
       count: 3
     - package: cmd/runtimes/echo-concurrent
