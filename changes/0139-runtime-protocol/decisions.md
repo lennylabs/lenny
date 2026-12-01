@@ -2,7 +2,7 @@
 
 ## Open decisions
 
-The M3 readiness review of 2026-11-19 raised O14 to O22, and its second pass raised O23 at the request of change 0119. Revision 15 raised O24 on 2026-11-23, which the owner settled the same day as D13 and D14. O1 to O13 are settled and sit under "Decisions", in "Settled open decisions O1 to O13".
+The M3 readiness review of 2026-11-19 raised O14 to O22, and its second pass raised O23 at the request of change 0119. Revision 15 raised O24 on 2026-11-23, which the owner settled the same day as D13 and D14. Revision 25 raised O25 and O26 on 2026-11-30 from question RP-11 of the decision document "Retiring the gateway-runtime remediation plan", on which the owner answered "RP-11: ok" to carrying the lane's tier as an open decision of this change that recommends (c). O1 to O13 are settled and sit under "Decisions", in "Settled open decisions O1 to O13".
 
 **O14. Whether one session's handshake may decide claims for a whole pod set. Open.**
 
@@ -102,6 +102,26 @@ The same review's pass over 0140 restated D23, the "RV-2" paragraph, the Terms r
 - (b) Keep the renames, and amend "Successor stubs" in `spec/conventions.md` to allow a rename through the anchor-redirect map.
 
 **Recommendation: (a).** A rename has no lasting effect once the sections are successor stubs, and it would touch annotations that the area change replaces. The matching decision is open decision 5 of [`0119-agent-runtimes-only`](../0119-agent-runtimes-only/decisions.md), which owns the renames. It blocks the §5.2 and §4.7.9 rows of 0139.S1. (raised by the M3 readiness review, 2026-11-19; requested by change 0119; mirrors 0119 open decision 5)
+
+**O25. The tier of the host-conformance lane. Open.**
+
+Step R8 of `gateway-runtime-comms-remediation.md`, "Reciprocal host-conformance battery", asked for a lane that tests Lenny's own adapter host, booted from the pod the chart renders, against what a runtime expects of it, and its D6 asked which tier runs the lane. Today's conformance harness, `cmd/lenny-compliance`, synthesizes the host and writes the manifest itself (`cmd/lenny-compliance/full.go`), so it tests a runtime against a fake host. "RP-8" reworks the runtime-side suite and names no host lane. Only `e2e_kind` boots the rendered pod specification, and it runs in no gate; `component` runs in the gate but approximates the pod's volumes, UIDs, supervisor, and slots. The owner answered "RP-11: ok" on 2026-11-30 to carrying the question here.
+
+- (a) `component`: the gate runs it on every branch, against an approximation of the pod.
+- (b) `conformance`: the lane joins the runtime-side suite's tier.
+- (c) `e2e_kind`: the lane boots the pod the chart renders, with the slot containers of [0145.S1](../0145-session-isolation/steps.md#steps), and runs outside the gate.
+- (d) Measure the cost and the fidelity of each tier in the step, and choose then.
+
+**Recommendation: (c)**, with the battery written as a library so that a reduced `component` run can be added later. Only the rendered pod exercises the host a runtime meets, which is the purpose of the lane. It blocks the step that builds the lane, 0139.S1 under "RP-8" **Host lane.**. (raised on 2026-11-30 from question RP-11 of the decision document "Retiring the gateway-runtime remediation plan", the remediation plan's D6)
+
+**O26. Whether a third-party runtime adapter is still supported after 0118. Open.**
+
+§15.4, "Bind attempt token contract", states that the slot-bind rules of §4.7.1 are "normative for a third-party adapter", and issue CHGWPOD-I20 records that no harness runs them against an adapter other than Lenny's own. Under [`0118-agent-pod-layout`](../0118-agent-pod-layout/change.md) the controller renders every agent pod with Lenny's `lenny-adapter` container, and this change's records do not state whether a pool, a runtime, or a chart value can still name another adapter. Whether a third-party adapter is possible after 0118 has not been verified.
+
+- (a) A third-party adapter is not supported. §15.4 drops the sentence that makes the contract normative for one, the contract stays the statement of Lenny's own adapter, and CHGWPOD-I20 closes as that deletion.
+- (b) A third-party adapter is supported. A contract harness drives the slot-bind rules of §4.7.1 over gRPC against an adapter binary, and CHGWPOD-I20 closes with it.
+
+**Recommendation: (a)** **[design]**, provided the step confirms that no pool, runtime, or chart value lets an operator replace the adapter container. The pod blueprint of 0118 renders the adapter with the platform's other containers, and a harness for an adapter that no deployment can run tests nothing a deployer meets. It blocks the §15.4 row of "Specification changes" and the closing of CHGWPOD-I20, in 0139.S1. (raised on 2026-11-30 from question RP-11 of the decision document "Retiring the gateway-runtime remediation plan")
 
 ## Decisions
 

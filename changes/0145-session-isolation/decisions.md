@@ -2,7 +2,7 @@
 
 ## Open decisions
 
-The M3 readiness review of 2026-11-19 raised O14 to O24, and its second pass raised O25 to O27 at the request of other changes. O2 to O13 are settled and sit under "Decisions", in "Settled open decisions O2 to O13". The owner settled O17, O18, O22, and O24 on 2026-11-20 (D40 to D43), and O15 on 2026-11-30 (D44), and they sit in "Settled open decisions of the M3 readiness review". Recording D44 raised O28 and O29.
+The M3 readiness review of 2026-11-19 raised O14 to O24, and its second pass raised O25 to O27 at the request of other changes. O2 to O13 are settled and sit under "Decisions", in "Settled open decisions O2 to O13". The owner settled O17, O18, O22, and O24 on 2026-11-20 (D40 to D43), and O15 on 2026-11-30 (D44), and they sit in "Settled open decisions of the M3 readiness review". Recording D44 raised O28 and O29. The owner settled O29 on 2026-11-30 (D46), and it sits in "Questions settled on the decision document on the remediation plan".
 
 **O14. When a pod that holds a dead slot runs the pod-wide scrub and retires. Open.**
 
@@ -97,16 +97,6 @@ D44 settles O15 as (a), whose recommendation states that the result of SI-9's de
 
 **Recommendation: (a).** It keeps one writer for each status subresource, as §4.6.3 states, and uses the gateway-written columns of the mirror that D38 already extends. It blocks the report of the detection in 0145.S4 and the `e2e_kind` test of later pods rendered after the detection. (raised while recording D44, 2026-11-30)
 
-**O29. How the `AdapterTerminating` consumer of 0145.S1 takes the target states of 0146.S1's §10.1.4 edit, which lands after it. Open.**
-
-D44 has 0145.S1 consume `AdapterTerminating` with the target states of 0146.S1's edit of [§10.1.4](../../spec/10_gateway-internals.md#1014-coordinator-loss-detection-and-hold-state). [0146.S1](../0146-session-lifecycle/steps.md#steps) depends on 0145.S3 for part of it, and 0145.S3 depends on 0145.S1, so 0145.S1 lands first, and an edge from 0145.S1 to 0146.S1 closes a cycle. Today's §10.1.4 moves the session from `resuming` to `resume_pending` or to `awaiting_client_action`. The state table of [`0146-session-lifecycle`](../0146-session-lifecycle/change.md) keeps both states and adds `blocked` under a paused ancestor when the retries run out, and 0146.S1's records do not name the consumer.
-
-- (a) 0145.S1 builds the consumer with today's §10.1.4 transitions, and 0146.S1, which restates the states, carries the consumer's transitions to its states; 0146.S1's entry and its §10.1.4 row state it.
-- (b) 0145.S1 builds the consumer without the `AdapterTerminating` transitions, and 0146.S1 adds them on its states.
-- (c) The `AdapterTerminating` part of 0145.S1 waits for 0146.S1 as `0146.S1 (part)`, and 0146.S1's edge to 0145.S3 is narrowed so that no cycle forms.
-
-**Recommendation: (a).** The gateway learns of a hold timeout from the first step that consumes the stream, which F-10.1.20 asks for, and 0146.S1 already converts every transition it restates. It blocks the `AdapterTerminating` part of 0145.S1 and the text of 0146.S1. The other change is [`0146-session-lifecycle`](../0146-session-lifecycle/steps.md#steps). (raised while recording D44, 2026-11-30)
-
 ## Decisions
 
 | # | Question | Owner's answer | Applied in |
@@ -154,7 +144,10 @@ D44 has 0145.S1 consume `AdapterTerminating` with the target states of 0146.S1's
 | D41 | Whether a process that escapes a `prestage` run can reach the next session (O18, 2026-11-20). | (a): an attested End after every `prestage` run before the slot accepts a bind, and `launch` refused after `prestage` until that End. | O18, SI-3, SIR-13 in a later revision |
 | D42 | What keeps another container from taking a slot's `CH-SUPERVISE` name in nonce-only mode (O22, 2026-11-20). | (b), the page's option (a): the adapter fails the whole pod when it cannot bind any slot's name at start. | O22, SI-2 in a later revision |
 | D43 | From which run in a slot the adapter treats broker replies as untrusted (O24, 2026-11-20). | (a): from the first worker run in the slot, `prestage` included. | O24, SIR-22 in a later revision |
-| D44 | Which step builds the gateway's `CH-ADAPTEREVENTS` consumer and the gateway half of dead slots (O15, 2026-11-30). | "Ok" to "(a) 0145.S1, with the hold-state, `AdapterTerminating`, §28.5.2, and metrics rules added": 0145.S1 builds the consumer and all of D38. It also states and builds the hold state entered only on coordinator loss and pod-scoped on a pod with several slots, one stream per pod with reconnect arbitration against `REG-COORDLEASE`, the gateway's consumption of `AdapterTerminating`, the delivery guarantee and the overflow drop of §28.5.2, and the adapter metrics endpoint with the metric renames of NAMING-I1. 0145.S6 keeps D36, D37, and D39. | O15, SI-4, 0145.S1, 0145.S6 |
+| D44 | Which step builds the gateway's `CH-ADAPTEREVENTS` consumer and the gateway half of dead slots (O15, 2026-11-30). | "Ok" to "(a) 0145.S1, with the hold-state, `AdapterTerminating`, §28.5.2, and metrics rules added": 0145.S1 builds the consumer and all of D38. It also states and builds the hold state entered only on coordinator loss and pod-scoped on a pod with several slots, one stream per pod with reconnect arbitration against `REG-COORDLEASE`, the gateway's consumption of `AdapterTerminating`, the delivery guarantee and the overflow drop of §28.5.2, and the adapter metrics endpoint with the metric renames of NAMING-I1. 0145.S6 keeps D36, D37, and D39. The owner kept the consumer in 0145.S1 rather than in a change of its own (RP-13, 2026-11-30, "RP-13: (a)"). | O15, RP-13, SI-4, 0145.S1, 0145.S6 |
+| D45 | Whether pinned idle pods get a per-pool bound beyond `maxWarm` and an idle timeout (RP-7, 2026-11-30). | "RP-7: (b)": both are dropped. 0145.S6 deletes the sentence of §5.2 **Pinned idle inventory.** that calls them future work. A runtime process serves one session (D4), every runtime launches at bind (D15), no process outlives its session (D37), and [0118.S2](../0118-agent-pod-layout/steps.md#steps) removes pre-launched runtimes, so a pinned idle pod holds no runtime process its tenant could reuse. | RP-7, 0145.S6, "Specification changes" (§5.2) |
+| D46 | How the `AdapterTerminating` consumer of 0145.S1 takes the target states of 0146.S1's §10.1.4 edit (O29, 2026-11-30). | "RP-17: ok", option (a): 0145.S1 builds the consumer with today's §10.1.4 transitions, and [0146.S1](../0146-session-lifecycle/steps.md#steps), which restates the states, converts them to its states. | O29, SI-4, SIR-47, 0145.S1, 0146.S1 |
+| D47 | Whether the wording that revision 23 wrote for the rules D44 approved stands (2026-11-30). | "0145: ok". The owner accepted the statements of "SI-4" that revision 23 marked **[design]** without review: the pod serves one `CH-ADAPTEREVENTS` stream, which only a replica holding the `REG-COORDLEASE` lease of a session bound to the pod opens; the stream's holder consumes every event of the pod; a replica ends the stream in order by half-closing it; and the adapter enters hold state only when the stream ends without an orderly close. Their **[design]** tags stay, because the tag marks what the design requires. | D44, SI-4, SIR-45, SIR-46 |
 
 **Gateway seam operations (0117, decision 8).** Settled by the owner on 2026-11-17 in [0117](../0117-gateway-package-layout/decisions.md), which raised the conflict between its seam interface page and this change: a member change that removes, reshapes, or adds a mechanism behind a gateway seam operation edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` in the step that changes the mechanism. In this change that is 0145.S1 for `GWSEAM-InspectForRecycle`, which serves the pod's recorded slot count (SIR-16), and for `GWSEAM-RecordLeak`, which records a dead slot (D38, D44), and 0145.S6 for the pod recycle operations, whose entries in `steps.md` name the operations. D44 places `GWSEAM-RecordLeak` in 0145.S1.
 
@@ -220,11 +213,13 @@ The owner settled O17, O18, O22, and O24 on the M3 readiness decision page, and 
 
 1. The adapter enters hold state only on the loss of its coordinator, and an ordinary end of the stream, such as a gateway replica's close during a rolling restart, does not enter it. Today `pkg/adapter/adapterevents.go` enters hold state through `onCoordinatorChannelClosed` on every close of the stream while a session is live. On a pod with several slots the hold is pod-scoped. The §10.1.4 entry condition is corrected to match.
 2. The pod serves one stream, and a replica that opens a second is refused with `FailedPrecondition`, as `pkg/adapter/adapterevents.go` does today. Which replica holds the stream, and which reconnects after it ends, is arbitrated against `REG-COORDLEASE`.
-3. The gateway consumes `AdapterTerminating`, which closes the gateway half of BUILD-GAPS F-10.1.20, and moves each named session to the target states of 0146.S1's §10.1.4 edit. How that consumer takes states that land after it is O29.
+3. The gateway consumes `AdapterTerminating`, which closes the gateway half of BUILD-GAPS F-10.1.20, and moves each named session to the target states of 0146.S1's §10.1.4 edit. How that consumer takes states that land after it is O29, which D46 settles.
 4. §28.5.2 states normatively the delivery guarantee of the stream and the drop of an event when the adapter's buffer of 64 events (`controlEventBuffer` in `pkg/adapter/adapterevents.go`) is full.
 5. The adapter serves a metrics endpoint, and the two metrics that count `CH-ADAPTEREVENTS` events take the channel's identifier, as NAMING-I1 records and the metric half of the naming law's N4 requires. The step retires `TestControlEventDroppedWhenNoStream_spec_4_7` in `pkg/adapter/adapterevents_test.go`.
 
 The options not taken were (b), the adapter reporting a failed release as `leaked` until 0145.S6, and (c), 0139.S1 building the consumer. Which record carries the result of SI-9's detection to the controller, against the field ownership of §4.6.3, is O28.
+
+**Note on D44: the consumer stays in 0145.S1 (RP-13, 2026-11-30).** After RP-1 set the rule that a change covers one topic, question RP-13 of the same decision document asked whether the `CH-ADAPTEREVENTS` consumer should become a change of its own that lands before 0145.S1, with 0145.S1 keeping only D38. The options were (a) keep RP-4's answer, with the consumer in 0145.S1, and (b) a change of its own. The recommendation was (a), because RP-4 was settled and the rework is the same either way, with (b) only if the owner wanted RP-1 applied strictly here. The owner answered "RP-13: (a)". The consumer and its rules stay in 0145.S1 as D44 states.
 
 **O17. How 0145.S1 is ordered against 0118.S4, which renders the per-slot volumes. Settled 2026-11-20: (a) (D40).**
 
@@ -272,3 +267,31 @@ SIR-22 and **The pinned root (SIR-22).** of "SI-5" start the distrust at "the fi
 **Recommendation: (a).** The checks exist already, and (a) removes a trust assumption that `prestage` does not meet. It blocks 0145.S2 (SIR-22 and the pinned root) and the contribution rules of 0131. The other change is [`0131-incremental-checkpoint`](../0131-incremental-checkpoint/decisions.md), whose open D24 decides the same trust point together with the seeding of the file index. (raised by the M3 readiness review, 2026-11-19; sources: checkpoint-workspace-C11)
 
 **Settled 2026-11-20: (a)** (D43), question PR-A7 of the M3 readiness decision page, whose option (a) is this option (a). The trust point moves to the first worker run in the slot, `prestage` included. The adapter records the pinned root before that run, and the contribution's reads and the restore at bind use the descriptor checks of SIR-21 and IC S6 under distrust. O11 of [`0153-workspace-materialization`](../0153-workspace-materialization/decisions.md) and the trust-point half of D24 of [`0131-incremental-checkpoint`](../0131-incremental-checkpoint/decisions.md) record the same answer; the seeding half of 0131's D24 stays open there. The option not taken was (b), keeping SIR-22 as written with the residual risk stated in 0131.
+
+### Questions settled on the decision document on the remediation plan
+
+The owner settled these on 2026-11-30 on the decision document "Retiring the gateway-runtime remediation plan". Each entry keeps its options and its recommendation, and states the answer.
+
+**O29. How the `AdapterTerminating` consumer of 0145.S1 takes the target states of 0146.S1's §10.1.4 edit, which lands after it. Settled 2026-11-30: (a) (D46).**
+
+D44 has 0145.S1 consume `AdapterTerminating` with the target states of 0146.S1's edit of [§10.1.4](../../spec/10_gateway-internals.md#1014-coordinator-loss-detection-and-hold-state). [0146.S1](../0146-session-lifecycle/steps.md#steps) depends on 0145.S3 for part of it, and 0145.S3 depends on 0145.S1, so 0145.S1 lands first, and an edge from 0145.S1 to 0146.S1 closes a cycle. Today's §10.1.4 moves the session from `resuming` to `resume_pending` or to `awaiting_client_action`. The state table of [`0146-session-lifecycle`](../0146-session-lifecycle/change.md) keeps both states and adds `blocked` under a paused ancestor when the retries run out, and 0146.S1's records do not name the consumer.
+
+- (a) 0145.S1 builds the consumer with today's §10.1.4 transitions, and 0146.S1, which restates the states, carries the consumer's transitions to its states; 0146.S1's entry and its §10.1.4 row state it.
+- (b) 0145.S1 builds the consumer without the `AdapterTerminating` transitions, and 0146.S1 adds them on its states.
+- (c) The `AdapterTerminating` part of 0145.S1 waits for 0146.S1 as `0146.S1 (part)`, and 0146.S1's edge to 0145.S3 is narrowed so that no cycle forms.
+
+**Recommendation: (a).** The gateway learns of a hold timeout from the first step that consumes the stream, which F-10.1.20 asks for, and 0146.S1 already converts every transition it restates. It blocks the `AdapterTerminating` part of 0145.S1 and the text of 0146.S1. The other change is [`0146-session-lifecycle`](../0146-session-lifecycle/steps.md#steps). (raised while recording D44, 2026-11-30)
+
+**Settled 2026-11-30: (a)** (D46), question RP-17 of the decision document, on which the owner answered "RP-17: ok" to the recommendation "(a) 0145.S1 uses today's transitions and 0146.S1 converts them". 0145.S1 builds the consumer with today's §10.1.4 transitions: a session that `AdapterTerminating` names moves from `resuming` to `resume_pending` or to `awaiting_client_action`, as today's text states. 0145.S1 takes no edge to 0146.S1. [0146.S1](../0146-session-lifecycle/steps.md#steps), which restates the states, converts the consumer's transitions to its states, including `blocked` under a paused ancestor, and its entry, its §10.1.4 row, and its tests state the conversion. The options not taken were (b), a consumer without the `AdapterTerminating` transitions until 0146.S1, and (c), a partial edge from 0145.S1 to 0146.S1.
+
+**RP-7. Whether pinned idle pods get a per-pool bound beyond `maxWarm` and an idle timeout. Settled 2026-11-30: (b) (D45).**
+
+A recycled pod keeps its tenant label, so only that tenant can claim it. The owner's option C of 2026-09-30, recorded only in `gateway-runtime-comms-remediation.md`, proposed a per-pool bound on pinned idle pods beyond `maxWarm` and an idle timeout for them, so that a kept runtime process could serve its tenant again. Today `pkg/controller/warmpool/pinned.go` marks those pods and keeps at most `maxWarm` minus the warm target, and §5.2 **Pinned idle inventory.** calls the bound and the timeout "future work". No change carried them.
+
+- (a) Design the bound and the timeout in [0137.S2](../0137-pod-lifecycle-controller/steps.md#steps).
+- (b) Drop them, and delete the "future work" sentence of §5.2 in 0145.S6.
+- (c) Drop them, and also drain a pinned pod when its reserved hold ends.
+
+**Recommendation: (b).** The bound and the timeout are no longer needed. D4 makes a runtime process serve one session, D37 lets no process outlive its session, and [0118.S2](../0118-agent-pod-layout/steps.md#steps) removes pre-launched runtimes, so a pinned idle pod offers its tenant no start-up advantage, only the tenant restriction, which [0121 decision 11](../0121-billing-resource-attribution/decisions.md) bills as `shared_pinned`.
+
+**Settled 2026-11-30: (b)** (D45), in the owner's words "RP-7: (b)". 0145.S6 deletes the sentence "A per-pool bound on pinned idle pods beyond `maxWarm` and an idle timeout for pinned pods are future work." from §5.2 **Pinned idle inventory.**, with D4, D15, and D37 and 0118.S2's removal of pre-launched runtimes as the reason. The rest of the paragraph, including "A pinned idle pod has no idle timeout of its own." and the paths by which such a pod leaves inventory, stands. The options not taken were (a), a design in 0137.S2, and (c), a drain at the end of the reserved hold.
