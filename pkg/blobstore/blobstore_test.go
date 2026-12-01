@@ -948,3 +948,31 @@ func TestTenantScopedDeleteByTenantRestrictsToBoundTenant(t *testing.T) {
 		t.Errorf("globex blob survived unscoped tenant delete: got %v", err)
 	}
 }
+
+// TestSessionObjectTypesNamesEveryObjectTypeOnce checks that the list a
+// per-session sweep walks names each object type that IsValidObjectType
+// accepts exactly once, so a sweep that lists each type's session prefix
+// leaves no object class behind.
+//
+// spec: §12.5 (Artifact Store), §12.8 (Compliance Interfaces)
+func TestSessionObjectTypesNamesEveryObjectTypeOnce(t *testing.T) {
+	seen := map[blobstore.ObjectType]bool{}
+	for _, ot := range blobstore.SessionObjectTypes() {
+		if !blobstore.IsValidObjectType(ot) {
+			t.Errorf("SessionObjectTypes lists %q, which IsValidObjectType rejects", ot)
+		}
+		if seen[ot] {
+			t.Errorf("SessionObjectTypes lists %q twice", ot)
+		}
+		seen[ot] = true
+	}
+	for _, ot := range []blobstore.ObjectType{
+		blobstore.ObjectTypeWorkspace, blobstore.ObjectTypeCheckpoint, blobstore.ObjectTypeTranscript,
+		blobstore.ObjectTypeUpload, blobstore.ObjectTypeEviction, blobstore.ObjectTypeExport,
+		blobstore.ObjectTypeSessionLog,
+	} {
+		if !seen[ot] {
+			t.Errorf("SessionObjectTypes leaves out %q", ot)
+		}
+	}
+}

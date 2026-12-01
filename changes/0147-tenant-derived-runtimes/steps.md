@@ -56,7 +56,7 @@ Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this st
 
 The template copy and its propagation, `ownedOverlays`, the readers of `lenny.dev/served`, the bounds with the base-rollout exemption, the PoolScalingController clamp, tenant operations, and tenant suspension and deletion.
 
-It needs 0147.S2 for the pod path, 0147.S4 for the records, and [0127.S9](../0127-egress-and-git/steps.md#steps) (EG-9) for `ownerTenantId` with the label rule. The `placement.offering`, `placement.region`, and `placement.reservedOverlay` rows of the template copy land with the pool `placement` block in [0136.S5](../0136-placement/steps.md#steps), which depends on this step through 0136.S4.
+It needs 0147.S2 for the pod path, 0147.S4 for the records, and [0127.S9](../0127-egress-and-git/steps.md#steps) (EG-9) for `ownerTenantId` with the label rule. The `placement.offering` and `placement.reservedOverlay` rows of the template copy land with the pool `placement` block in [0136.S5](../0136-placement/steps.md#steps), which depends on this step through 0136.S4.
 
 ### 0147.S6 Repository folders
 - status: Planned

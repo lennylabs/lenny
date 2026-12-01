@@ -58,9 +58,9 @@ packages:
     - package: cmd/lenny-tier-promote
       count: 1
     - package: cmd/lenny-token-service
-      count: 87
+      count: 90
     - package: cmd/lenny-webhook
-      count: 2
+      count: 6
     - package: cmd/openapi-to-mcp
       count: 3
     - package: cmd/runtimes/echo-concurrent
@@ -212,13 +212,13 @@ packages:
     - package: pkg/billing/usagestore/pgstore
       count: 6
     - package: pkg/blobstore
-      count: 109
+      count: 111
     - package: pkg/blobstore/artifactcatalog
       count: 20
     - package: pkg/blobstore/azureblob
       count: 37
     - package: pkg/blobstore/cataloging
-      count: 52
+      count: 60
     - package: pkg/blobstore/gcs
       count: 37
     - package: pkg/blobstore/miniostore
@@ -680,7 +680,7 @@ packages:
     - package: pkg/ops/conventions
       count: 9
     - package: pkg/ops/coordination
-      count: 46
+      count: 51
     - package: pkg/ops/coordination/pgstore
       count: 16
     - package: pkg/ops/coordination/redisstore
@@ -1010,7 +1010,7 @@ packages:
     - package: tests/component/controllers
       count: 56
     - package: tests/component/coordination
-      count: 22
+      count: 24
     - package: tests/component/embedded
       count: 5
     - package: tests/component/evalaggregates
@@ -1072,7 +1072,7 @@ packages:
     - package: tests/component/storagequota
       count: 1
     - package: tests/component/stores
-      count: 333
+      count: 335
     - package: tests/component/tenantsalt
       count: 4
     - package: tests/component/tokenproperties

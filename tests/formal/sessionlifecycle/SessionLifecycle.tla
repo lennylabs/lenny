@@ -43,6 +43,8 @@ CONSTANTS
   RootOpes,       \* the root's onParentEnd values in play: a nonempty subset of {"close_all", "let_finish"}
   WithExpiry,     \* whether the expiry timers of SL-10 fire (Expire); FALSE narrows a configuration to other concerns
   WithSessionAge, \* whether maxSessionAge may expire a running or idle session (AgeOut) when WithExpiry is FALSE
+  WithAcaExpiry,  \* whether maxAwaitingClientActionSeconds may expire a session in awaiting_client_action whose clock runs (AcaOut) when WithExpiry is FALSE
+  WithSuspendExpiry, \* whether maxSuspendedSessionSeconds may expire a suspended or blocked session (SuspendOut) when WithExpiry is FALSE
   TrackActor      \* whether the state records the actor of the last step, which OnlyRootClientLifts reads
 
 (***************************************************************************)
@@ -79,8 +81,9 @@ Exists(x)  == x # "absent"
 NonTerm(x) == Exists(x) /\ ~Term(x)
 
 \* The states the concurrency caps count, and a paused session that holds its pod
-\* (SLR-12, decision 9 of 0175, which settles SL-Q3 of 0146).
-CountedRow(r) == r.st \in {"starting", "running", "idle"} \cup Recovering \cup {ACA}
+\* (SLR-12, decision 9 of 0175, which settles SL-Q3 of 0146).  awaiting_client_action holds no
+\* place (decision 22 of 0175, which settled O16 after counterexample R9).
+CountedRow(r) == r.st \in {"starting", "running", "idle"} \cup Recovering
                  \/ (r.st \in Paused /\ r.pod)
 
 (***************************************************************************)
@@ -436,11 +439,18 @@ LiftTo(r, keepNotice) ==
             !.ret = "none", !.frz = (r.sreq # "none"), !.nt = IF keepNotice THEN r.nt ELSE "none",
             !.ev = IF "rc" \in r.ev THEN (r.ev \ {"rc"}) \cup {"wake"} ELSE r.ev]
 
-\* Resume admission of a lift: none for a return to dormant, the caps for a return to
-\* awaiting_client_action, and the caps unless the session holds its pod otherwise (L57, L60).
-LiftAdmit(r) == IF r.ret = "dormant" THEN TRUE
-                ELSE IF r.ret \in AcaRets THEN Admit
+\* Resume admission of a lift: none for a return to dormant or to awaiting_client_action, which
+\* hold no place (decision 22 of 0175), and the caps unless the session holds its pod otherwise
+\* (L57, L60).
+LiftAdmit(r) == IF r.ret = "dormant" \/ r.ret \in AcaRets THEN TRUE
                 ELSE AdmitRow(r)
+
+\* Resume admission of a lift by a message of the root's client: a session that returns to
+\* awaiting_client_action moves on to resume_pending with the message, which passes resume
+\* admission, the caps included (decision 22 of 0175), unless an external limit's request of its
+\* own holds the message there.  A message that admission refuses changes nothing.
+MsgLiftAdmit(r) == IF r.ret \in AcaRets /\ r.sreq # "external_limit" THEN Admit
+                   ELSE LiftAdmit(r)
 
 \* The lift of s in f, with the awaiting_client_action child event that a session whose retries
 \* ran out under a paused ancestor sends at its return (SL-8).
@@ -480,13 +490,15 @@ RootSuspend(s) ==
 
 \* POST /v1/sessions/{id}/resume (SL-2, SL-4): from suspended (an external limit with
 \* acknowledgeExternalLimit: true), from blocked with no paused ancestor left, or from
-\* awaiting_client_action; or the requested suspension of a recovering session is cleared.
+\* awaiting_client_action through resume admission, the caps included, and otherwise refused with
+\* 429 QUOTA_EXCEEDED, which changes nothing (decision 22 of 0175); or the requested suspension of
+\* a recovering session is cleared.
 RootResume(s) ==
   /\ NPA(s) = None
   /\ ~ClosingAnc(s)
   /\ \/ /\ ss[s].st \in Paused /\ LiftAdmit(ss[s])
         /\ ss' = LiftIn(ss, s, TRUE)
-     \/ /\ ss[s].st = ACA
+     \/ /\ ss[s].st = ACA /\ Admit
         /\ ss' = [ss EXCEPT ![s].st = "resume_pending", ![s].sreq = "none", ![s].frz = FALSE]
      \/ /\ ss[s].st \in Recovering /\ ss[s].sreq # "none"
         /\ ss' = [ss EXCEPT ![s].sreq = "none", ![s].frz = FALSE]
@@ -501,11 +513,11 @@ RootMsg(s) ==
         /\ ss' = [ss EXCEPT ![s].st = "running", ![s].ev = {}]
      \/ /\ ss[s].st = "dormant" /\ Admit
         /\ ss' = [ss EXCEPT ![s].st = "resume_pending", ![s].ev = @ \cup {"wake"}]
-     \/ /\ ss[s].st \in Paused /\ ss[s].cause # "external_limit" /\ LiftAdmit(ss[s])
+     \/ /\ ss[s].st \in Paused /\ ss[s].cause # "external_limit" /\ MsgLiftAdmit(ss[s])
         /\ ss' = MsgLiftIn(ss, s)
      \/ /\ ss[s].st = "suspended" /\ ss[s].cause # "external_limit"
         /\ ss' = [ss EXCEPT ![s].ev = @ \cup {"rc"}]
-     \/ /\ ss[s].st = ACA /\ ss[s].sreq # "external_limit"
+     \/ /\ ss[s].st = ACA /\ ss[s].sreq # "external_limit" /\ Admit
         /\ ss' = [ss EXCEPT ![s].st = "resume_pending", ![s].sreq = "none", ![s].frz = FALSE,
                             ![s].ev = @ \cup {"wake"}]
      \* Held: an external limit, a recovering or starting session.  A message that resume
@@ -544,7 +556,9 @@ ParentSend(c) ==
         /\ ss' = [ss EXCEPT ![c].st = "running", ![c].ev = {}]
      \/ /\ ss[c].st = "dormant" /\ Admit
         /\ ss' = [ss EXCEPT ![c].st = "resume_pending", ![c].ev = @ \cup {"wake"}]
-     \/ /\ ss[c].st = ACA /\ ss[c].sreq # "external_limit"
+     \* A message to a child in awaiting_client_action passes resume admission, and one that the
+     \* caps refuse is answered 429 and changes nothing (decision 22 of 0175).
+     \/ /\ ss[c].st = ACA /\ ss[c].sreq # "external_limit" /\ Admit
         /\ ss' = [ss EXCEPT ![c].st = "resume_pending", ![c].ev = @ \cup {"wake"}]
      \* Held: a paused, recovering, or starting child, a refused admission, an external limit.
      \/ /\ \/ ss[c].st \in Paused \cup Recovering \cup {"starting"}
@@ -657,7 +671,7 @@ Backlog(s) ==
   /\ ss[s].st = "suspended" /\ ss[s].cause # "external_limit" /\ "rc" \in ss[s].ev
   /\ NPA(s) = None
   /\ ~ClosingAnc(s)
-  /\ LiftAdmit(ss[s])
+  /\ MsgLiftAdmit(ss[s])
   /\ ss' = MsgLiftIn(ss, s)
   /\ UNCHANGED n
 
@@ -720,6 +734,29 @@ Expire(s, why) ==
 AgeOut(s) ==
   /\ WithSessionAge
   /\ ss[s].st \in {"running", "idle"}
+  /\ ss' = FinishIn(ss, s, "expired", TRUE, ExpiryKind)
+  /\ UNCHANGED n
+
+\* maxAwaitingClientActionSeconds expires a session in awaiting_client_action whose clock runs (SL-10
+\* "Timers").  With WithAcaExpiry it is a step of its own, which FairSpecWake makes weakly fair
+\* (decision 22 of 0175, which settled O16 after counterexample R9).
+AcaOut(s) ==
+  /\ WithAcaExpiry
+  /\ ss[s].st = ACA /\ ~ss[s].frz
+  /\ ss' = FinishIn(ss, s, "expired", TRUE, ExpiryKind)
+  /\ UNCHANGED n
+
+\* maxSuspendedSessionSeconds expires a suspended or blocked session, with or without its pod (SL-10
+\* "Timers").  With WithSuspendExpiry it is a step of its own, which FairSpecWake makes weakly fair, so
+\* paused sessions that keep their pods do not hold the cap's places for ever (decision 23 of 0175,
+\* which settled O18 after counterexample R10).  An end while paused closes the subtree (decision 7).
+\* The timer also runs in dormant and while a session carries suspension_requested; the step leaves
+\* those out, because a dormant session holds no place, and its own expiry would discharge L6 for
+\* it without a wake, and a session that carries the request holds no place in
+\* awaiting_client_action and leaves the recovering states by RetriesOut.
+SuspendOut(s) ==
+  /\ WithSuspendExpiry
+  /\ ss[s].st \in Paused
   /\ ss' = FinishIn(ss, s, "expired", TRUE, ExpiryKind)
   /\ UNCHANGED n
 
@@ -787,7 +824,7 @@ GatewayStep(s) ==
   \/ StartCommit(s) \/ Deliver(s) \/ IdleClock(s) \/ WakeDormant(s) \/ PodLoss(s)
   \/ PodRelease(s) \/ RestoreStart(s) \/ RestoreCommit(s) \/ RetriesOut(s) \/ Repoint(s)
   \/ AncestorLive(s) \/ Unfreeze(s) \/ Sweep(s) \/ SweepStamp(s) \/ ExtLimit(s)
-  \/ (\E w \in Why : Expire(s, w)) \/ AgeOut(s) \/ Fail(s)
+  \/ (\E w \in Why : Expire(s, w)) \/ AgeOut(s) \/ AcaOut(s) \/ SuspendOut(s) \/ Fail(s)
   \/ Cascade(s) \/ CascadeTimeout(s)
 
 Next ==
@@ -828,7 +865,12 @@ FairSpec ==
 \* FairSpec with strong fairness of backlog resume and of the wake of a dormant session, which
 \* L6 needs, weak fairness of the tree resume's end of a frozen interval, which L7 needs, and weak
 \* fairness of AgeOut, which stands for the bound maxSessionAge puts on the sessions that hold the
-\* cap's places, so that L3 and L6 can rely on room returning (decision 20 of 0175).
+\* cap's places, so that L3 and L6 can rely on room returning (decision 20 of 0175).  Under
+\* decision 22 of 0175 it also assumes weak fairness of RetriesOut, which stands for the bounds
+\* that maxResumeWindowSeconds and the resuming watchdog put on resume_pending and resuming, and
+\* of AcaOut, the expiry by maxAwaitingClientActionSeconds of a session whose clock runs.  Under
+\* decision 23 of 0175 it also assumes weak fairness of SuspendOut, the expiry by
+\* maxSuspendedSessionSeconds of a suspended or blocked session.
 \* The configurations of the cascade use FairSpec, whose fewer fairness conditions keep TLC's
 \* liveness check short.
 FairSpecWake ==
@@ -837,6 +879,84 @@ FairSpecWake ==
                   /\ SF_vars(WakeDormant(s) /\ by' = Actor("gateway"))
                   /\ WF_vars(Unfreeze(s) /\ by' = Actor("gateway"))
                   /\ WF_vars(AgeOut(s) /\ by' = Actor("gateway"))
+                  /\ WF_vars(RetriesOut(s) /\ by' = Actor("gateway"))
+                  /\ WF_vars(AcaOut(s) /\ by' = Actor("gateway"))
+                  /\ WF_vars(SuspendOut(s) /\ by' = Actor("gateway"))
+
+(***************************************************************************)
+(* The fairness of each liveness property (decision 21 of 0175, which     *)
+(* settled O17).  Each formula keeps only the conditions of FairSpec or   *)
+(* FairSpecWake that the property's argument uses, so a behavior of the   *)
+(* full specification satisfies it, and a property that holds under it    *)
+(* holds under the full one.  TLC's liveness check searches the behavior  *)
+(* graph's components against every condition, so fewer conditions check  *)
+(* faster.  README.md states the argument for each set.                   *)
+(*                                                                         *)
+(* NonRoot: the sessions other than the root the root's client created.   *)
+(* That root never has a parent link, so it is never blocked and never    *)
+(* has a cascade, and the conditions on its Cascade, CascadeTimeout,      *)
+(* Repoint, and AncestorLive steps hold in every behavior.  Inner: the    *)
+(* sessions that have a planned child, the only ones that can be a        *)
+(* paused ancestor, because a transfer re-links a session to its root and *)
+(* a release keeps a session's own children below it.                    *)
+(***************************************************************************)
+NonRoot == S \ {Root0}
+Inner   == {PlanParent[c] : c \in NonRoot}
+
+\* L1: under close_all or a force, the cascade of each child stays enabled until the child ends;
+\* under let_finish the child is closed by the cascade in a waiting state or in
+\* awaiting_client_action and by cascadeTimeoutSeconds in every other state, and a client that
+\* resumes it from awaiting_client_action again and again needs the strong fairness of Cascade.
+FairL1 ==
+  /\ Spec
+  /\ \A s \in NonRoot : /\ SF_vars(Cascade(s) /\ by' = Actor("gateway"))
+                        /\ WF_vars(CascadeTimeout(s) /\ by' = Actor("gateway"))
+
+\* L2: the cascade closes each recorded descendant at once, level by level; a session between
+\* them that ends by another step under let_finish leaves its children to the let_finish cascade
+\* and cascadeTimeoutSeconds, as for L1.
+FairL2 ==
+  /\ Spec
+  /\ \A s \in NonRoot : /\ SF_vars(Cascade(s) /\ by' = Actor("gateway"))
+                        /\ WF_vars(CascadeTimeout(s) /\ by' = Actor("gateway"))
+
+\* L3: the re-pointing and the tree resume move a blocked session whose paused ancestor entered a
+\* live state; that ancestor holds a place only while running or idle, which AgeOut ends, and an
+\* ancestor that ended under close_all leaves the session to the cascade.
+FairL3 ==
+  /\ Spec
+  /\ \A s \in NonRoot : /\ SF_vars(Cascade(s) /\ by' = Actor("gateway"))
+                        /\ WF_vars(Repoint(s) /\ by' = Actor("gateway"))
+                        /\ SF_vars(AncestorLive(s) /\ by' = Actor("gateway"))
+  /\ \A s \in Inner : WF_vars(AgeOut(s) /\ by' = Actor("gateway"))
+
+\* L5: under a close_all root, a paused ancestor that ended leaves the session under an ended
+\* ancestor, and the cascade closes it and every session between them.
+FairL5 ==
+  /\ Spec
+  /\ \A s \in NonRoot : SF_vars(Cascade(s) /\ by' = Actor("gateway"))
+
+\* L6: a dormant session with no paused ancestor that holds a message in its wakeOn wakes once
+\* resume admission has room, and the sessions that hold the cap's places free one: a running or
+\* idle one by AgeOut, a recovering one by RetriesOut into awaiting_client_action, which holds no
+\* place (decision 22 of 0175); under an ended ancestor the cascade closes it instead.  A
+\* suspended session that holds its pod and a message of the root's client is lifted by
+\* Backlog: the first run without it gave a trace that stutters while Backlog stays enabled.  A
+\* paused session that keeps its pod holds a place until SuspendOut ends it (decision 23 of 0175,
+\* after counterexample R10), which also ends the suspended session of that first trace, so the
+\* set drops Backlog again: with it, the run of decision 23 stopped at one hour in the liveness check.
+FairL6 ==
+  /\ Spec
+  /\ \A s \in S : /\ SF_vars(WakeDormant(s) /\ by' = Actor("gateway"))
+                  /\ WF_vars(AgeOut(s) /\ by' = Actor("gateway"))
+                  /\ WF_vars(RetriesOut(s) /\ by' = Actor("gateway"))
+                  /\ WF_vars(SuspendOut(s) /\ by' = Actor("gateway"))
+  /\ \A s \in NonRoot : SF_vars(Cascade(s) /\ by' = Actor("gateway"))
+
+\* L7: Unfreeze(d) is enabled exactly while StampedFree(d) holds.
+FairL7 ==
+  /\ Spec
+  /\ \A s \in S : WF_vars(Unfreeze(s) /\ by' = Actor("gateway"))
 
 (***************************************************************************)
 (* Properties.  README.md states each in plain words.                     *)

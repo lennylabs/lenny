@@ -23,8 +23,9 @@ The design is in [IC-2](change.md#ic-2-storage-format).
 - status: Planned
 - aliases: [IC-3]
 - lanes: [specification, code, documentation]
+- depends-on: [0188.S2]
 
-The design is in [IC-3](change.md#ic-3-checkpoint-stream).
+The design is in [IC-3](change.md#ic-3-checkpoint-stream). Under D31 (a), the `Checkpoint` stream's generation fence (CHGWPOD-I7) calls the pod's generation check helper that [0188.S2](../0188-coordination-generation-and-fences/steps.md#steps) builds, so the step depends on it.
 
 ### 0131.S4 Catalog, reference closure, and quota
 - status: Planned
@@ -37,25 +38,31 @@ The design is in [IC-4](change.md#ic-4-catalog-reference-closure-and-quota). Its
 - status: Planned
 - aliases: [IC-5]
 - lanes: [specification, code, documentation]
-- depends-on: [0131.S2, 0131.S4, 0145.S2, 0145.S3]
+- depends-on: [0131.S2, 0131.S4, 0145.S2, 0145.S3, 0188.S2]
 
-The design is in [IC-5](change.md#ic-5-restore-derive-download-and-seal). A restore reads packs of the IC-2 format that the IC-4 catalog names, and writes a slot's trees through the broker of 0145.S2. The order against 0153.S4, which builds `restore-complete`, is open decision D27.
+The design is in [IC-5](change.md#ic-5-restore-derive-download-and-seal). Under D31 (a), the `Resume` generation fence (CHGWPOD-I13) calls the pod's generation check helper that [0188.S2](../0188-coordination-generation-and-fences/steps.md#steps) builds, so the step depends on it. A restore reads packs of the IC-2 format that the IC-4 catalog names, and writes a slot's trees through the broker of 0145.S2. The order against 0153.S4, which builds `restore-complete`, is open decision D27.
 
 ### 0131.S6 Retention, garbage collection, erasure, and legal hold
 - status: Planned
 - aliases: [IC-6]
 - lanes: [specification, code, documentation]
 - depends-on: [0131.S4]
+- closes: [F-12.8.51 (part)]
 
 The design is in [IC-6](change.md#ic-6-retention-garbage-collection-erasure-and-legal-hold). It builds the copy of a pack snapshot and of an output file's packs that the hold worker of [0128.S4](../0128-forensics-evidence-preservation/steps.md#steps) calls, and it calls the `EnsureCopied` and the escrow prefix that 0128.S4 defines, so it lands with or after 0128.S4. That order stays a sentence, because the edge would close a cycle through 0135.S4: 0128.S4 waits in part on 0135.S4, which depends on this step as a whole edge, so with the edge `changes.py check` would report the three steps as waiting on each other through partial dependencies. Open decision D28 settles it.
+
+It closes the checkpoint half of F-12.8.51 under decision 3 of [0186](../0186-legal-hold-and-escrow/decisions.md#decisions): on a forced tenant deletion, the §12.8 legal-hold escrow copies each snapshot of a held session as IC-6 **Legal-hold escrow.** states, and the step removes the §12.8 statement, written by [0186.S3](../0186-legal-hold-and-escrow/steps.md#steps), that the override does not escrow a held session's checkpoint metadata. The transcript half closes in 0186.S3.
 
 ### 0131.S7 Size limits and drain budgets
 - status: Planned
 - aliases: [IC-7]
 - lanes: [specification, code, documentation]
-- closes: [F-4.4.30]
+- depends-on: [0145.S1]
+- closes: [F-4.4.30, CHGWPOD-I2, CHPODGW-I1, CHPODGW-I2, F-4.6.31, F-4.6.38]
 
-The design is in [IC-7](change.md#ic-7-size-limits-and-drain-budgets). Its **Attempt deadline.** gives the checkpoint timeout a defined start on every path, which closes F-4.4.30. Whichever of EG-2 ([0127.S2](../0127-egress-and-git/steps.md#steps)) and this step lands second keeps the other's rendering and applies its own part; the order stays a sentence, because either order works. Which step builds the agent pod's eviction checkpoint trigger, whose budget this step changes, is open decision D33.
+The design is in [IC-7](change.md#ic-7-size-limits-and-drain-budgets). Its **Attempt deadline.** gives the checkpoint timeout a defined start on every path, which closes F-4.4.30. Whichever of EG-2 ([0127.S2](../0127-egress-and-git/steps.md#steps)) and this step lands second keeps the other's rendering and applies its own part; the order stays a sentence, because either order works.
+
+The step builds the agent pod's eviction checkpoint trigger (D33): the preStop hook signals the pod's coordinating replica on `CH-ADAPTEREVENTS`, and that replica drives the eviction checkpoint of each slot's session on `CH-CHECKPOINT` under its held lease, within `evictionCheckpointCapSeconds` per slot, as IC-7 **Eviction trigger (D33).** states. It closes CHPODGW-I2 with the adapter's signal, CHPODGW-I1 with the gateway's consumption of it, and CHGWPOD-I2 with the checkpoint it drives. It closes F-4.6.38, because the hook's body becomes the trigger in place of the SIGTERM to PID 1 of its own container in `pkg/adapter/prestop/prestop.go`, and the assertion of `TestAgentPodPreStopHookExecsTheInstalledBinary` (`tests/e2e_kind/prestop_hook_exec_test.go`) that a deletion raises no `FailedPreStopHook` runs in place of its skip. It closes F-4.6.31, because the adapter's `GracefulStop` at pod exit in `pkg/adapter/exit.go` gets a bound from IC-7's grace floor and drain budgets and a fallback to `Stop()` when it overruns, and the cases of `TestAdapterExitsWithinGraceBudget` (`tests/load_local/adapter_grace_budget_test.go`) blocked on F-4.6.31 run in place of their skips. It depends on [0145.S1](../0145-session-isolation/steps.md#steps), which builds the gateway's `CH-ADAPTEREVENTS` consumer (D44 of `0145-session-isolation`). On a pod whose sessions have different coordinating replicas, the replica that holds the pod's stream forwards the signal on `CH-HOLDERFORWARD` to the coordinating replica of each session it does not coordinate, and the step adds the signal to the `CH-HOLDERFORWARD` card of §28.5.4 (D40).
 
 ### 0131.S8 Checkpoint policy, interval, and change tracker
 - status: Planned

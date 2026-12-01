@@ -26,3 +26,7 @@ A branch that changes only a package that a static-tier test imports can make a 
 ## Suggested resolution
 
 State the limit beside GATE-I3 in "Review changes to the merge gate", or add the module packages that `go list -deps -test ./tests/static/...` lists to the paths that rule names. The second option revisits change 0158, decision 6, and is the owner's decision. Hardening one check, such as ignoring `LENNY_HELM_BIN` in the gate image, leaves the working-directory path and the file reads open, so it does not close the gap.
+
+## Decision
+
+The owner deferred this issue on 2026-11-30 until pull requests replace direct merges: "GATE-I24 and GATE-I3: defer until we move to PRs". Change 0158, decision 6 stands through the v1 program. "Review changes to the merge gate" in `.claude/rules/git-workflow.md` now states the limit, and the issue stays open for the review of that rule when pull requests replace direct merges (change 0158, decision 1).

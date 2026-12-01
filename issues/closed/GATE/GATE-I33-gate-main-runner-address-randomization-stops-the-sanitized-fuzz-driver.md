@@ -1,9 +1,11 @@
 ---
 id: GATE-I33
-status: open
+status: closed
 kind: build-gap
 severity: high
 requirements: []
+closed: fixed
+closed-by: fix/gate-main-asan-mmap
 ---
 
 # The gate-main runner's address randomization stops the sanitized supervisor fuzz driver
@@ -29,3 +31,7 @@ Every gate-main run that reaches `tests/testinfra/supervisorbuild`, which each f
 ## Suggested resolution
 
 The workflow logs `vm.mmap_rnd_bits`, which only root can read, sets it to 28 on the runner before it runs the gate when the setting exists and is greater, and logs the value the gate runs with, beside the step that GATE-I31 added. Branch `fix/gate-main-asan-mmap` adds that step and documents it in TESTING.md (§20.8.1 and the gate container's options). The issue closes when a run of the gate-main workflow on a commit with the step logs a value above 28 before the step and 28 after it, and a full run on such a commit passes. When the step logs a value of 28 or less before it changes anything, the diagnosis does not hold and the issue stays open. A selected run logs the value before the next scheduled full run does. Moving the gate image to a toolchain whose sanitizer runtime carries the upstream fix would remove the dependency on the host setting, and is a separate decision that changes the image's pins.
+
+## Resolution
+
+Branch `fix/gate-main-asan-mmap` merged as `a2a8515e4`. Gate-main workflow run 46466368787, a full run on `a2a8515e4` started by hand, logged `vm.mmap_rnd_bits = 32` before the step and `vm.mmap_rnd_bits = 28 for the gate` after it, and passed every tier it ran: static 26, unit 27,887, component 2,614, contract 958, integration 897, and docs 88 tests passed, where the full run 46420183848 on `28379e757` had failed only on `TestRuntimeSupervisorBoundedFuzz_spec_28_5_3/parser`. The selected run 46466363184 on the same commit also passed.

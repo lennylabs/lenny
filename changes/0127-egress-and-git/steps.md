@@ -73,7 +73,7 @@ Under decision 22 of 0133, the step also lands the platform and pool bindings of
 - lanes: [specification, code, documentation]
 - depends-on: [0127.S2, 0127.S3, 0127.S9]
 
-`netagent`'s attribution of the `lenny-store-fill` UID as the warm fill and the fill's authorization (decision 61), `prestage: true` on a `gitRepository` warm entry (decision 67), the held flag and region and key fields on stores, the `git.operation` stream from the mirror, `lenny-git-mirror` serving TLS, with its anti-affinity, `gitMirror.hostUsers` and its start check, the ID ranges and fetch UID reuse rule, its sandbox and capability exception, per-store ownership, the fetch retry window, the mirror prefetch resource, read after push through the mirror route, and the rules of the 0111 rewrite that open decision 69 places in this change.
+`netagent`'s attribution of the `lenny-store-fill` UID as the warm fill and the fill's authorization (decision 61), `prestage: true` on a `gitRepository` warm entry (decision 67), the held flag and key fields on stores, the `git.operation` stream from the mirror, `lenny-git-mirror` serving TLS, with its anti-affinity, `gitMirror.hostUsers` and its start check, the ID ranges and fetch UID reuse rule, its sandbox and capability exception, per-store ownership, the fetch retry window, the mirror prefetch resource, read after push through the mirror route, and the rules of the 0111 rewrite that open decision 69 places in this change.
 
 This step builds the warm list of the rewritten draft 0111 and the rules that hold on every pool: the carrier, rendered for every pool, the store volume and its sizing, the age limit, the drain, the claim refusal through `coveredStores` for platform entries, the backoff, the fill limit for shared pools, and the tree bound. 0147.S8 of [`0147-tenant-derived-runtimes`](../0147-tenant-derived-runtimes/steps.md#steps) builds the parts that need an owned pool, under the split that ["Relationship to draft proposal 0111"](../0147-tenant-derived-runtimes/change.md#relationship-to-draft-proposal-0111) in that change states.
 
@@ -128,18 +128,19 @@ Requests still open from [`0148-tenant-outbound-connector`, "Changes requested o
 - status: Planned
 - aliases: [EG-10, proposal 10]
 - lanes: [specification, code, documentation]
-- depends-on: [0127.S11]
+- depends-on: [0127.S11, 0186.S4]
+- closes: [HOLD-I1]
 
-The envelope, `lenny-evidence`, `EvidenceStore`, the compactor, the chain anchor, retention, erasure, the held marker, and the regulated write-ahead path.
+The envelope, `lenny-evidence`, `EvidenceStore`, the compactor, the chain anchor, retention, erasure, the held marker, and the regulated write-ahead path. The escrow operation writes each batch it moves through the locking escrow writer of [0186.S4](../0186-legal-hold-and-escrow/steps.md#steps), and `DeleteEscrowed` clears the lock before it deletes an escrowed batch, for the release of a hold and for the expiry of a batch escrowed under the security retention class, which evidence retention runs from the end time recorded on the manifest row ("Evidence streams", **Erasure and holds.**). It closes HOLD-I1. [0128.S4](../0128-forensics-evidence-preservation/steps.md#steps) adds the retention class and `forensics.retention.afterTeardownDays` and calls the escrow operation at tenant teardown.
 
-0127.S10 needs 0127.S11 for its certificates. It lands with no producer until the others use it, so a decision service never ships without its evidence format.
+0127.S10 needs 0127.S11 for its certificates and 0186.S4 for the locking escrow writer and the lock interface. It lands with no producer until the others use it, so a decision service never ships without its evidence format.
 
 ### 0127.S11 Egress PKI
 - status: Planned
 - aliases: [EG-11, proposal 11]
 - lanes: [specification, code, documentation]
 
-The egress CA, its Issuer and leaves with their `lenny.dev/doctor-optout` annotation, the `lenny-egress-ca` ConfigMap, and the rotation procedure, with no consumer until the others use it.
+The egress CA, its Issuer and leaves with their `lenny.dev/doctor-optout` annotation, the `lenny-egress-ca` ConfigMap, and the rotation procedure, with no consumer until the others use it. The egress PKI stays separate from the `mtls.enabled` PKI under decision 2 of [0189](../0189-in-cluster-tls-identities/decisions.md#decisions), which settled its open decision O1 as option (a) on 2026-11-30, so this step does not wait on 0189.
 
 Requests still open from [`0148-tenant-outbound-connector`, "Changes requested of 0127-egress-and-git"](../0148-tenant-outbound-connector/change.md#changes-requested-of-0127-egress-and-git), which land with this step and with 0148.S1 (OC-1):
 

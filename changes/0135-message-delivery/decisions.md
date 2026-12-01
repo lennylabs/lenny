@@ -123,6 +123,8 @@ Under B-O6 and MDR-8, the frame consumes every message that is `delivered` when 
 
 **Recommendation: (a).** It authorizes the file as the session's other subresources are authorized. It blocks 0135.S4. (raised by the M3 readiness review, 2026-11-19; sources: 0135-p2-F8)
 
+*Note of 2026-11-30.* Change [0191](../0191-upload-and-blob-routes/decisions.md) states the authorization of `GET /v1/blobs/{ref}` for every reference, with read access to the owning session and `404` for every refusal, and serves only the object types the specification hands to a client. Its open decision O2 asks whether this question is settled there, with 0135.S4 adding the output-file object type to the served set and landing after 0191.S1. Until the owner answers, both records stand.
+
 **O17. The scope of 0135.S2 and the in-gateway surfaces before 0138.S6. Open.**
 
 O8 of [`0138-rest-only-client-api`](../0138-rest-only-client-api/change.md) moves the provider surfaces and the MCP client endpoint out of Lenny, and 0138.S6 removes them last so that they keep working between steps. 0135.S1 removes `PodExecutor.Send`, which the translators call, and 0135.S2 still lands "MD-8", depends on 0120.S1, and states no order against 0138's removal. Revision 25 marks the specification rows, the translator item, the provider and MCP test cases, and the second worked example as adapter material, and states that the turn waiter has no caller in Lenny.

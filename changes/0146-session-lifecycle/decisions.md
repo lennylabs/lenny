@@ -113,6 +113,8 @@ Open decisions O4 to O14 of `0175-session-lifecycle-model`, which concerned this
 
 Open decision O15 of `0175-session-lifecycle-model` (counterexample R8) is settled by decision 20 of 0175, the owner's answer "Go with your recommendations for all the questions you listed, including LS-16" in chat of 2026-11-29: a fairness assumption of the model that stands for `maxSessionAge`, which changes nothing in this change. The options not chosen were restating L3 and L6 of the model over room and adding an entry to "Limits".
 
+Open decision O16 of `0175-session-lifecycle-model` (counterexample R9) is settled as L69, decision 22 of 0175.
+
 ## Decisions
 
 Settled by the owner on 2026-11-11, in a review of the combined lifecycle of a parent and its children after revision 9 of the message delivery design. The rows quote the owner.
@@ -249,6 +251,32 @@ Settled by the owner in chat on 2026-11-28, from the open decisions LS-11, LS-12
 | L67 | Whether a suspension withdraws an open call to a tool the client offers (SL-Q17, LS-12, SUSP-I2). | "LS-12: ok go ahead", the recommendation (a), after the owner asked whether `tool_call_withdrawn` and `late` were new and was told that both exist in "CT-5" of `0122-client-tools` and that (a) adds only the reason `suspended`. When a suspension stops a session's turn, the gateway withdraws every open call of the session to a tool its client offers, with the `tool_call_withdrawn` reason `suspended`, names each withdrawn call in the resume notice as it names withdrawn questions and approvals, and treats a later result as a late result under CT-5. The client-tool half of L59 (decision 14 of 0175) and the outcome `held` of 0138 R22 for a client-tool result are no longer needed; an `append` message stays held. [SUSP-I2](../../issues/SUSP/SUSP-I2-client-tool-call-not-withdrawn-at-suspension.md) closes with 0122.S1. | SL-2, SL-3, SL-5, SLR-27 |
 | L68 | Which ended ancestors put a session under an ended ancestor (O14 of 0175, LS-15). | "LS-15: (a)", after the coordinator showed the owner a `let_finish` child that calls `session.create` and `session.send` in its last turn, and a grandchild in setup under a live child of a `let_finish` end. An ended ancestor carries `closes_descendants` (a force-terminate, a tree terminate, or an end while paused) or ended under `close_all`, and the children of a `let_finish` end keep the `let_finish` rows of "SL-9" (decision 19 of 0175). It amends L61. | Terms, SL-9, SLR-34 |
 
+Settled by the owner in chat on 2026-11-30, from the open decision LS-17 of the M3 readiness decision page. The row quotes the owner.
+
+| ID | Question | Decision | Where |
+| :-- | :-- | :-- | :-- |
+| L69 | Whether a session in `awaiting_client_action` holds a place under the concurrency caps (O16 of 0175, LS-17, counterexample R9, ADMIT-I3). | "LS-17 and GS-26: go with your recommendation", the recommendation (a) of O16 (decision 22 of [`0175-session-lifecycle-model`](../0175-session-lifecycle-model/decisions.md#decisions)). A session in `awaiting_client_action` holds no place under the caps, as `dormant` does not. A resume or a message, from the session's client, the root's client, or a child's parent through `session.send`, that moves a session from `awaiting_client_action` to `resume_pending` passes resume admission, the caps included, and is refused with `429 QUOTA_EXCEEDED` when the caps have no room. The return of a `blocked` session, or of a `suspended` session that carries a `return_state`, to `awaiting_client_action` passes no admission. This replaces the clause of L41 under which a retry from `awaiting_client_action` ran the budget admission of 0170 "BG-6" alone because the caps already counted that state, and the admission of L60 at the return to `awaiting_client_action`. The options not chosen were (b), a `maxAwaitingClientActionSeconds` clock that runs from the first entry into `awaiting_client_action` until a restore commits, and (c), stating in "Limits" that a client that keeps resuming sessions whose restores fail holds their places. | SL-1, SL-2, SL-4, SL-10, SLR-12, Limits |
+
+
+Settled by the owner on 2026-11-30 on the decision document "Retiring the gateway-runtime remediation plan". The rows quote the owner, and the questions follow the table with their options and recommendations.
+
+| ID | Question | Decision | Where |
+| :-- | :-- | :-- | :-- |
+| L70 | What happens to the hard mode of the `Interrupt` RPC, which no change names (RP-9). | "RP-9: (a)". 0146.S1 deletes it: `MODE_HARD` becomes `reserved` in `schemas/lenny-adapter.proto`, `hard` leaves the gateway's adapter client and the adapter's runtime interface, the developer-loop executor sends no signal on an interrupt, and the §28.5.3 row "Interrupt, clean or hard" reads "Interrupt". | SL-3, 0146.S1, "Specification changes", "Non-specification changes", "Tests" |
+| L71 | How 0146.S1 treats the gateway's consumer of `AdapterTerminating`, which 0145.S1 builds before it (O29 of 0145, RP-17). | "RP-17: ok". 0145.S1 builds the consumer with the §10.1.4 transitions of today, from `resuming` to `resume_pending` or to `awaiting_client_action`, and 0146.S1, which restates the states, converts them to its states (D46 of [`0145-session-isolation`](../0145-session-isolation/decisions.md#decisions)). | SL-2, 0146.S1, "Specification changes" (§10.1.4), "Tests" |
+
+**RP-9. What happens to the hard mode of the `Interrupt` RPC. Settled 2026-11-30: (a) (L70).**
+
+`InterruptRequest.Mode` in `schemas/lenny-adapter.proto` has `MODE_CLEAN` and `MODE_HARD`. No production caller sends `MODE_HARD`: `pkg/gateway/core/session/sessionserver/interrupt.go` passes `false` for `hard`. The production runtime transports act on neither mode and answer `STATUS_ACKNOWLEDGED`, while the developer-loop executor, `SubprocessExecutor.Interrupt` in `pkg/runtimeexec/subprocess.go`, sends `SIGKILL` for a hard interrupt and `SIGTERM` for a clean one, which contradicts §4.7.10, under which no interrupt "sends the process a signal". After the redesign a runtime that does not acknowledge an interrupt is handled by "SL-3" (seal, checkpoint, and release the slot), the `interrupt` intent of [`0135-message-delivery`](../0135-message-delivery/change.md) falls back to `queue`, and [`0138-rest-only-client-api`](../0138-rest-only-client-api/change.md) refuses a runtime without `interrupt` with `409 INTERRUPT_UNSUPPORTED`, so none of them needs a forced stop.
+
+- (a) Delete it in 0146.S1: reserve the enum value, drop `hard` from the adapter client and the runtime interface, and make the §28.5.3 row read "Interrupt".
+- (b) Make it "release the slot now".
+- (c) Keep it.
+
+**Recommendation: (a).** No caller needs it, and the one implementation that acts on it breaks §4.7.10.
+
+**Settled 2026-11-30: (a)** (L70), in the owner's words "RP-9: (a)". The options not taken were (b) and (c).
+
 The question SL-Q3 as the M3 readiness review raised it, kept as the record of its options:
 
 **SL-Q3. Whether a paused session that keeps its pod under `checkpointPolicy: sealOnly` or `none` counts against the concurrency caps. Settled as L57.**
@@ -301,3 +329,9 @@ The question SL-Q17 as the second round of step 0175.S2 recorded it, kept as the
 - (b) Keep the call open with its hold clock stopped during the pause, and deliver the held result with the resume notice as `toolResults`.
 
 **Recommendation: (a).** A suspension cuts the turn that made the call, as it cuts the turn that raised a question, and the resume notice already tells the runtime what was withdrawn. Under (a), the client-tool half of L59 (decision 14 of 0175) and R22's `held` outcome are not needed for a client-tool result, which becomes `late`, while an `append` message stays held. Under (b), CT-5 of 0122 gains the outcome `held`, with its audit outcomes, tests, documentation, and step text, and this change states the delivery path of the held result with the resume notice. It blocks 0146.S1 (SL-3, SL-5, SL-6's count of an open call as activity), 0122's CT-5 step, and 0138 R22. The other changes are [`0122-client-tools`](../0122-client-tools/decisions.md) and [`0138-rest-only-client-api`](../0138-rest-only-client-api/decisions.md). (raised by the first review of the redesign, finding M7, recorded by step 0175.S2, 2026-11-28)
+
+Settled by the owner in chat on 2026-11-30, on the wording that revision 32 wrote where the owner's answers RP-9 and RP-17 were silent. The row quotes the owner.
+
+| ID | Question | Decision | Where |
+| :-- | :-- | :-- | :-- |
+| L72 | Whether the wording that revision 32 wrote for L70 and L71 stands. | "0146: ok". The owner accepted the `AdapterTerminating` row of "SL-2" for `resuming`, marked **[design]**: the session moves to `resume_pending` while its restore retries remain, and otherwise as the row "Retries run out" states, without waiting for the `resuming` watchdog; the sentence of 0146.S1, marked **[design]**, that when the rest of the step lands before 0145.S1, 0145.S1 builds the consumer on the states the step has landed and the conversion has nothing left to change; and the untagged statement of the `unit` row of "Tests" that `Server.Interrupt` treats a request with any mode as the one interrupt. The **[design]** tags stay, because the tag marks what the design requires. | SL-2, 0146.S1, "Tests", L70, L71 |
