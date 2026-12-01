@@ -9,8 +9,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | State | Steps |
 | :-- | --: |
 | Ready | 5 |
-| Waiting on decisions | 39 |
-| Blocked | 167 |
+| Waiting on decisions | 42 |
+| Blocked | 168 |
 | Landed | 42 |
 | Cancelled | 6 |
 
@@ -96,6 +96,9 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0186.S1](0186-legal-hold-and-escrow/steps.md#0186s1-the-overrides-refusal-code-and-a-hold-set-during-deletion) | The override's refusal code and a hold set during deletion | Waiting on decisions | 0186 is `Draft` |
 | [0186.S2](0186-legal-hold-and-escrow/steps.md#0186s2-escrow-causes-and-release) | Escrow causes and release | Waiting on decisions | 0186 is `Draft` |
 | [0186.S4](0186-legal-hold-and-escrow/steps.md#0186s4-the-object-lock-on-escrow-objects) | The object lock on escrow objects | Waiting on decisions | 0186 is `Draft` |
+| [0187.S2](0187-tenant-deletion-completeness/steps.md#0187s2-tenant-state-on-token-issuance-user-creation-and-request-driven-writes) | Tenant state on token issuance, user creation, and request-driven writes | Waiting on decisions | 0187 is `Draft` |
+| [0187.S3](0187-tenant-deletion-completeness/steps.md#0187s3-the-tables-that-phase-4-deletes) | The tables that Phase 4 deletes | Waiting on decisions | 0187 is `Draft` |
+| [0187.S4](0187-tenant-deletion-completeness/steps.md#0187s4-the-in-memory-checkpoint-metadata-store) | The in-memory checkpoint metadata store | Waiting on decisions | 0187 is `Draft` |
 | [0118.S1](0118-agent-pod-layout/steps.md#0118s1-removal-of-the-embedded-deployment-model) | Removal of the embedded deployment model | Blocked | 0119.S1, 0119.S2, 0131.S9 |
 | [0118.S2](0118-agent-pod-layout/steps.md#0118s2-removal-of-pre-launched-runtimes) | Removal of pre-launched runtimes | Blocked | 0118.S1 |
 | [0118.S3](0118-agent-pod-layout/steps.md#0118s3-renames-and-acknowledgesharedpod) | Renames and acknowledgeSharedPod | Blocked | 0119.S2 |
@@ -263,6 +266,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0184.S2](0184-lenny-ops-lock-tier-recovery/steps.md#0184s2-lock-tier-recovery) | Lock-tier recovery | Blocked | 0184.S1 |
 | [0185.S3](0185-object-store-fixes/steps.md#0185s3-the-backup-object-store-probe) | The backup object-store probe | Blocked | 0185.S1 |
 | [0186.S3](0186-legal-hold-and-escrow/steps.md#0186s3-the-transcript-of-a-held-session-in-the-escrow) | The transcript of a held session in the escrow | Blocked | 0186.S2 |
+| [0187.S1](0187-tenant-deletion-completeness/steps.md#0187s1-every-phase-resumes-after-an-action-error) | Every phase resumes after an action error | Blocked | 0186.S1 |
 | [0117.S14](0117-gateway-package-layout/steps.md#0117s14-session-row-package) | Session row package | Landed |  |
 | [0175.S1](0175-session-lifecycle-model/steps.md#0175s1-review-and-model-of-the-session-lifecycle) | Review and model of the session lifecycle | Landed |  |
 | [0175.S2](0175-session-lifecycle-model/steps.md#0175s2-the-paused-subtree-redesign-in-the-records-and-the-model) | The paused-subtree redesign in the records and the model | Landed |  |
@@ -355,4 +359,4 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0184](0184-lenny-ops-lock-tier-recovery/change.md) | lenny-ops lock-tier recovery | `Draft` | 0 of 2 | 8 |
 | [0185](0185-object-store-fixes/change.md) | Object-store fixes | `Draft` | 0 of 4 | 6 |
 | [0186](0186-legal-hold-and-escrow/change.md) | Legal hold and escrow | `Draft` | 0 of 4 | 5 |
-| [0187](0187-tenant-deletion-completeness/change.md) | Tenant deletion completeness | `Draft` | 0 of 0 | 0 |
+| [0187](0187-tenant-deletion-completeness/change.md) | Tenant deletion completeness | `Draft` | 0 of 4 | 6 |
