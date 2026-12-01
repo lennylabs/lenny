@@ -47,8 +47,11 @@ The design is in [IC-5](change.md#ic-5-restore-derive-download-and-seal). Under 
 - aliases: [IC-6]
 - lanes: [specification, code, documentation]
 - depends-on: [0131.S4]
+- closes: [F-12.8.51 (part)]
 
 The design is in [IC-6](change.md#ic-6-retention-garbage-collection-erasure-and-legal-hold). It builds the copy of a pack snapshot and of an output file's packs that the hold worker of [0128.S4](../0128-forensics-evidence-preservation/steps.md#steps) calls, and it calls the `EnsureCopied` and the escrow prefix that 0128.S4 defines, so it lands with or after 0128.S4. That order stays a sentence, because the edge would close a cycle through 0135.S4: 0128.S4 waits in part on 0135.S4, which depends on this step as a whole edge, so with the edge `changes.py check` would report the three steps as waiting on each other through partial dependencies. Open decision D28 settles it.
+
+It closes the checkpoint half of F-12.8.51 under decision 3 of [0186](../0186-legal-hold-and-escrow/decisions.md#decisions): on a forced tenant deletion, the §12.8 legal-hold escrow copies each snapshot of a held session as IC-6 **Legal-hold escrow.** states, and the step removes the §12.8 statement, written by [0186.S3](../0186-legal-hold-and-escrow/steps.md#steps), that the override does not escrow a held session's checkpoint metadata. The transcript half closes in 0186.S3.
 
 ### 0131.S7 Size limits and drain budgets
 - status: Planned
