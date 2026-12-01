@@ -212,13 +212,13 @@ packages:
     - package: pkg/billing/usagestore/pgstore
       count: 6
     - package: pkg/blobstore
-      count: 109
+      count: 111
     - package: pkg/blobstore/artifactcatalog
       count: 20
     - package: pkg/blobstore/azureblob
       count: 37
     - package: pkg/blobstore/cataloging
-      count: 52
+      count: 60
     - package: pkg/blobstore/gcs
       count: 37
     - package: pkg/blobstore/miniostore
@@ -1072,7 +1072,7 @@ packages:
     - package: tests/component/storagequota
       count: 1
     - package: tests/component/stores
-      count: 333
+      count: 335
     - package: tests/component/tenantsalt
       count: 4
     - package: tests/component/tokenproperties
