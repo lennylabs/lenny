@@ -1,6 +1,6 @@
 # Runtime protocol
 
-Status: `Draft`, revision 27, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 28, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 Each factual claim about behaviour carries one of these tags where the source matters:
 
@@ -735,6 +735,7 @@ Tier names follow `.claude/rules/test-coverage.md`.
 | `e2e_cloud` | Before a release only (D20): the host lane's battery against the agent pod the chart renders on GKE, EKS, and AKS with sandbox-capable node pools, on each isolation profile those node pools offer. |
 | `docs` | The retired names `integrationLevel`, `RUNTIME_LEVEL_UNDERPERFORMS`, and `runtime.integrationLevel.underdeclared` are absent from the error, audit, and metric catalogs, checked by the documentation gates against the catalogs. No test matches specification or documentation prose. |
 | `chaos` | `UpdateAvailability` from a replica whose coordination generation is stale is rejected by the pod. Once O15 is settled, the recorded report survives a gateway replica restart and two replicas read the same report. Once O22 is settled, a coordinator handoff between two turns leaves the runtime with current availability. |
+| `contract` | Emitted-byte conformance, carried from step R15 of the remediation plan: every frame the adapter emits validates against `lenny-adapter-jsonl.schema.json`, a required member with a zero value, such as `remainingMs: 0`, is present in the emitted bytes rather than dropped by `omitempty`, and every member the schema defines has a fixture that the emitter produces and the schema accepts. |
 
 ## Instructions for reviewers of other designs
 

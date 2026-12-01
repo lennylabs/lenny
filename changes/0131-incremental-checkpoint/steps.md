@@ -12,6 +12,8 @@ The specification lane of each step lands on the pages that the page table of "S
 
 The design is in [IC-1](change.md#ic-1-capture-in-passes). Pre-copy uploads packs of the IC-2 format through the IC-3 grants into the IC-4 catalog, so this step follows 0131.S2 to 0131.S4. Every pass reads a slot's files through the broker of [0145.S2](../0145-session-isolation/steps.md#steps) and runs the capture copy through the asynchronous worker of 0145.S3, and the slot volumes and `lenny-spool` come from [0118.S4](../0118-agent-pod-layout/steps.md#steps). The order against 0153.S4, which builds `capture-copy` and depends on this step, is open decision D27, and the order against 0139.S1, which moves the quiesce frames to `CH-MSGSOCK`, is open decision D28.
 
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step adds the `unit` cases for a runtime that exits or stops answering during quiesce (IC-1, **A runtime that crashes or hangs during quiesce.**).
+
 ### 0131.S2 Storage format
 - status: Planned
 - aliases: [IC-2]
@@ -24,8 +26,11 @@ The design is in [IC-2](change.md#ic-2-storage-format).
 - aliases: [IC-3]
 - lanes: [specification, code, documentation]
 - depends-on: [0188.S2]
+- closes: [F-16.1.7]
 
 The design is in [IC-3](change.md#ic-3-checkpoint-stream). Under D31 (a), the `Checkpoint` stream's generation fence (CHGWPOD-I7) calls the pod's generation check helper that [0188.S2](../0188-coordination-generation-and-fences/steps.md#steps) builds, so the step depends on it.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-16.1.7: the §16.1 row of `lenny_checkpoint_storage_failure_total` gains the `reason` label that the gateway emits, with its values.
 
 ### 0131.S4 Catalog, reference closure, and quota
 - status: Planned
@@ -47,30 +52,37 @@ The design is in [IC-5](change.md#ic-5-restore-derive-download-and-seal). Under 
 - aliases: [IC-6]
 - lanes: [specification, code, documentation]
 - depends-on: [0131.S4]
-- closes: [F-12.8.51 (part)]
+- closes: [F-12.8.51 (part), F-12.8.46, F-12.8.60 (part)]
 
 The design is in [IC-6](change.md#ic-6-retention-garbage-collection-erasure-and-legal-hold). It builds the copy of a pack snapshot and of an output file's packs that the hold worker of [0128.S4](../0128-forensics-evidence-preservation/steps.md#steps) calls, and it calls the `EnsureCopied` and the escrow prefix that 0128.S4 defines, so it lands with or after 0128.S4. That order stays a sentence, because the edge would close a cycle through 0135.S4: 0128.S4 waits in part on 0135.S4, which depends on this step as a whole edge, so with the edge `changes.py check` would report the three steps as waiting on each other through partial dependencies. Open decision D28 settles it.
 
 It closes the checkpoint half of F-12.8.51 under decision 3 of [0186](../0186-legal-hold-and-escrow/decisions.md#decisions): on a forced tenant deletion, the §12.8 legal-hold escrow copies each snapshot of a held session as IC-6 **Legal-hold escrow.** states, and the step removes the §12.8 statement, written by [0186.S3](../0186-legal-hold-and-escrow/steps.md#steps), that the override does not escrow a held session's checkpoint metadata. The transcript half closes in 0186.S3.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-12.8.46 and the presigned-grant part of F-12.8.60, as "Items carried from the remediation plan" in IC-6 states. The terminal-tail part of F-12.8.60 was fixed by [0176.S1](../0176-erasure-waits-for-terminal-pipeline/steps.md#steps).
 
 ### 0131.S7 Size limits and drain budgets
 - status: Planned
 - aliases: [IC-7]
 - lanes: [specification, code, documentation]
 - depends-on: [0145.S1]
-- closes: [F-4.4.30, CHGWPOD-I2, CHPODGW-I1, CHPODGW-I2, F-4.6.31, F-4.6.38]
+- closes: [F-4.4.30, CHGWPOD-I2, CHPODGW-I1, CHPODGW-I2, F-4.6.31, F-4.6.38, F-4.4.31]
 
 The design is in [IC-7](change.md#ic-7-size-limits-and-drain-budgets). Its **Attempt deadline.** gives the checkpoint timeout a defined start on every path, which closes F-4.4.30. Whichever of EG-2 ([0127.S2](../0127-egress-and-git/steps.md#steps)) and this step lands second keeps the other's rendering and applies its own part; the order stays a sentence, because either order works.
 
 The step builds the agent pod's eviction checkpoint trigger (D33): the preStop hook signals the pod's coordinating replica on `CH-ADAPTEREVENTS`, and that replica drives the eviction checkpoint of each slot's session on `CH-CHECKPOINT` under its held lease, within `evictionCheckpointCapSeconds` per slot, as IC-7 **Eviction trigger (D33).** states. It closes CHPODGW-I2 with the adapter's signal, CHPODGW-I1 with the gateway's consumption of it, and CHGWPOD-I2 with the checkpoint it drives. It closes F-4.6.38, because the hook's body becomes the trigger in place of the SIGTERM to PID 1 of its own container in `pkg/adapter/prestop/prestop.go`, and the assertion of `TestAgentPodPreStopHookExecsTheInstalledBinary` (`tests/e2e_kind/prestop_hook_exec_test.go`) that a deletion raises no `FailedPreStopHook` runs in place of its skip. It closes F-4.6.31, because the adapter's `GracefulStop` at pod exit in `pkg/adapter/exit.go` gets a bound from IC-7's grace floor and drain budgets and a fallback to `Stop()` when it overruns, and the cases of `TestAdapterExitsWithinGraceBudget` (`tests/load_local/adapter_grace_budget_test.go`) blocked on F-4.6.31 run in place of their skips. It depends on [0145.S1](../0145-session-isolation/steps.md#steps), which builds the gateway's `CH-ADAPTEREVENTS` consumer (D44 of `0145-session-isolation`). On a pod whose sessions have different coordinating replicas, the replica that holds the pod's stream forwards the signal on `CH-HOLDERFORWARD` to the coordinating replica of each session it does not coordinate, and the step adds the signal to the `CH-HOLDERFORWARD` card of §28.5.4 (D40).
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-4.4.31, removes the 60-second `suspensionCheckpointTimeout` of `suspend_release.go`, and settles the surface of `CheckpointBarrierAck` with its proto comment under open decision D45, as "Items carried from the remediation plan" in IC-7 states. The acknowledgement part waits on D45.
 
 ### 0131.S8 Checkpoint policy, interval, and change tracker
 - status: Planned
 - aliases: [IC-8]
 - lanes: [specification, code, documentation]
 - depends-on: [0131.S1]
+- closes: [F-4.4.36]
 
 The design is in [IC-8](change.md#ic-8-checkpoint-policy-interval-and-change-tracker). The interval override lands together with 0131.S1 or after it, and never before it.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-4.4.36: the first-checkpoint jitter becomes the random share that IC-8 states, in place of today's stable per-session hash.
 
 ### 0131.S9 Removal of the embedded SIGSTOP checkpoint path
 - status: Planned
