@@ -237,7 +237,7 @@ It writes one manifest per slot with its own `connectionNonce` in place of `mcpN
 
 RP's tool connections follow this step. They land in RP-B ([0139.S2](../0139-runtime-protocol/steps.md#steps)).
 
-The part of this step that refuses a second `CH-ADAPTEREVENTS` stream, and the slot registry's refusal of a fence for a session it does not hold bound, carry the refusal reasons that [0188.S2](../0188-coordination-generation-and-fences/steps.md#steps) adds (0188 open decision O3), so that part waits on 0188.S2 and the rest of the step can land first.
+The part of this step that refuses a second `CH-ADAPTEREVENTS` stream, and the slot registry's refusal of a fence for a session it does not hold bound, carry the refusal reasons that [0188.S2](../0188-coordination-generation-and-fences/steps.md#steps) adds (0188 decision 5, settled 2026-11-30), so that part waits on 0188.S2 and the rest of the step can land first. How the pod-scoped hold ends on a pod with several slots waits on open decision O30, which 0188 shares as its O10.
 
 ### 0145.S2 Supervisor file-descriptor broker
 - status: Planned
