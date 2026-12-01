@@ -329,7 +329,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0136](0136-placement/change.md) | Placement | `Draft` | 0 of 8 | 18 |
 | [0137](0137-pod-lifecycle-controller/change.md) | Pod lifecycle controllers | `Draft` | 1 of 5 | 5 |
 | [0138](0138-rest-only-client-api/change.md) | REST-only client API | `Draft` | 0 of 6 | 19 |
-| [0139](0139-runtime-protocol/change.md) | Runtime protocol | `Draft` | 0 of 3 | 29 |
+| [0139](0139-runtime-protocol/change.md) | Runtime protocol | `Draft` | 0 of 3 | 27 |
 | [0140](0140-runtime-revisions/change.md) | Runtime revisions | `Draft` | 0 of 3 | 15 |
 | [0141](0141-runtime-routing/change.md) | Runtime routing | `Draft` | 0 of 4 | 3 |
 | [0142](0142-security-oversight/change.md) | Security oversight for customers and the operator | `Draft` | 0 of 9 | 8 |
