@@ -33,6 +33,7 @@ The owner's words, 2026-11-28: "I just want to make sure nothing is lost, and th
 The owner's words, 2026-11-28: "code or design changes to areas that are covered by formal tests should first be formally tested". The models under `tests/formal/` and the rules they describe:
 
 - `auditchain`: the per-tenant audit hash chain of §11.7, the in-place redaction of §12.8 with its receipts, the receipt key rotation, and the chain verifiers.
+- `erasuretombstones`: candidate B of the erasure redesign for budget data (tombstones, the write filter and deadline, the cleanup pass with its orphan scan, Redis replication with and without `WAIT`, and failover), which change 0170 adopts if the owner settles BE-1 as (b).
 - `sessionlifecycle`: the session state machine of change 0146, with the delegation rules that change 0175 moved into it from change 0166.
 - `tokenconcurrency`: the token rules of the Token Service under concurrent requests.
 - `tokens`: the Alloy model of the rules that issue, narrow, delegate, impersonate, and revoke bearer tokens.
