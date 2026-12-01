@@ -18,9 +18,9 @@
 //
 // The restart-pod run and the §15.4.6 shutdown case are written against the
 // cluster and skip with a blocked reason first: no restart pool exists while
-// gateway pool admission refuses recycle.runtimeProcess: restart, and the
-// adapter writes the CH-MSGSOCK shutdown frame at pod drain only once R16
-// lands.
+// gateway pool admission refuses recycle.runtimeProcess: restart, and no
+// adapter writes the CH-MSGSOCK shutdown frame at pod drain until 0131.S7
+// lands and decision D47 of change 0131 settles whether it writes one.
 
 package conformance_test
 
@@ -113,7 +113,7 @@ func TestRecyclePropertyOnASupervisedRestartPod_spec_5_2(t *testing.T) {
 // session failed with runtime_crash, or the adapter logged runtime_crash for
 // a requested exit.
 func TestShutdownWithinDeadlineOnASupervisedKeepPod_spec_15_4_6(t *testing.T) {
-	t.Skip("blocked: the adapter writes the CH-MSGSOCK shutdown frame at pod drain only once R16 lands; " +
+	t.Skip("blocked: no adapter writes the CH-MSGSOCK shutdown frame at pod drain until 0131.S7 lands under the open decision D47 of change 0131; " +
 		"until then the tier-1 Runtime exits cases cover the shutdown row's classification")
 	d := sessiondriver.New(t, sessiondriver.Options{HTTPTimeout: 60 * time.Second})
 	c := d.Cluster()

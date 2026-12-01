@@ -424,7 +424,7 @@ func TestOffHolderForwardInterleavingsDeliverEachMessageOnce_spec_29_3(t *testin
 			h.Check(t)
 			if len(redelivered) > 0 {
 				t.Logf("held sends delivered twice across the handoff: %v", redelivered)
-				t.Skip("blocked: F-7.2.41 (owner: R20) a held message consumed but not yet removed at a coordinator handoff is delivered again by the adopting coordinator, and no adapter delivered_message_ids set suppresses it")
+				t.Skip("blocked: F-7.2.41 (owner: 0135.S1) a held message consumed but not yet removed at a coordinator handoff is delivered again by the adopting coordinator, and no adapter delivered_message_ids set suppresses it")
 			}
 		})
 	}
