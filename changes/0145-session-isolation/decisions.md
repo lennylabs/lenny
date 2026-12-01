@@ -342,6 +342,6 @@ Revision 25 had the WarmPoolController read back each pod it created in the pod-
 - (b) Always render the fallback form, and drop the detection of "SI-9" and D48. It is the simplest option, and slots get no CPU burst across the pod.
 - (c) Render the fallback form by default, with the pod-level form as a per-pool opt-in.
 
-The message that relayed the answer recorded no recommendation.
+Recommendation: (a), because it keeps CPU bursting across slots and checks the API server's half without creating or deleting a pod; the probe pod still covers the node's half.
 
 **Settled 2026-11-30: (a)** (D52), in the owner's words "B6: (a)". "SI-9" **The API server's half.** states the design. What counts as a `PodSet` render (its first render, a change of its spec, and a clear), the handling of a dry-run that returns an error, and the requirement that every admission webhook that intercepts pod creation declares `sideEffects: None` or `NoneOnDryRun` are marked **[design]**. The options not taken were (b) and (c), and the read-back of revision 25 is withdrawn.
