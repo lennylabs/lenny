@@ -24,6 +24,4 @@ The specification names a routing cache that the tree does not use. The `REG-COO
 
 ## Suggested resolution
 
-The row deferred the work to step R13, "Bind-time coordinator resolution", of `gateway-runtime-comms-remediation.md`.
-
-R24, "Disposition of the remaining unwired surfaces", decides between deleting the cache and recording it as intentional. 0117 moves the package and 0132 leaves it out of its scope.
+The claim register deferred this row to a step of `gateway-runtime-comms-remediation.md`, which the v1 program retires; the owner approved on 2026-11-30 the carry-over of the plan's remaining items into v1 changes. The re-assessed carry-over of the decision document "Retiring the gateway-runtime remediation plan" leaves this issue for the store area's M3 triage under v1 decision 9, because no change's topic covers the cache: 0117 moves the package, and 0132 leaves it out of its scope. The triage decides between deleting the cache and recording it as intentional.
