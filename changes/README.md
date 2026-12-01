@@ -36,6 +36,7 @@ The template fixes the order of the sections of `change.md`, and a change keeps 
 | Problem | What is wrong or missing, with evidence | Yes |
 | Scope | What the change covers and what it leaves out | When it is not obvious |
 | Terms | Every term the change uses, defined or glossed with a link | When it adds terms |
+| Resource owners | Each pod, slot, claim, lease, or queue entry the change allocates or releases, with the component that allocates it and the component that releases it, listed before the design | When it allocates or releases one |
 | High-level design | A plain-language description a reader can follow without the rest of the file | No |
 | Requirements | The requirements the change adds, modifies, or retires, by identifier | Yes |
 | Current state | What the tree does today, with file references | When it differs from the specification |

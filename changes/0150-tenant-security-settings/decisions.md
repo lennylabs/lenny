@@ -2,16 +2,7 @@
 
 ## Open decisions
 
-The M3 readiness review of 2026-11-19 raised O14 to O19, and its desk validation raised O20 and O21, which were framed here on 2026-11-23 from questions DV-5 and DV-6 of the M3 readiness decision page. The owner settled O14, O20, and O21 on 2026-11-20 (D12 to D14), and they sit in "Settled open decisions of the M3 readiness review". O22 holds the parts of O14's option (a) that the answer does not state. O1 to O13 are settled and sit under "Decisions", in "Settled open decisions O1 to O13".
-
-**O15. How Secret data meets the class's encryption row. Open.**
-
-"TSS-8" states that credentials, tokens, and leases meet the Secret class's encryption row on every tenant, because §12.9 says the credential encryption of §4.3 and §4.9 satisfies it, and TSSP-6 rests on that statement. §4.9 accepts an API server `EncryptionConfiguration` with `aescbc`, `aesgcm`, or `kms` for credential Secrets, and the GKE default encryption, and only `kms` is KMS envelope encryption. BUILD-GAPS.md records the contradiction as F-12.9.24, open. A deployment that follows §4.9 with `aescbc` stores Secret data without the envelope encryption TSSP-6 states.
-
-- (a) Require the `kms` provider for the Kubernetes Secrets that hold Secret-class data, and keep TSSP-6 as written. The preflight check of §4.9 can only warn today, because verifying the provider needs etcd access the preflight Job may not have.
-- (b) State in "TSS-8" which §4.9 configurations satisfy the Secret row, and narrow TSSP-6 to them.
-
-**Recommendation: (a)**, because the class exists to guarantee envelope encryption for credentials, and the tree already carries KMS clients. Whichever is chosen, 0150.S1 lists F-12.9.24 under `closes`. It blocks 0150.S1's statement of the Secret encryption row and TSSP-6. (raised by the M3 readiness review, 2026-11-19; sources: 0150-F4)
+The M3 readiness review of 2026-11-19 raised O14 to O19, and its desk validation raised O20 and O21, which were framed here on 2026-11-23 from questions DV-5 and DV-6 of the M3 readiness decision page. The owner settled O14, O20, and O21 on 2026-11-20 (D12 to D14), and O15 on 2026-11-30 (D15), and they sit in "Settled open decisions of the M3 readiness review". Recording D15 raised O23. O22 holds the parts of O14's option (a) that the answer does not state. O1 to O13 are settled and sit under "Decisions", in "Settled open decisions O1 to O13".
 
 **O16. Where the specification text of the settings model lands. Open.**
 
@@ -58,6 +49,16 @@ The owner settled O14 on 2026-11-20 through question PR-A8 of the M3 readiness d
 
 **Recommendation: (a)**, as O14's recommendation states, because SO-2 is one applier for every record and states the rule once. It blocks 0150.S4 and the applier of 0142.S2. (raised on 2026-11-23 while recording the owner's answer to O14; sources: question PR-A8 and its note on 0150's wording)
 
+**O23. What a settings write that sets `encryption.tenantKey: required` does when `kms` for the credentials namespace is not confirmed. Open.**
+
+D15 requires the `kms` provider of the API server's `EncryptionConfiguration` for the Secrets of the credentials namespace while some tenant has `encryption.tenantKey: required`. Whether `lenny-preflight` can confirm the provider depends on its access: on a cluster whose etcd it can read, the prefix of a stored credential Secret names the provider (`k8s:enc:kms:` for `kms`), and on a managed cluster it has no etcd access and can only warn, as §4.9 states today. The owner's answer of 2026-11-30 leaves open whether the settings write that makes the first such tenant warns or refuses when the provider is not confirmed.
+
+- (a) Refuse the write with `422 SECURITY_SETTING_UNSATISFIABLE` and a `details.reason` naming the unconfirmed provider unless preflight confirmed `kms`, or the operator declared `kms` in a chart value that records the operator's obligation.
+- (b) Accept the write, return a warning in the response, and record an audit event, leaving the provider to the operator.
+- (c) Refuse the write when preflight found a provider other than `kms`, and accept it with the warning and audit event of (b) when preflight could not check.
+
+**Recommendation: (c)** **[design]**. A refusal on a known contradiction keeps a tenant from relying on a key it does not have, and a warning where preflight cannot see etcd leaves the check to the operator, which is the split the owner's answer of 2026-11-01 asks the specification to state. Under (a) the setting cannot be used on a managed cluster without the chart value. How the gateway reads the latest preflight result belongs to the answer. It blocks the settings-write check of 0150.S2 and the §12.10 and §17.6 text that states it. (raised while recording D15, 2026-11-30)
+
 ## Decisions
 
 | # | Question | Owner's answer | Applied in |
@@ -76,6 +77,7 @@ The owner settled O14 on 2026-11-20 through question PR-A8 of the M3 readiness d
 | D12 | What a pending relaxation holds (O14, 2026-11-20). | (a), question PR-A8 of the M3 readiness decision page, in the wording that 0136's O13 and 0142's decision 40 share: a pending version holds only the relaxed members, a later tightening of a pending member cancels that relaxation, a tenant holds at most one pending version, and `If-Match` compares the active version. The further rules of this record's option (a) are open as O22. | TSS-1, TSS-3, and 0150.S4 in a later revision |
 | D13 | Where the data class is enforced at a store write (O20, 2026-11-20). | (a), question DV-5 of the M3 readiness decision page: the per-write class is retired for stores whose class is fixed, and "TSS-8" names each enforcement point. | TSS-8 in a later revision |
 | D14 | Credentials in stored idempotency responses (O21, 2026-11-20). | (a), question DV-6 of the M3 readiness decision page: a stored response omits the credential and a replay mints a fresh one, or the operation is not stored, and §12.9 classifies idempotency records. Narrowed by decision 2 of change [0182](../0182-client-chosen-upload-secret/decisions.md) on 2026-11-27 (owner's answer to UC-2, option (a)) to its second branch: a response that carries a credential is not stored; the branch that stores the response without the credential and mints a fresh one on replay is withdrawn with 0173's restore, and §12.9 keeps its classification of idempotency records. | The §12.9 table and the critical operations of §11.5, in [0173.S1](../archive/2026-11-25-0173-idempotency-stored-credentials/steps.md#0173s1-stored-idempotency-responses-hold-no-upload-token), because the proposed upload-token change was never created |
+| D15 | How Secret data meets the class's encryption row (O15, 2026-11-30). | (c), question RP-8 of the decision document "Retiring the gateway-runtime remediation plan": "RP-8: (c)", which translates the owner's answer of 2026-11-01 into this change's model. The API server's `EncryptionConfiguration` must use the `kms` provider for the Secrets of the credentials namespace while some tenant has `encryption.tenantKey: required`. Otherwise "TSS-8" lists the §4.9 providers that meet the Secret row and TSSP-6 is narrowed to them, and the documentation states that `aescbc` keeps its key on the control-plane host. The specification states what preflight verifies and what is the operator's obligation. 0150.S1 closes F-12.9.24. Whether the settings write warns or refuses when `kms` is not confirmed is O23. | O15, TSS-8, TSSP-6, 0150.S1, 0150.S2 |
 
 ### Settled open decisions O1 to O13
 
@@ -204,7 +206,7 @@ The owner answered O1 to O13 on 2026-11-12 (D6 and D7). Each entry keeps its opt
 
 ### Settled open decisions of the M3 readiness review
 
-The owner settled these on the M3 readiness decision page. Each entry keeps its options and its recommendation as a record and states the answer.
+The owner settled O14, O20, and O21 on the M3 readiness decision page, and O15 on the decision document "Retiring the gateway-runtime remediation plan". Each entry keeps its options and its recommendation as a record and states the answer.
 
 **O14. What a pending relaxation holds, and how it composes with later writes. Settled 2026-11-20: (a), in the wording of the page question (D12); the rest is O22.**
 
@@ -217,6 +219,26 @@ A settings version is "one stored state of a tenant's settings" ("Terms" in `cha
 **Recommendation: (a)**, as 0142 (its decision 40) and 0136 (its O13) recommend for their records, with the rule stated once in SO-2 and cited here and in PM-4. It keeps a tightening effective at once, and a tightening of one member does not restart the delay of an unrelated relaxation. (b) gives the program one rule for every pending security change, the rule 0149 already settles, at the cost that any tightening restarts the delay of every pending relaxation. (c) lets a pending relaxation block an urgent tightening for the whole delay. Whichever option is chosen, 0142 SO-2 and 0136 PM-4 state it in the same terms. It blocks 0150.S4, the `load_local` test of a relaxation activating while a tightening is written, and the applier of 0142.S2. The other changes are [`0142-security-oversight`](../0142-security-oversight/decisions.md) (decision 40) and [`0136-placement`](../0136-placement/decisions.md) (O13). (raised by the M3 readiness review, 2026-11-19; sources: 0150-F1, tenancy-security-C4)
 
 **Settled (2026-11-20): (a)** (D12), question PR-A8 of the M3 readiness decision page. The page's option (a) read: "A pending version holds only the relaxed requirements and is applied onto the active version at `effectiveAt`. A later tightening of a pending requirement cancels that relaxation. At most one pending version per environment; `If-Match` compares the active version." It is the wording of 0136's O13 and 0142's decision 40, and SO-2 of [`0142-security-oversight`](../0142-security-oversight/decisions.md#decisions) states it once. For this change's settings, a pending version holds only the relaxed members, a later write that tightens a pending member cancels that member's relaxation, a tenant holds at most one pending version, and `If-Match` compares the active version. This record's option (a) also has a later write that loosens a pending member remove it, cancels a pending version left empty, has a new relaxation replace the pending version with a new delay, and has a `dryRun` report the pending version. The page asked the owner to say whether the answer applies in this record's wording or in 0136's and 0142's, and the answer did not say, so those parts are open as O22. The options not taken were (b), the rule 0149 settles for a pending identity source, and (c), refusing every write while a relaxation is pending.
+
+**O15. How Secret data meets the class's encryption row. Settled 2026-11-30: (c) (D15).**
+
+"TSS-8" states that credentials, tokens, and leases meet the Secret class's encryption row on every tenant, because §12.9 says the credential encryption of §4.3 and §4.9 satisfies it, and TSSP-6 rests on that statement. §4.9 accepts an API server `EncryptionConfiguration` with `aescbc`, `aesgcm`, or `kms` for credential Secrets, and the GKE default encryption, and only `kms` is KMS envelope encryption. BUILD-GAPS.md records the contradiction as F-12.9.24, open. A deployment that follows §4.9 with `aescbc` stores Secret data without the envelope encryption TSSP-6 states.
+
+- (a) Require the `kms` provider for the Kubernetes Secrets that hold Secret-class data, and keep TSSP-6 as written. The preflight check of §4.9 can only warn today, because verifying the provider needs etcd access the preflight Job may not have.
+- (b) State in "TSS-8" which §4.9 configurations satisfy the Secret row, and narrow TSSP-6 to them.
+
+**Recommendation: (a)**, because the class exists to guarantee envelope encryption for credentials, and the tree already carries KMS clients. Whichever is chosen, 0150.S1 lists F-12.9.24 under `closes`. It blocks 0150.S1's statement of the Secret encryption row and TSSP-6. (raised by the M3 readiness review, 2026-11-19; sources: 0150-F4)
+
+**The owner's earlier answer (2026-11-01).** Before this change existed, the owner answered F-12.9.24 in the remediation plan, `gateway-runtime-comms-remediation.md`, "Owner decisions (2026-11-01)": "require the `kms` encryption provider for credential Secrets only when the deployment has a T4 tenant, and state which part preflight verifies and which part is an operator obligation." This change retired T4 on 2026-11-12 (D1), and TSSP-6 applies the Secret rules to every tenant, so the answer did not settle O15 as written. Question RP-8 of the decision document "Retiring the gateway-runtime remediation plan" carried its intent into this change's model and added a third option: (c) require `kms` only while a tenant has `encryption.tenantKey: required`, and otherwise (b). Its recommendation was (c), "your 2026-11-01 intent in 0150's model".
+
+**Settled 2026-11-30: (c)** (D15), in the owner's words "RP-8: (c)". The tenant key setting takes the place of the T4 tenant of the 2026-11-01 answer:
+
+1. While some tenant has `encryption.tenantKey: required`, the API server's `EncryptionConfiguration` uses the `kms` provider for the Secrets of the credentials namespace of §4.9, and TSSP-6 holds as written for them.
+2. While no tenant has it, "TSS-8" lists the §4.9 configurations that meet the Secret class's encryption row, the ones §4.9 accepts today, `aescbc`, `aesgcm`, or `kms` on a self-managed cluster and the managed provider's encryption such as the GKE default, and TSSP-6 is narrowed to them **[design]**. The documentation states that `aescbc` and `aesgcm` keep their key in the `EncryptionConfiguration` file on the control-plane host, so anyone who reads that host and an etcd backup reads the Secrets.
+3. Under both cases the specification states what `lenny-preflight` verifies, the provider named by the prefix of a stored credential Secret where it can read etcd, and what is the operator's obligation, the provider on a cluster whose etcd preflight cannot read **[design]**.
+4. A settings write that sets `required` warns or refuses when preflight cannot confirm `kms`, as O23 settles.
+
+0150.S1 lists F-12.9.24 under `closes`. The options not taken were (a), `kms` on every deployment, and (b) alone, which never requires `kms`.
 
 **O20. Where the data class is enforced at a store write. Settled 2026-11-20: (a) (D13).**
 

@@ -1,6 +1,6 @@
 # Placement
 
-Status: `Draft`, revision 17, 2026-11-23. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 18, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 Each factual claim carries one of these tags where the source matters:
 
@@ -606,7 +606,7 @@ The ValidatingAdmissionPolicy `lenny-quota-agent-node-label`, which the chart re
 
 The gateway refuses an offering, a pool `placement` block, or a reserved overlay that escapes its class ("PM-3", "Validation"), and a dedicated tenant on a shared pool ("PM-2"). `lenny-pool-config-validator` repeats the class and escape checks on every `PodSet.spec` write. Under the `single-node` preset the class rules render no selector and no taint, and the webhook checks only the user namespace rule and the tenant rules.
 
-The adapter checks the pod's own user namespace at start (O6): on a pod rendered with `hostUsers: false`, it reads `/proc/self/uid_map` before it reports READY and refuses to report READY when UID 0 maps to node UID 0, with the failure reason `user_namespace_missing` that [`0145-session-isolation`](../0145-session-isolation/change.md) names, so a cluster that dropped the field fails the pod visibly. The pod never enters the warm pool, and its failure follows "What happens to a pod or pool that fails". [0145.S5](../0145-session-isolation/steps.md#steps) builds the check, and this change renders the `hostUsers` it reads. The git mirror already performs this check for itself ([`0127-egress-and-git`](../0127-egress-and-git/change.md#git-mirror-lenny-git-mirror)).
+The adapter checks the pod's own user namespace at start (O6): on a pod rendered with `hostUsers: false`, it reads `/proc/self/uid_map` before it reports READY and refuses to report READY when UID 0 maps to node UID 0, with the failure reason `user_namespace_missing` that [`0145-session-isolation`](../0145-session-isolation/change.md) names, so a cluster that dropped the field fails the pod visibly. The adapter exits with the reserved exit code and the reason in its termination message, which the WarmPoolController reads and counts as `lenny_warmpool_warmup_failure_total{error_type="user_namespace_missing"}` without recording anything on the pool ([`0145-session-isolation`](../0145-session-isolation/decisions.md#decisions) D48). The pod never enters the warm pool, and its failure follows "What happens to a pod or pool that fails". [0145.S5](../0145-session-isolation/steps.md#steps) builds the check, and this change renders the `hostUsers` it reads. The git mirror already performs this check for itself ([`0127-egress-and-git`](../0127-egress-and-git/change.md#git-mirror-lenny-git-mirror)).
 
 #### Preflight
 

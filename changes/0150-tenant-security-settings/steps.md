@@ -15,9 +15,9 @@
 - status: Planned
 - aliases: [TSS-A, TSS-8]
 - lanes: [specification, code, documentation]
-- closes: [F-12.9.23]
+- closes: [F-12.9.23, F-12.9.24]
 
-The class renames of "TSS-8" across the specification, with Secret for the top class, the enforcement statement per control row, and the universal region match (I34). The enforcement statement restates the access row for each kind of data as the role check of the API that serves it, and retires the row for workspace data (I31), which closes F-12.9.23. The step renames the store write check's reason `tier_store_mismatch` to `class_store_mismatch` in `pkg/blobstore`; 0150.S2 keys the guard `checkTierStoreMismatch` on the tenant key state. The Secret row's statement about §4.9 waits on O15, and the step lists F-12.9.24 under `closes` once O15 is settled.
+The class renames of "TSS-8" across the specification, with Secret for the top class, the enforcement statement per control row, and the universal region match (I34). The enforcement statement restates the access row for each kind of data as the role check of the API that serves it, and retires the row for workspace data (I31), which closes F-12.9.23. The step renames the store write check's reason `tier_store_mismatch` to `class_store_mismatch` in `pkg/blobstore`; 0150.S2 keys the guard `checkTierStoreMismatch` on the tenant key state. The step lands the Secret row's encryption under D15 (O15 (c)): §4.9 requires the `kms` provider for the Secrets of the credentials namespace while some tenant has `encryption.tenantKey: required`, and otherwise accepts the configurations it lists today; §12.9 **Interaction with existing controls.** and TSSP-6 say the same; and §4.9 and §17.6 state what `lenny-preflight` verifies, the provider named by a stored credential Secret's prefix where it can read etcd, and what is the operator's obligation where it cannot, with the preflight check in `cmd/lenny-preflight`. This closes F-12.9.24. The settings write that sets `required` lands in 0150.S2 with the settings routes, and what it does when `kms` is not confirmed is O23, which blocks that part of 0150.S2.
 
 The step has no dependencies. The steps of 0128, 0142, 0148, 0149, and 0151 that write the class names into §12.9 depend on it, as "Instructions for reviewers of other designs" in `change.md` asks.
 
