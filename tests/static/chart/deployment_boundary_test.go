@@ -49,7 +49,7 @@ import (
 //     to a literal name is a defect.
 //
 // The two registers are tests/registers/exceptions-deployment-boundary.yaml,
-// whose rows are gaps a remediation step will render, and
+// whose rows are gaps a change step will render or remove, and
 // tests/registers/deployment-boundary-defaults.yaml, whose rows are inputs
 // whose compiled default is correct in a deployed pod.
 
@@ -1087,7 +1087,7 @@ func TestDeploymentBoundaryGateRejectsAMalformedRegister(t *testing.T) {
 	const header = "kind: deployment-boundary-defaults\nversion: 1\nentries:\n"
 	const row = "  - subject: lenny-adapter --x\n    default: a\n    basis: spec-value\n    reason: r\n"
 	defaultsBodies := map[string]string{
-		"unknown key":             header + row + "    blocker: R12\n",
+		"unknown key":             header + row + "    blocker: ADAPTER-I4\n",
 		"unknown basis":           header + "  - subject: lenny-adapter --x\n    default: a\n    basis: guess\n    reason: r\n",
 		"empty reason":            header + "  - subject: lenny-adapter --x\n    default: a\n    basis: spec-value\n    reason: \"\"\n",
 		"duplicate subject":       header + row + row,
