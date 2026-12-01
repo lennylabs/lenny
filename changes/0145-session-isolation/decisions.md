@@ -88,6 +88,22 @@ F-8.7.17 (High, open in `BUILD-GAPS.md`) records that `addExportFile` in `pkg/ad
 
 **Recommendation: (a).** The broker that closes the race lands in 0145.S2, and that step already moves the export onto it. It blocks the `closes` list of 0145.S2. The other changes are [`0135-message-delivery`](../0135-message-delivery/decisions.md#open-decisions), whose O19 item 1 is this question with the same options, and [`0153-workspace-materialization`](../0153-workspace-materialization/decisions.md). (raised by the M3 readiness review, 2026-11-19; requested by change 0135)
 
+**O31. How the gateway reacts when it loses the whole connection to a pod with several slots (F-10.1.23, F-10.1.38, 0145.S1). Open.**
+
+When the gateway's channel to a pod with several slots dies, no gateway code reports the bound sessions or resets the pod's slot count: `Counter.Reset` has no production caller (F-10.1.23, F-10.1.38). The remediation plan placed the reaction with the consumer of `CH-ADAPTEREVENTS`, and the owner approved that placement in 0145.S1 on 2026-11-30. [`0188-coordination-generation-and-fences`](../0188-coordination-generation-and-fences/change.md) leaves it out of its scope as a pod-level failure path. The gateway cannot tell from a lost connection alone whether the pod died or only its coordinator lost the network, and under D53 a live pod holds each session until a new coordinator fences it.
+
+- (a) On a channel that stays dead past the keepalive bound, the gateway fails each session bound to the pod through the failure funnel with `runtime_crash`, requests the whole-pod drain, and calls `Counter.Reset`. A pod that was only partitioned then loses its sessions, which resume from their checkpoints.
+- (b) The gateway reacts only when the pod's `agent_pod_state` row reports the pod terminated: the orphan session reconciler of §10.1.4 fails each bound session, and the same pass calls `Counter.Reset` for the pod. A lost connection to a live pod leaves the sessions in hold for a new coordinator to fence, as D53 states, and the hold timeout bounds them.
+- **Recommendation: (b).** It keeps the hold state's promise that a coordinator's loss does not end a session, and it uses the reconciler and the mirror row that already exist. It blocks the F-10.1.23 and F-10.1.38 part of 0145.S1.
+
+**O32. What `onScrubFailure: warn` does after a failed pod-wide verification (F-5.2.37, 0145.S6). Open.**
+
+F-5.2.37 holds that the pod-wide scrub with `onScrubFailure: warn` reuses a pod that failed its verification, and that cross-tenant reuse should need `onScrubFailure: fail`. Proposal 0087 resolved the finding's cleanup half. Revision 13 of this change left the finding out, because its `warn` half is not one this change resolves; the carry-over of the remediation plan, approved on 2026-11-30, places it in 0145.S6, which rewrites the scrub (D39). Cross-tenant reuse leaves with `allowCrossTenantReuse` in [0136.S1](../0136-placement/steps.md#steps).
+
+- (a) `warn` leaves: a failed pod-wide verification retires the pod under every value, and `onScrubFailure` keeps only `fail`, or leaves the pool schema.
+- (b) `warn` stays the operator's choice for a pod that serves one tenant. §5.2 and the configuration reference state that `warn` reuses a pod whose verification failed, for the same tenant, and F-5.2.37 closes as obsolete for its cross-tenant half with 0136.S1.
+- **Recommendation: (b).** With cross-tenant reuse gone, the residue a failed verification leaves reaches only the tenant whose session left it, and choosing that trade is the operator's decision under the design principles. It blocks the F-5.2.37 entry of 0145.S6.
+
 ## Decisions
 
 | # | Question | Owner's answer | Applied in |

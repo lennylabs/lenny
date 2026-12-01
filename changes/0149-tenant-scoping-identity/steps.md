@@ -7,6 +7,7 @@
 - aliases: [TS-1]
 - lanes: [specification, code, documentation]
 - depends-on: [0127.S1, 0127.S2, 0127.S3, 0127.S4, 0127.S9, 0149.S3, 0127.S5 (part), 0127.S6 (part), 0127.S8 (part), 0127.S10 (part)]
+- closes: [PG-I3]
 
 The fields, the formulas, enforcement in the gateway, the decision service, the Token Service, and the mirror, the refusal rules including the post-chain checks on the final row, the binding host validator, the delete guard for references, shadow policy evaluation, and the read filters.
 
@@ -26,17 +27,21 @@ Five mechanisms that "TS-1" describes land in other steps, and this step builds 
 - The checks on a derive's `targetPool` land with whichever of this step and [0144.S1](../0144-session-derive/steps.md#steps) lands second.
 - The refusal of `egressLockHosts` on a pod with no per-session policy reads the lock that [0151.S5](../0151-user-credential-delivery/steps.md#steps) (UC-5) adds, and whichever of this step and 0151.S5 lands second adds that case.
 
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes PG-I3, the High finding F-12.3.30 that `BUILD-GAPS.md` files under an identifier it also gives to the session-list finding of 0142.S4: a loss of the Postgres primary refuses every request on an existing session at the environment middleware. Its rule is open decision 48, and that part of the step waits on it.
+
 ### 0149.S2 Identity model and platform boundary
 - status: Planned
 - aliases: [TS-2]
 - lanes: [specification, code, documentation]
-- closes: [F-10.2.38, F-10.2.39 (part), F-10.2.40, F-10.2.41, F-10.2.42, F-13.3.27, F-15.1.74, ADMIAM-I1]
+- closes: [F-10.2.38, F-10.2.39 (part), F-10.2.40, F-10.2.41, F-10.2.42, F-13.3.27, F-15.1.74, ADMIAM-I1, F-10.2.23, F-10.2.24, F-10.2.31, F-10.2.34]
 
 The specification statement, the broker contract, the deployment protected resource metadata route, the claim allowlist, RSA and token size bounds, the IdP role boundary, the operator tenant and the chart's refusal of `auth.platformAdminTenant: platform`, the playground-origin `subject_token` refusal, claim names, and the §15.1 listing of `/v1/admin/users`. The role boundary covers every platform role, `platform-admin` and the `platform-forensics` role of [`0128-forensics-evidence-preservation`](../0128-forensics-evidence-preservation/change.md), which 0128.S1 waits on. It closes the deployment metadata and challenge part of F-10.2.39, and [0138.S2](../0138-rest-only-client-api/steps.md#steps) closes the rest with the adapters' computed identifiers. Its identity page shows how a tenant role is granted, which closes ADMIAM-I1.
 
 Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this step edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` for the gateway seam operations it changes. It reshapes `GWSEAM-RequestCaller`, the caller identity the API front answers for the platform tools seam, with the identity model.
 
 It has no dependency. It can land at any point, and it should land early because it closes a High defect. The claim allowlist lands early, because a stored format, a registered URI, or a shipped enforcement point would otherwise need rework.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-10.2.23, F-10.2.24, F-10.2.31 under decision 47, and F-10.2.34, as "Findings carried from the remediation plan" in `change.md` states.
 
 ### 0149.S3 Session environment context
 - status: Planned
@@ -82,7 +87,7 @@ It needs 0149.S1 for the scoped fields.
 - aliases: [TS-6]
 - lanes: [specification, code, documentation]
 - depends-on: [0149.S2, 0149.S4, 0150.S1 (part)]
-- closes: [F-13.2.25 (part), F-13.2.30, F-27.3.17]
+- closes: [F-13.2.25 (part), F-13.2.30, F-27.3.17, F-27.3.16, F-10.2.27, F-12.4.40 (part)]
 
 The operator tenant warning in preflight and posture, `identity.sharedIssuers` with the pin fields, selection after verification, and the domain pin's lapse, the record and its state machine, including `suspended` and reactivation, the activation rule and preflight, retirement with `tokens_not_before`, reactivation, `pending_version` and the approval digest, the deployment settings row, the client secret, the registry and active-source check, per-issuer caches, claim mapping, canonical subjects and the group form, per-source callbacks and the shared resolver, the pin and proofs, the address checker's use on issuers, and the Token Service's egress rules and chart checks. It closes the Token Service's issuer egress part of F-13.2.25, F-13.2.30 through `lenny.kmsEgressRule`, and F-27.3.17 with the per-source callbacks. Whether this step splits is open as decision 40.
 
@@ -92,17 +97,22 @@ Its activation under a delay depends on [SO-1](../0142-security-oversight/change
 
 UC-2's start page uses this step's callback and resolver, so [UC-2](../0151-user-credential-delivery/change.md#uc-2-the-oauth2link-source-and-account-linking) (0151.S2) depends on this step's login path on every source, and a broker's URI is registered once.
 
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-27.3.16, the playground state signed with a key per process, F-10.2.27, the audience check, and the playground part of F-12.4.40, as "Findings carried from the remediation plan" in `change.md` states. The link-flow part of F-12.4.40 closes in [0123.S1](../0123-connector-authorization-and-external-memory/steps.md#steps).
+
 ### 0149.S7 Login routing
 - status: Planned
 - aliases: [TS-7]
 - lanes: [specification, code, documentation]
 - depends-on: [0149.S2, 0149.S6]
+- closes: [F-27.3.12, F-27.3.13, F-10.2.28]
 
 The `/t/{tenantId}` prefix, per-tenant metadata and challenges, the playground's per-tenant pages, chooser, cookie scope, and mint under the prefix, and email domain routing.
 
 It needs 0149.S2 for the deployment route and 0149.S6 for the sources it names. It also closes the playground cookie-path finding that `BUILD-GAPS.md` files as F-27.3.18 (High). Another finding, on the playground error page's status, carries the same identifier, so the identifier enters `closes` once one of the two is renumbered.
 
 Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this step edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` for the gateway seam operations it changes. The `/t/{tenantId}` prefix changes the session paths that "Route registration" lists for the API front's request pipeline and that `GWSEAM-HandleRoute` mounts behind it, and `GWSEAM-RequestTenant` returns a tenant that must equal the path's, with `403 TENANT_PATH_MISMATCH` otherwise.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-27.3.12, F-27.3.13, and F-10.2.28 with the playground mint under `/t/{tenantId}`, as "Findings carried from the remediation plan" in `change.md` states.
 
 ### 0149.S8 SCIM server
 - status: Planned

@@ -1,6 +1,6 @@
 # Security oversight for customers and the operator
 
-Status: `Draft`, revision 73, 2026-11-30. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 74, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 ## Problem
 
@@ -894,6 +894,7 @@ These exist in today's tree independent of this design and are filed in `BUILD-G
 | F-7.2.46 | Medium | An adapter-local `tool_call` with `approvalRequired: true` runs at once, because `HandleToolCall` does not read the flag. | The retirement of the adapter-local tools (RP D5) in 0139.S2 removes the path, and SO-5a holds no adapter-local call |
 | F-25.6.10 | Low | The `coreDnsStuckEndpoint` remedy patches `kube-system/coredns` with no right there, and `lenny-ops` holds Deployment writes in its own namespace that no code uses. | SO-7, under decision 18 |
 | F-10.6.22 | Medium | A `tenant-admin` can point `introspectionEndpoint` at any HTTPS address, and the gateway posts every bearer presented for that tenant to it. | SO-1 for a security principal's bearer, and [TS-4](../0149-tenant-scoping-identity/change.md#user-lifecycle-ts-4) for the address check |
+| F-11.7.25 | Medium | The gateway's §11.7 SIEM and pgaudit startup checks, and the retention-floor and grant-check-cadence checks that read the same tenant listing, log and continue when the listing fails, even in production mode (`cmd/lenny-gateway/billing_pipeline.go`). Carried from the remediation plan on 2026-11-30. | SO-3, which rewrites the startup check, under open decision 52 |
 
 ## Specification sections affected
 
@@ -901,6 +902,7 @@ These exist in today's tree independent of this design and are filed in `BUILD-G
 - §10.6: tenant RBAC config, the write rule on `identityProvider`, and the principal exemption from introspection.
 - §10.2 Authentication: the built-in roles, the permission matrix (including the first audit rows), the role source, **Custom roles (tenant-scoped).**, **Role assignment:**, **Session ownership.** rule 5, and the `impersonated_by` claim.
 - §11.2.1 Billing Event Stream: no change, cited as the self-approval precedent.
+- §11.7 Audit Logging: the gateway's startup posture when the tenant listing that the SIEM, pgaudit, retention-floor, and grant-cadence checks read fails, under open decision 52 (F-11.7.25, 0142.S3).
 - §11.7 Audit Logging: write-time tenant validation (mirror path), "Platform-tenant audit event residency", the compliance gate and startup checks, the SIEM statements, and OCSF mapping for new events.
 - §12.2 and §12.3: new tables and the forwarder's outbox statement. §12.8 Compliance Interfaces: `DeleteByTenant` and `DeleteByUser` coverage, erasure propagation, and protected subjects under erasure. §12.9 Data Classification: the new records under the class names Public, Internal, Confidential, and Secret of [TSS-8](../0150-tenant-security-settings/change.md#tss-8-data-classes). A SIEM destination's signing secret or header value is Secret, as every credential is. The tenant security record and its versions, `tenant_security_principals`, `security_approvals`, and the destination rows are Confidential, because they carry user identifiers. Audit events stay Internal or Confidential as §12.9 places them.
 - §13.1, §13.2.4, and §17: `lenny-siem-forwarder`, its NetworkPolicy row, identity, and sizing. Its namespace, `lenny-system`, and its placement are the placement design's ([PM-8](../0136-placement/change.md#pm-8-system-components)).
@@ -1103,6 +1105,10 @@ Every new alert resolves to a runbook, examples validate against their schemas, 
 ### `load_cloud`
 
 Sustained delivery to many destinations against the §17 tiers, to size the forwarder. The figures in this document are defaults and have not been measured.
+
+### Carried from the remediation plan
+
+- `component`: with the tenant listing failing at gateway start, a production-mode gateway follows the posture open decision 52 settles for the SIEM, pgaudit, retention-floor, and grant-cadence checks, and a development-mode gateway logs and starts (F-11.7.25, 0142.S3).
 
 ## Evidence
 

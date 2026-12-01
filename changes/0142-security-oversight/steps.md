@@ -54,8 +54,11 @@ The security counter of `content_stop_epochs` under [`0144-session-derive`](../0
 - aliases: [SO-3]
 - lanes: [specification, code, documentation]
 - depends-on: [0142.S1, 0142.S2, 0136.S2, 0136.S3, 0127.S8 (part), 0127.S10 (part), 0127.S11 (part), 0150.S1 (part)]
+- closes: [F-11.7.25]
 
 `lenny-siem-forwarder`, destinations, cursors, the retention hold, the compliance gate, and evidence delivery. It needs the role, the delay on creating, changing, and removing a destination, the export, and the leaf. Audit delivery and evidence delivery both need the forwarder's leaf of the egress PKI from [EG-11](../0127-egress-and-git/steps.md#steps), the client certificate with which the Token Service admits the forwarder to the keyed read of destination Secrets. Evidence delivery also needs [EG-8](../0127-egress-and-git/steps.md#steps) and [EG-10](../0127-egress-and-git/steps.md#steps). Audit delivery can land before EG-8 and EG-10, with the `lenny-siem-forwarder` row added when [EG-10](../0127-egress-and-git/steps.md#steps) lands. The forwarder runs on the system class of [PM-8](../0136-placement/change.md#pm-8-system-components), so this step renders its row through the component helper of 0136.S2 and places it on the class that 0136.S3 renders.
+
+Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-11.7.25, the startup checks that continue when the tenant listing fails, because SO-3 rewrites the same startup check. The posture is open decision 52, and that part of the step waits on it.
 
 ### 0142.S4 Mirror to the tenant chain
 - status: Planned

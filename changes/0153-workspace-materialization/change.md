@@ -1,6 +1,6 @@
 # Workspace materialization
 
-Status: `Draft`, revision 19, 2026-11-27. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 20, 2026-11-30. Programs: [v1](../programs/v1.md).
 
 Each factual claim carries one of these tags where the source matters:
 
@@ -584,6 +584,8 @@ Under the slot UID these rules protect the integrity of the plan's outcome. A te
 
 **Limits.** For an import, `fileImportLimits` of the importer's content caveat (0166 "DP-1"), which replaces the limit on the delegation lease, and the importer's workspace limit apply as MD-26 states, and the helper's running total enforces the workspace limit again. A push applies the limits its bullet list above names.
 
+**Findings carried from the remediation plan.** The owner approved on 2026-11-30 the carry-over of the remaining items of `gateway-runtime-comms-remediation.md` into the steps that edit the same code. 0153.S5 reshapes the mid-session upload route, so it also closes F-15.1.57 and UPLOAD-I4. §15.1 and the §29.3 matrix name the mid-session upload route `POST /v1/sessions/{id}/upload-to-session`, which the code serves, and restrict the rows of `POST /v1/sessions/{id}/upload` to the upload before start (F-15.1.57). A mid-session upload goes only through `upload-to-session` and is authenticated by the caller's bearer through the ownership check, as §7.4 states, so `admitUpload` refuses a session in `running` on `/upload` rather than checking an upload secret for it (UPLOAD-I4) **[design]**.
+
 ### WM-13 Resume and derive
 
 | Path | Seed | Helper runs | Setup commands |
@@ -595,6 +597,8 @@ Under the slot UID these rules protect the integrity of the plan's outcome. A te
 | A resume before the first checkpoint | As the first bind it repeats | As the first bind it repeats | As the first bind it repeats |
 
 The stored plan holds each clone's commit and each command's `cwd`, so a rebuild materializes the same commits and runs each command in the same folder ([RV D19](../0140-runtime-revisions/change.md#field-classes), [DR-12](../0147-tenant-derived-runtimes/change.md#dr-12-repository-folders-and-the-working-directory)). Every path in this table creates entries owned by the slot UID: the seed through broker-created entries ([IC-5](../0131-incremental-checkpoint/change.md#ic-5-restore-derive-download-and-seal)), and everything else through the helper. The open item on dubious ownership that the egress and session-derive designs carry is settled. A path with a seed clears the slot's staged trees in `restore-complete`, which removes the withheld stores' trees and renames the rest aside for a background `discard`, because the seed brings its own repositories, and the runtime launches after the last row's helper run and setup commands (PL-8). Whether a session under the checkpoint policy `sealOnly` or `none` that loses its pod takes the snapshotless rebuild row, or resumes from a minimal state record as IC-8 of [`0131-incremental-checkpoint`](../0131-incremental-checkpoint/change.md) states, is open decision O18 in `decisions.md`.
+
+**Upload blobs a plan names (F-4.5.22).** An upload blob expires seven days after it is stored, so a snapshotless resume of a longer session cannot rebuild a plan that names it. Under the carry-over approved on 2026-11-30, 0153.S6 keeps every upload blob that a bound plan names until the session's terminal transition plus the artifact retention of §12.5, and §4.5 and §12.5 state that retention **[design]**.
 
 ### WM-14 Memory sizing
 
