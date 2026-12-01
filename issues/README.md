@@ -58,4 +58,15 @@ The body has four headings: Specification (the requirement text, quoted), Eviden
 
 ## Migration from the gap records
 
-`BUILD-GAPS.md` and `TEST-GAPS.md` stay frozen at the root as records. Each open finding is triaged against the designs as its area's specification pages land. A finding that a design removes or settles is filed directly in `closed/` as `obsolete`, with `closed-by` naming the design's change. A finding that survives is filed `open` under the code that owns its requirement, with `legacy` set.
+`BUILD-GAPS.md`, `TEST-GAPS.md`, and `PROPOSAL-QUEUE.md` stay frozen at the root until the triage of decision 14 of the v1 program (`changes/programs/v1.md`) deletes them, which states the rule. A finding that a design removes or settles is filed directly in `closed/` as `obsolete`, with `closed-by` naming the design's change. A finding that survives is filed `open` under the code that owns its requirement, with `legacy` set; when one fix closes several findings, one issue carries them and `legacy` lists them, as in `legacy: [F-4.6.1.12, T-4.6.3]`. An issue that the triage defers carries `v1: deferred` in its front matter.
+
+## Severity
+
+The triage of decision 14 assesses each issue's severity on this scale.
+
+- **critical**: in the default configuration, data crosses a tenant boundary, data is lost, or a caller who is not authenticated can act.
+- **high**: a security, isolation, or data-integrity requirement does not hold, data is lost or corrupted, or a required behavior is missing on a path that a deployment uses in normal operation.
+- **medium**: a required behavior is wrong or missing on a path that is less common, or a workaround exists.
+- **low**: a gap in documentation, naming, observability, or records that changes no behavior.
+
+A test gap takes the severity of the defect it would let through undetected, one level lower, because the behavior may hold today.
