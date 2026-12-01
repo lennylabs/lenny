@@ -1,9 +1,10 @@
 ---
 id: HOLD-I1
-status: open
+status: planned
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0127.S10
 ---
 
 # Evidence batches moved into escrow carry no object lock
@@ -26,4 +27,4 @@ The decided designs write every escrow object of a legal hold and of a security 
 
 ## Suggested resolution
 
-The escrow operation of `EvidenceStore` writes each batch it moves through the locking escrow writer of 0186.S4, and every path that deletes an escrowed batch clears the lock first: the release of the hold that marked it, and the end of `forensics.retention.afterTeardownDays` for a batch of the security retention class, whose deleting path the owning design names. The lock interface of 0186.S4 provides the writer and the clear, and 0186.S4 does not build `EvidenceStore`. The candidate changes are [0127](../../changes/0127-egress-and-git/change.md), whose step 0127.S10 builds `EvidenceStore` and its escrow operation, and [0186](../../changes/0186-legal-hold-and-escrow/change.md), whose step 0186.S4 builds the locking writer. Step 0128.S4 of [0128](../../changes/0128-forensics-evidence-preservation/change.md), which builds the escrow of evidence at teardown and the security retention class and depends on both 0127.S10 and 0186.S4, calls the operation. The owner places the fix.
+The escrow operation of `EvidenceStore` writes each batch it moves through the locking escrow writer of 0186.S4, and every path that deletes an escrowed batch clears the lock first: the release of the hold that marked it, and the end of `forensics.retention.afterTeardownDays` for a batch of the security retention class, whose deleting path the owning design names. The lock interface of 0186.S4 provides the writer and the clear, and 0186.S4 does not build `EvidenceStore`. The candidate changes are [0127](../../changes/0127-egress-and-git/change.md), whose step 0127.S10 builds `EvidenceStore` and its escrow operation, and [0186](../../changes/0186-legal-hold-and-escrow/change.md), whose step 0186.S4 builds the locking writer. Step 0128.S4 of [0128](../../changes/0128-forensics-evidence-preservation/change.md), which builds the escrow of evidence at teardown and the security retention class and depends on both 0127.S10 and 0186.S4, calls the operation. The owner placed the fix in 0127.S10 on 2026-11-30, in the words "HOLD-I1: 0127.S10". 0127 ("Evidence streams", **Erasure and holds.**) now writes each escrowed batch through the locking writer and removes an escrowed batch only through `DeleteEscrowed`, which clears the lock first, for the release of a hold and for the expiry of a batch of the security retention class, which evidence retention runs from the end time recorded on the batch's manifest row. 0127.S10 depends on 0186.S4.

@@ -1,6 +1,6 @@
 # Legal hold and escrow
 
-Status: `Draft`, revision 4, 2026-11-30. Program: [v1](../programs/v1.md).
+Status: `Draft`, revision 5, 2026-11-30. Program: [v1](../programs/v1.md).
 
 ## Problem
 
@@ -118,7 +118,7 @@ Under decisions 5 and 6, which settled open decisions O4 and O5 as options (a):
 - `blobescrow.NewStore` asserts that interface once and calls `CheckLockEnabled`; when either fails, the gateway refuses to start with an error naming the escrow bucket. The in-memory and filesystem stores do not provide it, so a deployment that configures an escrow bucket on them does not start. With no escrow bucket, the override fails closed as today.
 - On a lock-enabled bucket an object is versioned, so the releaser deletes the object's version rather than writing a delete marker **[design]**; the step confirms the call that removes the data on each provider.
 - The chart's MinIO bucket Job creates the escrow bucket with locking enabled. A cloud deployment provisions its escrow bucket with locking enabled itself, which preflight checks.
-- The security-hold copies of [`0128-forensics-evidence-preservation`](../0128-forensics-evidence-preservation/change.md) FE-3 under `security-hold/{tenant}/{case}/` are written through the same writer and carry the same lock, under decision 31 of 0128 (the owner's answer of 2026-11-30, "0128 O14: (a)"). FE-3 keeps its own records, and its release paths clear the lock through the same interface before they delete a copy, so `Releaser` still has no path to a security-hold copy. The interface that only the escrow store asserts is the one both writers use.
+- The security-hold copies of [`0128-forensics-evidence-preservation`](../0128-forensics-evidence-preservation/change.md) FE-3 under `security-hold/{tenant}/{case}/` are written through the same writer and carry the same lock, under decision 31 of 0128 (the owner's answer of 2026-11-30, "0128 O14: (a)"). FE-3 keeps its own records, and its release paths clear the lock through the same interface before they delete a copy, so `Releaser` still has no path to a security-hold copy. The evidence batches that the escrow operation of `EvidenceStore` in [`0127-egress-and-git`](../0127-egress-and-git/change.md) ("Evidence streams", **Erasure and holds.**) moves into escrow at tenant teardown are written through the same writer and carry the same lock, and `EvidenceStore` clears it through the same interface before it deletes an escrowed batch (HOLD-I1, built by 0127.S10). The interface that only the escrow store asserts is the one every writer uses.
 
 ### LH-6 One escrow store
 
