@@ -81,19 +81,19 @@ inside the static check:
 3. An entry whose `blocker` resolves to no open item fails, so an
    exemption names outstanding work.
 
-The open-item domain the harness runs with holds two namespaces:
-
-- The findings still marked `OPEN` in `BUILD-GAPS.md` and `TEST-GAPS.md`.
-- The issues under `issues/<CODE>/` whose front matter names an `id`
-  and a `status` of `open` or `planned`. An issue leaves the domain when
-  it is closed.
+The open-item domain the harness runs with is the issues under
+`issues/<CODE>/` whose front matter names an `id` and a `status` of
+`open` or `planned`. An issue leaves the domain when it is closed.
 
 A gate lands green by seeding its register with an entry blocked on the
-issue whose change step retires the entry, so an issue identifier
-resolves in the same way a finding identifier does. A record under
-`issues/closed/`, an issue with any other status, and a heading
+issue whose change step retires the entry. A record under
+`issues/closed/`, an issue with any other status, a finding of the
+frozen gap records `BUILD-GAPS.md` and `TEST-GAPS.md`, and a heading
 declared by any other document, including a document that stages work
-rather than tracking it, are not open items and fail the third rule.
+rather than tracking it, are not open items and fail the third rule. A
+gap record is frozen, so the `OPEN` marker of its finding never changes
+when the work closes; an entry names the migrated issue that carries the
+finding in its `legacy` field instead.
 
 A register file that is missing, empty, or unparseable fails rather
 than exempting nothing silently. A file whose entries carry the shared

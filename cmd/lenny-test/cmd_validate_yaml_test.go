@@ -455,7 +455,7 @@ func testRegisterRules() registerRules {
 	return registerRules{
 		now: time.Date(2026, 7, 31, 0, 0, 0, 0, time.UTC),
 		openItem: func(blocker string) bool {
-			return blocker == "F-1.2.3"
+			return blocker == "POOL-I12"
 		},
 	}
 }
@@ -471,7 +471,7 @@ entries:
     owner: alice
     opened_at: 2026-07-01
     expiry: 2026-09-30
-    blocker: F-1.2.3
+    blocker: POOL-I12
     reason: The citation resolves once the section split lands.
 `
 
@@ -499,7 +499,7 @@ entries:
     owner: alice
     opened_at: 2026-01-01
     expiry: 2026-07-30
-    blocker: F-1.2.3
+    blocker: POOL-I12
     reason: Stale entry.
 `)
 	expectFail(t, checkRegister("register", path, nil, testRegisterRules()), "expiry 2026-07-30 has passed")
@@ -515,11 +515,11 @@ entries:
     owner: alice
     opened_at: 2026-07-01
     expiry: 2026-09-30
-    blocker: F-9.9.9
+    blocker: POOL-I99
     reason: Blocked on work that is already closed.
 `)
 	expectFail(t, checkRegister("register", path, nil, testRegisterRules()),
-		"F-9.9.9", "does not resolve to an open item")
+		"POOL-I99", "does not resolve to an open item")
 }
 
 // TestCheckRegisterNilResolverFailsClosed pins that a register read
@@ -545,7 +545,7 @@ entries:
     owner: alice
     opened_at: 2026-01-01
     expiry: 2026-07-30
-    blocker: F-1.2.3
+    blocker: POOL-I12
     reason: Stale entry a clockless read would accept.
 `)
 	rules := registerRules{openItem: testRegisterRules().openItem}
@@ -594,7 +594,7 @@ entries:
     owner: alice
     opened_at: 2026-07-01
     expiry: 2026-09-30
-    blocker: F-1.2.3
+    blocker: POOL-I12
     reason: One disposition per case.
 `, verdict)
 	}
@@ -631,14 +631,14 @@ entries:
     owner: alice
     opened_at: 2026-07-01
     expiry: 2026-09-30
-    blocker: F-1.2.3
+    blocker: POOL-I12
     reason: First.
   - subject: pkg/adapter/controlchannel.go
     verdict: intentional
     owner: bob
     opened_at: 2026-07-01
     expiry: 2026-09-30
-    blocker: F-1.2.3
+    blocker: POOL-I12
     reason: Second.
 `)
 	expectFail(t, checkRegister("register", path, nil, testRegisterRules()), "already declared")
@@ -683,7 +683,7 @@ entries:
     owner: alice
     opened_at: 2026-01-01
     expiry: 2026-07-30
-    blocker: F-1.2.3
+    blocker: POOL-I12
     reason: Named outside the filename convention.
 `)
 	expectFail(t, validateRegistersDir(filepath.Dir(path), testRegisterRules()),
@@ -759,7 +759,7 @@ entries:
     owner: alice
     opened_at: 2026-07-01
     expiry: 2026-09-30
-    blocker: F-1.2.3
+    blocker: POOL-I12
     reason: The kind declaration was dropped in an edit.
 `
 	if err := os.WriteFile(filepath.Join(dir, "exceptions-spec-citations.yaml"), []byte(body), 0o644); err != nil {
@@ -783,7 +783,7 @@ entries:
     owner: alice
     opened_at: 2026-07-01
     expiry: 2026-07-30
-    blocker: F-1.2.3
+    blocker: POOL-I12
     reason: The entry has outlived its expiry.
 `
 	if err := os.WriteFile(filepath.Join(dir, "exceptions-spec-citations.yml"), []byte(body), 0o644); err != nil {
@@ -862,7 +862,7 @@ entries:
     owner: alice
     opened_at: yesterday
     expiry: soon
-    blocker: F-1.2.3
+    blocker: POOL-I12
     reason: Dates written in prose.
 `)
 	expectFail(t, checkRegister("register", path, nil, testRegisterRules()),
@@ -878,44 +878,31 @@ entries:
     owner: alice
     opened_at: 2026-07-01
     expiry: 2026-09-30
-    blocker: F-1.2.3
+    blocker: POOL-I12
     reason: No subject.
 `)
 	expectFail(t, checkRegister("register", path, nil, testRegisterRules()), "missing subject")
 }
 
-func TestOpenFindingIDsReadsTrackedRecords(t *testing.T) {
-	dir := t.TempDir()
-	body := "### - [ ] F-1.2.3 — Something is missing [High] — OPEN\n" +
-		"### - [x] F-1.2.4 — Something else [High] — RESOLVED abc123\n" +
-		"Every finding heading is a checklist line ending in ` — OPEN`.\n"
-	if err := os.WriteFile(filepath.Join(dir, "BUILD-GAPS.md"), []byte(body), 0o644); err != nil {
-		t.Fatalf("write BUILD-GAPS.md: %v", err)
-	}
-	open := openFindingIDs(dir)
-	if !open["F-1.2.3"] {
-		t.Errorf("F-1.2.3 should be open: %v", open)
-	}
-	if open["F-1.2.4"] {
-		t.Errorf("F-1.2.4 is resolved and must not be open: %v", open)
-	}
-	if len(open) != 1 {
-		t.Errorf("prose should not register an identifier: %v", open)
-	}
-}
-
-// TestRepoRegisterRulesResolveTrackedOpenFindings pins that the rules
+// TestRepoRegisterRulesResolveTrackedOpenIssues pins that the rules
 // the harness runs with read a real open-item domain, so the blocker
 // rule is not a no-op against the tracked tree.
-func TestRepoRegisterRulesResolveTrackedOpenFindings(t *testing.T) {
+func TestRepoRegisterRulesResolveTrackedOpenIssues(t *testing.T) {
 	rules := repoRegisterRules(repoRoot())
 	if rules.openItem == nil {
 		t.Fatal("harness rules must carry an open-item resolver")
 	}
-	if len(openFindingIDs(repoRoot())) == 0 {
-		t.Skip("not-yet-applicable: the tracked audit records carry no open finding")
+	open := openIssueIDs(repoRoot())
+	if len(open) == 0 {
+		t.Skip("not-yet-applicable: the tracked tree carries no open or planned issue")
 	}
-	if rules.resolvesBlocker("no-such-finding") {
+	for id := range open {
+		if !rules.resolvesBlocker(id) {
+			t.Errorf("the open or planned issue %s must resolve", id)
+		}
+		break
+	}
+	if rules.resolvesBlocker("no-such-issue") {
 		t.Error("an identifier no record carries must not resolve")
 	}
 }
@@ -1006,16 +993,23 @@ func TestEveryBlockerOfTheTrackedRegistersResolves(t *testing.T) {
 }
 
 // blockerDomainRoot builds a tree carrying one open issue, POOL-I3, a
-// closed issue, POOL-I4, and a proposals directory whose documents
-// declare headings of their own in a hyphenated spelling and in the
-// spelling a retired remediation plan gave its steps. A proposal
-// document is not an issue record, so nothing it declares is an open
-// item.
+// closed issue, POOL-I4, the frozen gap records BUILD-GAPS.md and
+// TEST-GAPS.md each with a finding marked OPEN, and a proposals
+// directory whose documents declare headings of their own in a
+// hyphenated spelling and in the spelling a retired remediation plan
+// gave its steps. Neither a gap-record finding nor a heading a proposal
+// document declares is an issue record, so none of them is an open item.
 func blockerDomainRoot(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	writeIssueRecord(t, root, "POOL", "POOL-I3-open.md", "id: POOL-I3\nstatus: open\n")
 	writeIssueRecord(t, root, "POOL", "POOL-I4-closed.md", "id: POOL-I4\nstatus: closed\nclosed: fixed\n")
+	for name, finding := range map[string]string{"BUILD-GAPS.md": "F-1.2.3", "TEST-GAPS.md": "T-1.2.3"} {
+		body := "### - [ ] " + finding + " — Something is missing [High] — OPEN\n"
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
 	if err := os.Mkdir(filepath.Join(root, "proposals"), 0o755); err != nil {
 		t.Fatalf("mkdir proposals: %v", err)
 	}
@@ -1030,23 +1024,46 @@ func blockerDomainRoot(t *testing.T) string {
 	return root
 }
 
-// TestOpenItemDomainHoldsFindingsAndOpenIssuesOnly pins the domain a
-// blocker resolves against to the two namespaces the register contract
-// names: the open findings of the tracked audit records, and the issues
-// whose status is open or planned. A closed issue and a heading declared
-// by a document that stages work rather than tracking it are not open
-// items, so an entry cannot name the work that builds the gate it is
-// exempting itself from.
-func TestOpenItemDomainHoldsFindingsAndOpenIssuesOnly(t *testing.T) {
+// TestOpenItemDomainHoldsOpenIssuesOnly pins the domain a blocker
+// resolves against to the issues whose status is open or planned. A
+// closed issue, a finding the frozen gap records mark OPEN, and a
+// heading declared by a document that stages work rather than tracking
+// it are not open items. A gap record is frozen, so its OPEN marker
+// never changes and a blocker naming a finding would outlive the work.
+func TestOpenItemDomainHoldsOpenIssuesOnly(t *testing.T) {
 	root := blockerDomainRoot(t)
-	open := openItemIDs(root)
-	if !open["POOL-I3"] {
-		t.Errorf("an open issue is an open item: %v", open)
+	rules := repoRegisterRules(root)
+	if !rules.resolvesBlocker("POOL-I3") {
+		t.Error("an open issue is an open item")
 	}
-	for _, id := range []string{"POOL-I4", "XX-1", "0001:XX-1", "YY-2", "0001:YY-2", "R7"} {
-		if open[id] {
-			t.Errorf("%s must not be an open item: %v", id, open)
+	for _, id := range []string{"POOL-I4", "F-1.2.3", "T-1.2.3", "XX-1", "0001:XX-1", "YY-2", "0001:YY-2", "R7"} {
+		if rules.resolvesBlocker(id) {
+			t.Errorf("%s must not be an open item", id)
 		}
+	}
+}
+
+// TestRegisterBlockerNamingGapRecordFindingFails pins the third ratchet
+// rule over the frozen gap records: a blocker naming a finding that
+// BUILD-GAPS.md or TEST-GAPS.md marks OPEN does not resolve, so an entry
+// names an issue whose closure retires it.
+func TestRegisterBlockerNamingGapRecordFindingFails(t *testing.T) {
+	root := blockerDomainRoot(t)
+	for _, finding := range []string{"F-1.2.3", "T-1.2.3"} {
+		path := writeYAML(t, "exceptions-spec-citations.yaml", `
+kind: exception-register
+version: 1
+entries:
+  - subject: pkg/adapter/controlchannel.go
+    verdict: deferred
+    owner: alice
+    opened_at: 2026-07-01
+    expiry: 2099-01-01
+    blocker: `+finding+`
+    reason: Blocked on a finding a frozen gap record marks open.
+`)
+		expectFail(t, checkRegister("register", path, nil, repoRegisterRules(root)),
+			finding, "does not resolve to an open item")
 	}
 }
 
@@ -1074,8 +1091,8 @@ entries:
 }
 
 // TestRegisterBlockerNamingBareProposalHeadingFails pins the same rule
-// over the bare spelling: a blocker is measured against the issues and
-// the audit records alone, so an identifier only a proposal document
+// over the bare spelling: a blocker is measured against the open and
+// planned issues alone, so an identifier only a proposal document
 // declares fails whether or not it is qualified.
 func TestRegisterBlockerNamingBareProposalHeadingFails(t *testing.T) {
 	root := blockerDomainRoot(t)
@@ -1134,9 +1151,7 @@ func TestRegisterContractSourcesCarryNoLineCitation(t *testing.T) {
 
 // TestRegisterBlockerNamingOpenIssueResolves pins that a blocker naming
 // the open issue whose change step retires the entry resolves. A gate
-// lands green by seeding its register with such an entry, so a domain
-// holding the audit findings alone would reject every entry blocked on
-// an issue.
+// lands green by seeding its register with such an entry.
 func TestRegisterBlockerNamingOpenIssueResolves(t *testing.T) {
 	root := blockerDomainRoot(t)
 	path := writeYAML(t, "exceptions-spec-citations.yaml", `
