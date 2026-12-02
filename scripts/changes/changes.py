@@ -319,6 +319,120 @@ def warnings(steps):
             for c in components(steps, partial=True) if tuple(c) not in whole]
 
 
+# ---------------------------------------------------------------- register blockers
+#
+# An exception register under tests/registers/ names, in each entry's
+# `blocker:`, the open or planned issue whose closure retires the entry, and
+# `lenny-test validate` in the static tier fails an entry whose blocker resolves
+# to no such issue. A records branch that closes an issue merges on the records
+# checks alone, which do not run the static tier, so `check` refuses the closure
+# while a register still names the issue (issue GATE-I42). The register entry is
+# removed or re-pointed first, in a branch the merge gate reviews.
+
+REGISTERS = os.path.join('tests', 'registers')
+REGISTER_ITEM = re.compile(r'^\s*-\s')
+REGISTER_KEY = re.compile(r'^\s*(?:-\s+)?(subject|blocker):\s*(.*)$')
+ISSUE_FILE = re.compile(r'^([A-Z][A-Z0-9]*-I\d+)-.*\.md$')
+
+
+def yaml_inline(v):
+    """The value of an inline YAML scalar: a trailing comment and the quotes
+    around it removed."""
+    v = re.sub(r'\s+#.*$', '', v).strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in '"\'':
+        v = v[1:-1]
+    return v.strip()
+
+
+def register_blockers(root):
+    """Each `blocker:` written in a YAML file under tests/registers/, as
+    (blocker, file, line, subject): the file relative to root, the 1-based
+    line, and the inline `subject:` of the entry that carries it, or None.
+    The files are read as text so that a register the YAML parser would refuse
+    still has its blockers read; the static tier refuses such a file."""
+    out = []
+    top = os.path.join(root, REGISTERS)
+    for d, dirs, files in os.walk(top):
+        dirs.sort()
+        for name in sorted(files):
+            if not name.endswith(('.yaml', '.yml')):
+                continue
+            p = os.path.join(d, name)
+            subject = None
+            for n, line in enumerate(read(p).split('\n'), 1):
+                if REGISTER_ITEM.match(line):
+                    subject = None
+                m = REGISTER_KEY.match(line)
+                if not m:
+                    continue
+                v = yaml_inline(m.group(2))
+                if m.group(1) == 'subject':
+                    subject = v or None
+                elif v:
+                    out.append((v, os.path.relpath(p, root), n, subject))
+    return out
+
+
+def front_matter(text):
+    """The `key: value` pairs of a record's leading `---` block."""
+    lines = text.split('\n')
+    if not lines or lines[0].strip() != '---':
+        return {}
+    out = {}
+    for line in lines[1:]:
+        if line.strip() == '---':
+            break
+        m = re.match(r'^([a-z-]+):\s*(.*)$', line)
+        if m:
+            out[m.group(1)] = yaml_inline(m.group(2))
+    return out
+
+
+def closed_issues(root):
+    """Map each closed issue identifier to the record that closes it: every
+    record under issues/closed/<CODE>/, by its file name and by its `id`, and
+    every record under issues/<CODE>/ whose status is closed, by its `id`."""
+    out = {}
+    top = os.path.join(root, 'issues')
+    if not os.path.isdir(top):
+        return out
+    for code in sorted(os.listdir(top)):
+        moved = code == 'closed'
+        dirs = [os.path.join(top, code)]
+        if moved:
+            dirs = [os.path.join(top, code, c) for c in sorted(os.listdir(dirs[0]))]
+        for d in dirs:
+            if not os.path.isdir(d):
+                continue
+            for name in sorted(os.listdir(d)):
+                p = os.path.join(d, name)
+                m = ISSUE_FILE.match(name)
+                if not m or not os.path.isfile(p):
+                    continue
+                fm = front_matter(read(p))
+                rel = os.path.relpath(p, root)
+                if moved:
+                    out.setdefault(m.group(1), rel)
+                    if fm.get('id'):
+                        out.setdefault(fm['id'], rel)
+                elif fm.get('status') == 'closed' and fm.get('id'):
+                    out.setdefault(fm['id'], rel)
+    return out
+
+
+def blocker_problems(root):
+    """A problem for each register blocker that names a closed issue."""
+    closed = closed_issues(root)
+    errors = []
+    for blocker, f, n, subject in register_blockers(root):
+        if blocker not in closed:
+            continue
+        row = f'{f} line {n}' + (f' (subject {subject})' if subject else '')
+        errors.append(f'{closed[blocker]}: issue {blocker} is closed, but the register entry at {row} '
+                      f'names it as its blocker; remove or re-point that entry before closing the issue')
+    return errors
+
+
 # ---------------------------------------------------------------- board
 
 def scalar(lines, i, indent):
@@ -854,7 +968,7 @@ def main(argv=None):
             print(cmd_archive(tree, a.number, a.today))
         elif a.cmd == 'check':
             changes, steps, errors = load(tree)
-            errors = check(changes, steps, errors)
+            errors = check(changes, steps, errors) + blocker_problems(tree.root)
             for e in errors:
                 print(e)
             for w in warnings(steps):

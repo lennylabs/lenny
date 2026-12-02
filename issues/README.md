@@ -55,6 +55,7 @@ The body has four headings: Specification (the requirement text, quoted), Eviden
 - An issue is filed `open`.
 - It becomes `planned` when a change step lists it under `closes`. The step sets the `change` field.
 - It becomes `closed` when that step lands, or when triage finds it obsolete or a duplicate, or when the owner declines it. The commit that closes it sets `closed` and `closed-by`, and moves the file to `closed/` under the same code.
+- An issue that an exception register under `tests/registers/` names as a `blocker:` closes only after that register entry is removed or re-pointed, because `lenny-test validate` fails an entry whose blocker is closed and runs only in the static tier, which a records branch does not run. `python3 scripts/changes/changes.py check` refuses an issue record with `status: closed`, or a record under `issues/closed/`, while a `blocker:` in a YAML file under `tests/registers/` names its identifier, and the refusal names the issue record and the register file, line, and entry subject.
 
 ## Migration from the gap records
 

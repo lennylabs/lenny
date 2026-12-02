@@ -120,6 +120,87 @@ class CheckTest(Fixture):
         self.assertIn("dependency 'nope' is not a step identifier", out)
 
 
+class RegisterBlockerTest(Fixture):
+    """`check` refuses closing an issue that a register under tests/registers/
+    names as a blocker (issue GATE-I42). The tool is contributor tooling, so
+    these tests cite no requirement."""
+
+    REGISTER = ('kind: exception-register\nversion: 1\nentries:\n'
+                '  # a comment line\n'
+                '  - subject: lenny-adapter --flag-a\n    verdict: deferred\n    blocker: POOL-I12\n'
+                '    reason: >-\n      Folded text.\n'
+                '  - verdict: tracked\n    blocker: "POOL-I13"  # trailing comment\n'
+                '    subject: lenny-adapter --flag-b\n')
+
+    def issue(self, ident, status='open', closed_dir=False):
+        code = ident.split('-I')[0]
+        d = os.path.join(self.root, 'issues', *(['closed'] if closed_dir else []), code)
+        os.makedirs(d, exist_ok=True)
+        C.write(os.path.join(d, f'{ident}-a-slug.md'),
+                f'---\nid: {ident}\nstatus: {status}\nkind: build-gap\n---\n\n# Title\n')
+
+    def register(self, name='exceptions-a.yaml', text=REGISTER):
+        d = os.path.join(self.root, 'tests', 'registers')
+        os.makedirs(d, exist_ok=True)
+        C.write(os.path.join(d, name), text)
+
+    def test_reads_each_blocker_with_its_line_and_entry_subject(self):
+        self.register()
+        self.assertEqual(C.register_blockers(self.root), [
+            ('POOL-I12', os.path.join('tests', 'registers', 'exceptions-a.yaml'), 7, 'lenny-adapter --flag-a'),
+            ('POOL-I13', os.path.join('tests', 'registers', 'exceptions-a.yaml'), 11, None),
+        ])
+
+    def test_open_and_planned_issues_named_as_blockers_pass(self):
+        self.register()
+        self.issue('POOL-I12')
+        self.issue('POOL-I13', status='planned')
+        self.assertEqual(C.blocker_problems(self.root), [])
+        rc, out, _ = self.run_cli('check')
+        self.assertEqual(rc, 0, out)
+
+    def test_closed_issue_named_as_blocker_is_refused_with_issue_file_and_row(self):
+        self.register()
+        self.issue('POOL-I12', status='closed')
+        problems = C.blocker_problems(self.root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn(os.path.join('issues', 'POOL', 'POOL-I12-a-slug.md'), problems[0])
+        self.assertIn('issue POOL-I12 is closed', problems[0])
+        self.assertIn(os.path.join('tests', 'registers', 'exceptions-a.yaml') + ' line 7', problems[0])
+        self.assertIn('(subject lenny-adapter --flag-a)', problems[0])
+        rc, out, _ = self.run_cli('check')
+        self.assertEqual(rc, 1)
+        self.assertIn('issue POOL-I12 is closed', out)
+        self.assertIn('1 problems', out)
+
+    def test_record_moved_to_closed_and_named_as_blocker_is_refused(self):
+        self.register(name='exceptions-b.yml')
+        self.issue('POOL-I13', status='open', closed_dir=True)
+        problems = C.blocker_problems(self.root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn(os.path.join('issues', 'closed', 'POOL', 'POOL-I13-a-slug.md'), problems[0])
+        self.assertIn(os.path.join('tests', 'registers', 'exceptions-b.yml') + ' line 11', problems[0])
+        self.assertNotIn('(subject', problems[0])
+        self.assertEqual(self.run_cli('check')[0], 1)
+
+    def test_closed_issue_no_register_names_passes(self):
+        self.register()
+        self.issue('POOL-I12')
+        self.issue('POOL-I13')
+        self.issue('POOL-I14', status='closed')
+        self.issue('POOL-I15', closed_dir=True)
+        self.assertEqual(C.blocker_problems(self.root), [])
+        self.assertEqual(self.run_cli('check')[0], 0)
+
+    def test_tree_without_registers_or_issues_has_no_blocker_problems(self):
+        self.assertEqual(C.blocker_problems(self.root), [])
+
+    def test_files_other_than_yaml_are_not_read(self):
+        self.register(name='README.md', text='```yaml\n    blocker: POOL-I12\n```\n')
+        self.issue('POOL-I12', status='closed')
+        self.assertEqual(C.blocker_problems(self.root), [])
+
+
 class BoardTest(Fixture):
     def test_board_classifies_steps_and_places_milestones(self):
         self.assertEqual(self.run_cli('board')[0], 0)
