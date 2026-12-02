@@ -87,7 +87,7 @@ It needs 0149.S1 for the scoped fields.
 - aliases: [TS-6]
 - lanes: [specification, code, documentation]
 - depends-on: [0149.S2, 0149.S4, 0150.S1 (part)]
-- closes: [F-13.2.25 (part), F-13.2.30, F-27.3.17, F-27.3.16, F-10.2.27, F-12.4.40 (part)]
+- closes: [F-13.2.25 (part), F-13.2.30, F-27.3.17, F-27.3.16, F-10.2.27, F-12.4.40 (part), PLAY-I7]
 
 The operator tenant warning in preflight and posture, `identity.sharedIssuers` with the pin fields, selection after verification, and the domain pin's lapse, the record and its state machine, including `suspended` and reactivation, the activation rule and preflight, retirement with `tokens_not_before`, reactivation, `pending_version` and the approval digest, the deployment settings row, the client secret, the registry and active-source check, per-issuer caches, claim mapping, canonical subjects and the group form, per-source callbacks and the shared resolver, the pin and proofs, the address checker's use on issuers, and the Token Service's egress rules and chart checks. It closes the Token Service's issuer egress part of F-13.2.25, F-13.2.30 through `lenny.kmsEgressRule`, and F-27.3.17 with the per-source callbacks. Whether this step splits is open as decision 40.
 
@@ -98,6 +98,8 @@ Its activation under a delay depends on [SO-1](../0142-security-oversight/change
 UC-2's start page uses this step's callback and resolver, so [UC-2](../0151-user-credential-delivery/change.md#uc-2-the-oauth2link-source-and-account-linking) (0151.S2) depends on this step's login path on every source, and a broker's URI is registered once.
 
 Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-27.3.16, the playground state signed with a key per process, F-10.2.27, the audience check, and the playground part of F-12.4.40, as "Findings carried from the remediation plan" in `change.md` states. The link-flow part of F-12.4.40 closes in [0123.S1](../0123-connector-authorization-and-external-memory/steps.md#steps).
+
+The step also closes [PLAY-I7](../../issues/PLAY/PLAY-I7-login-state-record-has-no-bound-on-anonymous-writes.md): the server-side login state record that closes F-27.3.16 is written by unauthenticated requests, so the step states and tests a bound on those writes.
 
 ### 0149.S7 Login routing
 - status: Planned

@@ -1,6 +1,6 @@
 # REST-only client API
 
-Status: `Draft`, revision 24, 2026-12-01. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 25, 2026-12-01. Programs: [v1](../programs/v1.md).
 
 Each factual claim carries one of these tags where the source matters:
 

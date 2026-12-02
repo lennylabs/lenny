@@ -1,6 +1,6 @@
 # Tenant scoping and identity
 
-Status: `Draft`, revision 53, 2026-12-01. Programs: [v1](../programs/v1.md).
+Status: `Draft`, revision 54, 2026-12-01. Programs: [v1](../programs/v1.md).
 
 ## Problem
 

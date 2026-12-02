@@ -18,7 +18,7 @@
 - aliases: [RO-A, RO-2, R1, R2, R3, R4, R5, R7, R8, R12, R13, R14, R15, R16, R17, R19, R25]
 - lanes: [specification, code, documentation]
 - depends-on: [0135.S5, 0146.S1, 0122.S1, 0120.S1, 0139.S1 (part), 0141.S2 (part), 0142.S6 (part)]
-- closes: [F-10.2.37]
+- closes: [F-10.2.37, CAPIEVT-I1]
 
 The REST additions every adapter needs: R1 to R5, R7, R8, R12 to R17, R19, and R25, R13's download origin, the event stream's rules moved from §15.2 with its close at expiry and revocation, and their tests. It needs MD-E's events, SL's routes, CT-A, and AM-A, so that the message and conversation members exist. It needs the effective capabilities of RP-2 (0139.S1) for R19, the aliases of RT-4's "Discovery" (0141.S2) for R8, and the tool-use approvals of SO-5a (0142.S6) for R4's approval list.
 
@@ -31,6 +31,8 @@ R25, the history read, lands here, and 0166.S3 binds `session.messages` to it. R
 Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this step edits `spec/interfaces/gateway-seams.md` and `pkg/gateway/seam` for the gateway seam operations it changes. It reshapes `GWSEAM-PendingInputWaits` so that it returns a session's pending elicitation entries with their provenance in place of their identifiers (R4), and adds the list of a session's pending approvals (R4), a crossing that has no operation yet. It reshapes `GWSEAM-HandleRoute` and `GWSEAM-RegisterRoutes` for the route tags (R7) and for the download listener of R13, which `GWSEAM-HandleRoute` does not know today. For the stream close of "RO-1", it reshapes `GWSEAM-RequestCaller` so that the caller it returns carries the bearer's expiry, and gives `GWSEAM-IsBearerRevoked` the stream proxy as a caller, under the revocation sources that open decision O15 settles. R1's `seq` is the sequence number that `GWSEAM-Publish` already returns, so that operation keeps its form.
 
 Under the carry-over of the remediation plan (owner's approval of 2026-11-30), the step also closes F-10.2.37: an open event stream re-evaluates its reader's access every `gateway.streamAccessRecheckSeconds` and closes on failure (D8). It adds the route-classification ratchet over §29.3 with its table suite, because R7 tags every route: a static test fails on a registered route that carries no §29.3 classification, and the step's diff is reviewed under "Review changes to the merge gate" of `.claude/rules/git-workflow.md`, because it touches `tests/static/`.
+
+The step also closes [CAPIEVT-I1](../../issues/CAPIEVT/CAPIEVT-I1-logs-stream-is-not-covered-by-the-access-recheck.md): the recheck of D8 and the close at the bearer's `exp` and revocation apply to the SSE form of `GET /v1/sessions/{id}/logs` as they apply to the event stream.
 
 Under the review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped, the route-classification ratchet carried from step R10 of the remediation plan comes with the behavior suite that R10 asked for, on `tests/testinfra/lifecycleharness`, over the §29.3 rows that the tests of proposal 0101 do not cover, as "Tests" states.
 
