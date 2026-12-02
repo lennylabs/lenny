@@ -1054,7 +1054,7 @@ func TestRegisterBlockerNamingGapRecordFindingFails(t *testing.T) {
 kind: exception-register
 version: 1
 entries:
-  - subject: pkg/adapter/controlchannel.go
+  - subject: pkg/carrier/carrier.go
     verdict: deferred
     owner: alice
     opened_at: 2026-07-01
