@@ -73,6 +73,36 @@ if [ "${TLC_DOCKER:-0}" != 1 ]; then
   fi
 fi
 
+# TLC writes its state under a work directory that `mktemp -d` makes, and
+# a run near the one-hour limit writes tens of gigabytes there. The runner
+# refuses to start when the volume holding that directory has less free
+# space than TLC_MIN_FREE_GB gibibytes (default 100). It measures the
+# directory a probe `mktemp -d` makes, because the platforms differ in
+# where mktemp puts it.
+if [ "${TLC_DOCKER:-0}" != 1 ]; then
+  min_free_gb=${TLC_MIN_FREE_GB:-100}
+  case $min_free_gb in
+    '' | *[!0-9]*)
+      echo "run.sh: TLC_MIN_FREE_GB is '$min_free_gb', not a whole number of gibibytes" >&2
+      exit 2
+      ;;
+  esac
+  probe=$(mktemp -d)
+  tmp_dir=$(dirname "$probe")
+  free_kb=$(df -Pk "$probe" | awk 'NR == 2 { print $4 }')
+  rmdir "$probe"
+  case $free_kb in
+    '' | *[!0-9]*)
+      echo "run.sh: df reports no free space for $tmp_dir" >&2
+      exit 1
+      ;;
+  esac
+  if [ "$free_kb" -lt $((min_free_gb * 1048576)) ]; then
+    echo "run.sh: the volume holding $tmp_dir has $((free_kb / 1048576)) GiB free, under the threshold of $min_free_gb GiB (TLC_MIN_FREE_GB); free space before running TLC" >&2
+    exit 1
+  fi
+fi
+
 name="$scenario-$variant"
 cfg="$out/$name.cfg"
 
@@ -130,6 +160,12 @@ tail -n 3 /out/$name.log"
 if [ "${TLC_DOCKER:-0}" != 1 ]; then
   echo "java=$("$java" -version 2>&1 | head -n 1)" >> "$out/$name.receipt"
   work=$(mktemp -d)
+  # Remove the work directory and TLC's state in it however the run
+  # ends. INT and TERM exit, which runs the EXIT trap, so a stopped run
+  # does not go on to the next configuration.
+  trap 'rm -rf "$work"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   host_script=$(printf '%s\n' "$script" | sed \
     -e "s#/tmp/pcal#$work/pcal#g" -e "s#/tmp/run#$work/run#g" \
     -e "s#/model/#$here/#g" -e "s#/out/#$out/#g" \
