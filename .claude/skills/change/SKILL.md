@@ -25,6 +25,6 @@ Run from the repository root.
 
 ## Rules
 
-- Never edit `BOARD.md` by hand.
+- "Programs" in [`changes/README.md`](../../../changes/README.md#programs) states how `BOARD.md` is written.
 - Run `check`, `board`, and `status-page` before committing an edit to any `steps.md`, status line, or program.
-- An archived change is not edited again, except by a later `archive` that rewrites a link into it.
+- "A finished record is not edited" in [`.claude/rules/spec-driven-development.md`](../../rules/spec-driven-development.md#a-finished-record-is-not-edited) states when an archived change may be edited.
