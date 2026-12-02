@@ -157,15 +157,9 @@ func TestPodNoJWTFiledDefectsMatchTheTree_spec_8_5(t *testing.T) {
 // than the shipped system.
 var proposalLabelRef = regexp.MustCompile(`0104(?:'s)? (?:D\d+|REC-\d+|SPEC-\d+)\b`)
 
-// podNoJWTPlanDefects bounds the remediation-plan paragraph and queue that
-// record the findings filed from proposal 0104's unstaged-defect list.
-const podNoJWTPlanDefects = "**Defects filed from proposal 0104's unstaged-defect list"
-
-// diagnosis: a finding filed from proposal 0104's unstaged-defect list, or the
-// remediation plan's record of it, cites the proposal by a decision or
-// record-change label, or the plan's record still reads as waiting on 0104's
-// implementation, which landed. Describe the behavior or cite the spec
-// section, and restate the plan in the past tense.
+// diagnosis: a finding filed from proposal 0104's unstaged-defect list cites
+// the proposal by a decision or record-change label. Describe the behavior or
+// cite the spec section.
 //
 // spec: 8.5 (Delegation Tools), 10.2 (Authentication), 13.3 (Credential Flow)
 func TestPodNoJWTFiledDefectRecordsAreCurrent_spec_10_2(t *testing.T) {
@@ -175,26 +169,6 @@ func TestPodNoJWTFiledDefectRecordsAreCurrent_spec_10_2(t *testing.T) {
 		f := requireFinding(t, findings, id)
 		if m := proposalLabelRef.FindString(f.body); m != "" {
 			t.Errorf("BUILD-GAPS.md:%d %s\n  cites the proposal by an internal label (%q)", f.line, f.heading, m)
-		}
-	}
-	plan := readRecord(t, filepath.Join(root, "gateway-runtime-comms-remediation.md"))
-	_, section, ok := strings.Cut(plan, podNoJWTPlanDefects)
-	if !ok {
-		t.Fatalf("gateway-runtime-comms-remediation.md no longer records %q", podNoJWTPlanDefects)
-	}
-	section, _, _ = strings.Cut(section, "\n**")
-	if m := proposalLabelRef.FindString(strings.Join(strings.Fields(section), " ")); m != "" {
-		t.Errorf("gateway-runtime-comms-remediation.md: the 0104 defect record cites the proposal by an internal label (%q)", m)
-	}
-	for _, stale := range []string{
-		"ahead of REC-1",
-		"each BUILD-GAPS entry says it was filed ahead of",
-		"0104's implementor updates the entry",
-		"After 0104 deletes the internal minter",
-		"implementation pending",
-	} {
-		if strings.Contains(strings.Join(strings.Fields(section), " "), stale) {
-			t.Errorf("gateway-runtime-comms-remediation.md: the 0104 defect record still says %q, although 0104 is implemented", stale)
 		}
 	}
 }

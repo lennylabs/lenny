@@ -48,10 +48,9 @@ HEADING = re.compile(r"^#{1,6}\s+(\d+(?:\.\d+)*)[.\s]")
 TESTING_NAME = re.compile(r"\bTESTING\.md\b")
 
 # Files whose citations are historical record rather than live pointers: the
-# audit logs, the queue, and the frozen reference documents.
+# audit logs and the queue.
 RECORD_FILES = {
     "BUILD-GAPS.md", "TEST-GAPS.md", "PROPOSAL-QUEUE.md", "CHANGELOG.md",
-    "gateway-runtime-comms.md", "gateway-runtime-comms-remediation.md",
 }
 # The migration's own fixtures and drivers cite by construction.
 SKIP_PREFIX = ("proposals/", "scripts/specshift/", "tests/static/testdata/", ".claude/")

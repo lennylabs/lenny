@@ -483,8 +483,6 @@ func TestNamingLintPassesAFileTheExclusionListNames(t *testing.T) {
 		"BUILD-GAPS.md",
 		"TEST-GAPS.md",
 		"PROPOSAL-QUEUE.md",
-		"gateway-runtime-comms.md",
-		"gateway-runtime-comms-remediation.md",
 		"proposals/0001_example.md",
 	} {
 		t.Run(target, func(t *testing.T) {

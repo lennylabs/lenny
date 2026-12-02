@@ -27,8 +27,8 @@ is a convention for readers, and the `kind: exception-register`
 declaration is what puts a file under the shared contract.
 
 The deployment-boundary gate reads
-`exceptions-deployment-boundary.yaml`, which holds the inputs a
-remediation step will render, and `deployment-boundary-defaults.yaml`,
+`exceptions-deployment-boundary.yaml`, which holds the inputs a change
+step will render or remove, and `deployment-boundary-defaults.yaml`,
 which holds the inputs whose compiled default is correct and carries no
 blocker and no expiry.
 
@@ -58,7 +58,7 @@ entries:
     owner: alice
     opened_at: 2026-07-31
     expiry: 2026-09-30
-    blocker: R3
+    blocker: POOL-I12
     reason: The citation resolves after the section split lands.
 ```
 
@@ -84,15 +84,16 @@ inside the static check:
 The open-item domain the harness runs with holds two namespaces:
 
 - The findings still marked `OPEN` in `BUILD-GAPS.md` and `TEST-GAPS.md`.
-- The steps the root-level remediation plans declare, including a
-  sub-step written with a lowercase suffix such as `R11a`. A step leaves
-  the domain when its plan stops declaring it.
+- The issues under `issues/<CODE>/` whose front matter names an `id`
+  and a `status` of `open` or `planned`. An issue leaves the domain when
+  it is closed.
 
 A gate lands green by seeding its register with an entry blocked on the
-remediation step that retires the entry, so a step identifier resolves
-in the same way a finding identifier does. A heading declared by any
-other document, including a document that stages work rather than
-tracking it, is not an open item and fails the third rule.
+issue whose change step retires the entry, so an issue identifier
+resolves in the same way a finding identifier does. A record under
+`issues/closed/`, an issue with any other status, and a heading
+declared by any other document, including a document that stages work
+rather than tracking it, are not open items and fail the third rule.
 
 A register file that is missing, empty, or unparseable fails rather
 than exempting nothing silently. A file whose entries carry the shared

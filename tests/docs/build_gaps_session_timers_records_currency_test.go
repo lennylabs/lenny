@@ -3,8 +3,8 @@
 // docs-tier consistency checks between the records of the per-state session
 // deadline and watchdog sweep work (proposal 0105) and the tree they describe.
 //
-// The build loops read BUILD-GAPS.md and the remediation plan as statements
-// about the current tree. These checks hold the session timer records to it:
+// The build loops read BUILD-GAPS.md as statements about the current tree.
+// These checks hold the session timer records to it:
 //
 //   - Every finding the work resolved carries a proposal 0105 resolution note
 //     naming the proposal, and every test function a note names is declared
@@ -12,9 +12,7 @@
 //   - The notes that carry a specific record (the F-8.3.1 premise, the
 //     F-11.3.39 emission deferral, and the F-11.3.40 split) keep it.
 //   - The findings the work left open stay open with their owner notes.
-//   - The defect entries filed ahead of the work are confirmed in place, and
-//     the remediation plan's P3 entry states the replica assignment that
-//     landed.
+//   - The defect entries filed ahead of the work are confirmed in place.
 //
 // This test reads the repository state directly (no build tag, no
 // infrastructure), the same posture as the other docs checks.
@@ -22,7 +20,6 @@
 package docs_test
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -170,42 +167,5 @@ func TestSessionTimersFiledDefectsAreConfirmed_spec_7_2(t *testing.T) {
 				t.Errorf("BUILD-GAPS.md:%d %s\n  describes proposal 0105 as not yet landed", f.line, f.heading)
 			}
 		})
-	}
-}
-
-// diagnosis: the remediation plan's P3 entry describes the watchdog as
-// leader-gated, or lost the replica assignment, the input-wait decision
-// against R20, or the position that landed with proposal 0105. Restore the
-// entry as the work left it.
-//
-// spec: 10.1.1 (Stateless Replicas and Per-Session Coordination), 10.1.4
-// (Coordinator-Loss Detection and Hold State)
-func TestSessionTimersPlanEntryStatesTheLandedDesign_spec_10_1_1(t *testing.T) {
-	root := repoRoot(t)
-	plan := readRecord(t, filepath.Join(root, "gateway-runtime-comms-remediation.md"))
-	_, rest, ok := strings.Cut(plan, "- [x] **P3. Session timers and sweep ownership**")
-	if !ok {
-		t.Fatal("gateway-runtime-comms-remediation.md has no ticked P3 entry")
-	}
-	entry, _, _ := strings.Cut(rest, "\nProposals, third wave:")
-	if strings.Contains(entry, "The owner is the watchdog, leader-gated.") {
-		t.Error("the P3 entry still describes the watchdog as leader-gated")
-	}
-	for _, w := range []string{
-		"run on every replica",
-		"Only the §10.1.4 orphan-session reconciler is leader-gated.",
-		"`state_entered_at`",
-		"`perChildMaxAge`",
-		"R20",
-		"`LNK-GWCONTROL`",
-		"Position:",
-		sessionTimersProposal,
-	} {
-		if !strings.Contains(entry, w) {
-			t.Errorf("the P3 entry does not mention %q", w)
-		}
-	}
-	if l := proposalScaffoldLabel.FindString(entry); l != "" {
-		t.Errorf("the P3 entry names the proposal label %q", l)
 	}
 }

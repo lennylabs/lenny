@@ -50,8 +50,6 @@ SKIP_EXACT = {
     "BUILD-GAPS.md",
     "TEST-GAPS.md",
     "PROPOSAL-QUEUE.md",
-    "gateway-runtime-comms.md",
-    "gateway-runtime-comms-remediation.md",
 }
 
 

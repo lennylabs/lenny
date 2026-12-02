@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: MIT
 
 // docs-tier consistency check between the BUILD-GAPS.md record of the Redis
-// Cluster cross-slot finding (F-12.4.28), the remediation plan entry that
-// owns its lenny-ops class, and the tree.
+// Cluster cross-slot finding (F-12.4.28) and the tree.
 //
 // The lenny-ops Tier 2 remediation-lock store keeps its lock, ID, and epoch
 // keys under the ops:{lock}: hash tag, so every lock script runs in one Redis
 // Cluster slot. Once the store carries that tag, the finding is closed, its
-// class B/C resolution names the tests that pin the fix, and the plan entry
-// points at the proposal that landed it. A record that still says the class is
+// class B/C resolution names the tests that pin the fix. A record that still says the class is
 // open, or that names a test the tree no longer declares, sends a build loop
 // back to a fix that already landed or to a test it cannot find.
 //
@@ -28,12 +26,10 @@ import (
 )
 
 const (
-	crossSlotFindingID       = "F-12.4.28"
-	crossSlotClassBCLabel    = "**Resolution (class B/C"
-	opsLockHashTag           = "ops:{lock}:"
-	opsLockStorePath         = "pkg/ops/coordination/redisstore/redisstore.go"
-	opsLockPlanEntryPrefix   = "- [ ] **P6. `lenny-ops` remediation-lock keys"
-	opsLockPlanEntryTickedPf = "- [x] **P6. `lenny-ops` remediation-lock keys"
+	crossSlotFindingID    = "F-12.4.28"
+	crossSlotClassBCLabel = "**Resolution (class B/C"
+	opsLockHashTag        = "ops:{lock}:"
+	opsLockStorePath      = "pkg/ops/coordination/redisstore/redisstore.go"
 )
 
 // staleCrossSlotPhrases are statements the record carried while class B/C was
@@ -151,36 +147,6 @@ func TestBuildGapsCrossSlotRecordMatchesOpsLockStore_spec_12_4(t *testing.T) {
 			t.Errorf("BUILD-GAPS.md %s class B/C resolution names %s, which none of its cited test files declares", crossSlotFindingID, fn)
 		}
 	}
-}
-
-// diagnosis: the lenny-ops lock store carries the ops:{lock}: hash tag, but the
-// remediation plan entry that owns the lock keys still reads as unwritten or no
-// longer names the proposal that landed the fix.
-func TestRemediationPlanOpsLockEntryNamesProposal_spec_12_4(t *testing.T) {
-	root := repoRoot(t)
-	store, err := os.ReadFile(filepath.Join(root, opsLockStorePath))
-	if err != nil {
-		t.Fatalf("read %s: %v", opsLockStorePath, err)
-	}
-	if !strings.Contains(string(store), opsLockHashTag) {
-		t.Skip("not-yet-applicable: the lenny-ops lock store does not yet carry the ops:{lock}: hash tag")
-	}
-	plan := readRecord(t, filepath.Join(root, "gateway-runtime-comms-remediation.md"))
-	lines := strings.Split(plan, "\n")
-	for i, line := range lines {
-		if !strings.HasPrefix(line, opsLockPlanEntryPrefix) && !strings.HasPrefix(line, opsLockPlanEntryTickedPf) {
-			continue
-		}
-		entry := strings.Join(lines[i:min(i+3, len(lines))], "\n")
-		if strings.Contains(entry, "(not yet written)") {
-			t.Errorf("gateway-runtime-comms-remediation.md:%d P6 entry still reads (not yet written)", i+1)
-		}
-		if !strings.Contains(entry, "proposals/0099_") {
-			t.Errorf("gateway-runtime-comms-remediation.md:%d P6 entry does not point at the proposal that landed the lock keys", i+1)
-		}
-		return
-	}
-	t.Fatal("gateway-runtime-comms-remediation.md: no P6 lenny-ops remediation-lock entry (renamed or removed?)")
 }
 
 // diagnosis: the record parsers no longer find a finding's body, its class

@@ -3,8 +3,8 @@
 // docs-tier consistency checks between the records of the delegation tree
 // membership and lifecycle work (proposal 0106) and the tree they describe.
 //
-// The build loops read BUILD-GAPS.md and the remediation plan as statements
-// about the current tree. These checks hold the delegation tree records to it:
+// The build loops read BUILD-GAPS.md as statements about the current tree.
+// These checks hold the delegation tree records to it:
 //
 //   - Every finding the work resolved is closed with a proposal 0106
 //     resolution naming the proposal, and every test function the resolution
@@ -15,8 +15,6 @@
 //     none still describes a symbol the work deleted as present.
 //   - The deleted resume-window reader and tree-recovery expiry writer stay
 //     deleted while the records say so.
-//   - The remediation plan's P4a entry records the implementation and the
-//     position it left.
 //
 // This test reads the repository state directly (no build tag, no
 // infrastructure), the same posture as the other docs checks.
@@ -24,7 +22,6 @@
 package docs_test
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -176,57 +173,4 @@ func TestDelegationTreeDeletedSymbolsStayDeleted_spec_8_10(t *testing.T) {
 			t.Errorf("%s declares %q again, which the BUILD-GAPS records describe as deleted", c.file, c.symbol)
 		}
 	}
-}
-
-// diagnosis: the remediation plan's P4a entry lost the record of proposal
-// 0106's implementation, the findings it closed, the F-8.10.17 closure on
-// proposal 0104, or the position it left; or the filed-defect block still
-// describes 0106 as pending. Restore the entry as the work left it.
-//
-// spec: 8.10 (Delegation Tree Recovery)
-func TestDelegationTreePlanEntryRecordsTheImplementation_spec_8_10(t *testing.T) {
-	root := repoRoot(t)
-	plan := readRecord(t, filepath.Join(root, "gateway-runtime-comms-remediation.md"))
-	_, rest, ok := strings.Cut(plan, "  - **Outcome (P4a).** Proposal 0106")
-	if !ok {
-		t.Fatal("gateway-runtime-comms-remediation.md has no P4a outcome entry")
-	}
-	entry, _, _ := strings.Cut(rest, "  - **Outcome (P4b).**")
-	for _, w := range []string{
-		delegationTreeProposal,
-		"Its implementation landed",
-		"F-8.10.17 is closed on 0104's implementation",
-		"`aab694190`",
-		"Position:",
-	} {
-		if !strings.Contains(entry, w) {
-			t.Errorf("the P4a entry does not mention %q", w)
-		}
-	}
-	for _, id := range delegationTreeResolved {
-		if !strings.Contains(entry, id) && !mentionedInRange(entry, id) {
-			t.Errorf("the P4a entry does not name %s among the findings it closed", id)
-		}
-	}
-	if l := proposalScaffoldLabel.FindString(entry); l != "" {
-		t.Errorf("the P4a entry names the proposal label %q", l)
-	}
-	for _, stale := range []string{"remains and is being drafted as proposal 0107", "(P4a, approved\n2026-10-27, implementation pending)"} {
-		if strings.Contains(plan, stale) {
-			t.Errorf("gateway-runtime-comms-remediation.md still contains %q", stale)
-		}
-	}
-}
-
-// mentionedInRange reports whether text names id inside the closed range
-// "F-8.10.19 to F-8.10.23", the one range the P4a entry uses.
-func mentionedInRange(text, id string) bool {
-	if !strings.Contains(text, "F-8.10.19 to F-8.10.23") {
-		return false
-	}
-	switch id {
-	case "F-8.10.20", "F-8.10.21", "F-8.10.22":
-		return true
-	}
-	return false
 }

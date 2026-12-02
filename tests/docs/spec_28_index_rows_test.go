@@ -1268,6 +1268,30 @@ var stagedLineSupersessions = []stagedLineSupersession{
 		from:       "| `Sand" + "boxClaim` named `claim-<podName>` |",
 		to:         "| `PodClaim` named `claim-<podName>` |",
 	},
+	{
+		// N3's list of records outside the prohibition's domain loses the
+		// two root planning documents, which the v1 program retires with
+		// the remediation plan. The line that named them is removed, and
+		// the line before it introduces the queue record instead.
+		proposal:   "changes/programs/v1.md (retirement of the remediation plan)",
+		linePrefix: "domain are the historical audit records",
+		from:       ", the two root planning documents",
+		to:         ", the queue record",
+	},
+	{
+		proposal:   "changes/programs/v1.md (retirement of the remediation plan)",
+		linePrefix: "`gateway-runtime-comms.md` and `gateway-runtime-comms-remediation.md`, the queue record",
+		from:       "`gateway-runtime-comms.md` and `gateway-runtime-comms-remediation.md`, the queue record",
+		removes:    1,
+	},
+	{
+		// The §28.3 opening paragraph names the inventory the provenance
+		// column comes from without the retired file's name.
+		proposal:   "changes/programs/v1.md (retirement of the remediation plan)",
+		linePrefix: "the entry number the channel inventory in",
+		from:       "in `gateway-runtime-comms.md` assigns",
+		to:         "of this section's source document assigned",
+	},
 }
 
 // applySupersessions returns a copy of staged with every register entry
