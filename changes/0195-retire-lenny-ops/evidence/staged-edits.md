@@ -1656,4 +1656,6 @@ Revision 6 of `change.md` writes "LR-6 proposed revision (O25 (c)): catch-up at 
 
 ## Records
 
+11. **0187 and 0149.** B1 (i) names the tenant-deletion phases of 0187 and the role downgrade of 0149 among the journaled writes. Their entries are staged when B1 is answered, from the enumeration that B1 (i) calls for, because the enumeration fixes which of their writes are journaled.
+
 10. **Validation owed.** Under O25 (c), the runs of `auditchain`, `tokens`, `tokenconcurrency`, and `erasuretombstones` that "Validation owed" in `steps.md` lists are owed before O25 is recorded as decided, and each model's README gains the source rows of revision 6.
