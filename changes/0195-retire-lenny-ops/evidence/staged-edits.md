@@ -1612,3 +1612,48 @@ The round-2 reviews of revision 3 found edits in Parts 1 to 4 that still assume 
 ## Notes on the other changes' decisions
 
 9. Settled 0136 D23 and 0118 D29 gain the amendment of Part 4, item 1, with the status ConfigMap of O30 named as the place of the quota agent's figures under O30 (a).
+
+# Part 6: the edits of O25 (c), revision 6
+
+Revision 6 of `change.md` writes "LR-6 proposed revision (O25 (c)): catch-up at startup", which the owner may choose under O25. The entries below apply only under O25 (c). Under O25 (a) or (b) none of them applies. Under the owner's direction of 2026-12-01, "Do not modify any other changes yet -just stage those edits in the new draft designs", they are staged here and applied to no other file. Each entry is an insertion: it names the file, the place by heading and the opening words of the paragraph or bullet it follows, and the text to insert. Where an entry depends on a sub-choice of O25 (c), it names the sub-choice and is written for the recommended option. Links inside the inserted text are relative to the change that receives it.
+
+## Edits
+
+1. **0186 Legal hold and escrow.** `change.md`, `### LH-5 The object lock on escrow objects`, after the bullet that begins `- The chart's MinIO bucket Job creates the escrow bucket`, insert:
+   `- Under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) O25 (c), each legal-hold set and clear, and each escrow release, writes a \`decision_outbox\` row in its transaction, and the entry names the escrow object keys the hold protects. The releaser deletes an escrow object only after the clear's journal entry is published. After a rewind, the catch-up re-registers the hold on each object key its entry names. The journal's \`GOVERNANCE\` retention and this change's clearable legal-hold lock serve different purposes: the journal must outlast every restore, and an escrow object must become deletable when its hold ends.`
+   Reason: LR-6 (O25 (c)), sub-choices B1 (i) and B5 (i).
+
+2. **0128 Forensics and evidence preservation.** `change.md`, `### FE-3: Platform-only holds and a security retention class`, after the paragraph that begins `A security hold is a separate object from the §12.8`, insert:
+   `Under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) O25 (c), setting and releasing a security hold, and opening and lifting a quarantine (FE-1), each write a \`decision_outbox\` row in their transaction, and a hold's entry names the object keys of its copies under \`security-hold/{tenant}/{case}/\`. After a rewind, the catch-up re-applies them in journal order, re-registers the hold on each object key, and the sweep of unreferenced objects skips every key a journaled hold names.`
+   Reason: LR-6 (O25 (c)), sub-choices B1 (i) and B8 (i).
+
+3. **0143 Service account credentials.** `change.md`, `### SA-1 Principal-owned credentials`, after the bullet that begins `- **Rotation and revocation.** A write increments \`generation\``, insert:
+   `- **After a rewind.** Under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) O25 (c), the deletion of a service account, the lowering of its scope ceiling, and the rotation, revocation, or deletion of a credential each write a \`decision_outbox\` row in their transaction. The journal holds no secret, so the catch-up replays a rotation by disabling the credential, which its owner then writes again, and replays a deletion or revocation as written. Every token of a service account issued before the rewind is refused by \`tokens_not_before\`, so each account authenticates again.`
+   Reason: LR-6 (O25 (c)), sub-choices B1 (i) and B9 (i).
+
+4. **0124 Connector removal.** `change.md`, after the paragraph that begins `**Rotation.** The Token Service rotates a tenant's key every`, insert:
+   `**Rotation after a rewind.** Under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) O25 (c), each rotation of a tenant's key writes a \`decision_outbox\` row that names the rotated-away \`kid\` and no key material. When a rewind loses the rotation, the catch-up generates a new key for the tenant and publishes the tenant key set and the deployment key set without the rotated-away \`kid\`. A relying party that cached the key set honors that \`kid\` until its cache period ends, and the documentation states this.`
+   Reason: LR-6 (O25 (c)), sub-choice B1 (i).
+
+5. **0150 Tenant security settings.** Part 4, item 4, replacement for **TSS-5 Deadlines and retention**, paragraph **Backups.**: under O25 (c), read `` and always runs the erasure reconciler after a restore `` as `` and re-applies every journaled erasure after a rewind (the catch-up of [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) LR-6 under O25 (c)) ``, and `` or to rely on the reconciler, which replays every erasure on restore `` as `` or to rely on the catch-up, which replays every journaled erasure `` . The settings-table sentence that names `backups.erasureReconciler.enabled` is removed as Part 5, item 6, states.
+   Reason: LR-6 (O25 (c)); `backups.erasureReconciler.enabled` leaves under (c) as under (a).
+
+6. **0176 Erasure waits for the terminal pipeline.** `change.md`, `## High-level design`, after the paragraph that begins `The pod accounting does not change.`, insert:
+   `Under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) O25 (c), the catch-up after a rewind replays erasures in an offline mode that runs no drain and no pipeline wait, because the catch-up first ends every session that was not terminal in the restored database with the reason \`restore_interrupted\`, and no gateway route serves until it finishes.`
+   Reason: LR-6 (O25 (c)), catch-up step 6.
+
+7. **0170 Budgets.** `change.md`, `### BG-9 Counters, failure, and precision`, after the bullet that begins `- **User erasure (decisions 87 to 93).**`, insert:
+   `- **A rewind.** Under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) O25 (c), the catch-up after a rewind rebuilds each counter as **A Redis loss.** states, from the larger of its Redis value and the restored checkpoint, so consumption after the restore point is kept, and it rebuilds them after the replay of each journaled user erasure, whose \`QuotaStore\` step deletes the user's partitions under the fence above. A session budget of a session that the catch-up ended with \`restore_interrupted\` is settled as for any ended session.`
+   Reason: LR-6 (O25 (c)), sub-choice B10 (i).
+
+8. **0138 REST-only client API.** `change.md`, **R6. Webhook subscriptions [design].**, after the bullet that begins `- Lifetime: a subscription ends at its \`expiresAt\``, insert:
+   `- After a rewind: under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) O25 (c), a \`DELETE\` of a subscription writes a \`decision_outbox\` row in its transaction, and the catch-up deletes the subscription again when a rewind brought it back. The delivery engine waits for the catch-up, as every writer does, and delivers nothing for a session that the catch-up ended.`
+   Reason: LR-6 (O25 (c)), sub-choice B1 (i).
+
+9. **0127 Egress and git.** `change.md`, after the paragraph that begins `**Erasure and holds.** \`egress.*\`, \`git.operation\`, and \`credential.mint\``, insert:
+   `Under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) O25 (c), a legal hold on a session names the evidence batches of the escrow operation of \`EvidenceStore\` among the object keys its journal entry carries, so the catch-up re-registers it after a rewind. The \`lenny-egress-probe\` CronJob holds the read-only journal credential and waits for a catch-up as every writer does. A token minted per session after the restore point has its durable pending-revocation record ([\`0151-user-credential-delivery\`](../0151-user-credential-delivery/change.md) UC-2) only in the rewound database; whether that record is journaled is part of the enumeration of 0195 O25 (c) sub-choice B1.`
+   Reason: LR-6 (O25 (c)), sub-choices B1 and B8.
+
+## Records
+
+10. **Validation owed.** Under O25 (c), the runs of `auditchain`, `tokens`, `tokenconcurrency`, and `erasuretombstones` that "Validation owed" in `steps.md` lists are owed before O25 is recorded as decided, and each model's README gains the source rows of revision 6.
