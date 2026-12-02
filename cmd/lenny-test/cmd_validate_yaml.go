@@ -322,14 +322,13 @@ type registerFile struct {
 // registerRules carries the two dependencies the ratchet rules need.
 // Both are injected so a case can pin an expiry boundary and an
 // open-item domain without reaching for the wall clock or the tracked
-// audit records.
+// issue records.
 type registerRules struct {
 	// now is the instant the expiry rule compares against.
 	now time.Time
 	// openItem reports whether a blocker names an item that is still
-	// open. The domain the harness runs with is openItemIDs, which is
-	// the open findings of the tracked audit records together with the
-	// issues under issues/ whose status is open or planned. A nil
+	// open. The domain the harness runs with is openIssueIDs, the issues
+	// under issues/ whose status is open or planned. A nil
 	// resolver resolves nothing, so the blocker rule fails closed
 	// rather than certifying every entry.
 	openItem func(blocker string) bool
@@ -613,32 +612,22 @@ func validateRegistersDir(dir string, rules registerRules) checkResult {
 }
 
 // repoRegisterRules builds the register rules the harness runs with:
-// the wall clock, and the tracked open items as the domain a blocker
-// resolves against.
+// the wall clock, and the open and planned issues as the domain a
+// blocker resolves against. An entry names the issue whose change step
+// retires it, and an issue leaves the domain when it is closed, which is
+// what retires every entry blocked on it. The findings of the frozen gap
+// records BUILD-GAPS.md and TEST-GAPS.md are not in the domain: their
+// OPEN markers never change, so a blocker naming one would resolve after
+// its work closed. A finding that blocks an entry is filed as an issue,
+// with `legacy` naming the finding, before the entry names it (GATE-I43).
 func repoRegisterRules(root string) registerRules {
-	open := openItemIDs(root)
+	open := openIssueIDs(root)
 	return registerRules{
 		now: time.Now().UTC(),
 		openItem: func(blocker string) bool {
 			return open[strings.TrimSpace(blocker)]
 		},
 	}
-}
-
-// openItemIDs returns every identifier a register blocker may name.
-// Two namespaces are open items: a finding still marked OPEN in a
-// tracked audit record, and an issue under issues/ whose status is open
-// or planned. The issue identifiers are part of the domain because an
-// entry names the issue whose change step retires it, and because the
-// audit records state findings as they were written rather than the
-// work still outstanding. An issue leaves the domain when it is closed,
-// which is what retires every entry blocked on it.
-func openItemIDs(root string) map[string]bool {
-	out := openFindingIDs(root)
-	for id := range openIssueIDs(root) {
-		out[id] = true
-	}
-	return out
 }
 
 // openIssueIDs returns the identifiers of the issue records under
@@ -724,37 +713,6 @@ func closedIssueIDs(root string) map[string]bool {
 		for _, rec := range records {
 			if m := closedIssueRecordName.FindStringSubmatch(rec.Name()); m != nil && !rec.IsDir() {
 				out[m[1]] = true
-			}
-		}
-	}
-	return out
-}
-
-// openFindingIDs returns the identifiers of the findings still marked
-// OPEN in the tracked audit records. Each finding heading is a
-// checklist line whose identifier follows the checkbox and whose status
-// marker closes the line, per the format both records state.
-func openFindingIDs(root string) map[string]bool {
-	out := map[string]bool{}
-	for _, rec := range []string{"BUILD-GAPS.md", "TEST-GAPS.md"} {
-		body, err := os.ReadFile(filepath.Join(root, rec))
-		if err != nil {
-			continue
-		}
-		for _, line := range strings.Split(string(body), "\n") {
-			if !strings.HasPrefix(line, "#") || !strings.HasSuffix(strings.TrimSpace(line), "— OPEN") {
-				continue
-			}
-			_, after, found := strings.Cut(line, "- [ ] ")
-			if !found {
-				continue
-			}
-			id, _, found := strings.Cut(after, " —")
-			if !found {
-				continue
-			}
-			if id = strings.TrimSpace(id); id != "" {
-				out[id] = true
 			}
 		}
 	}
