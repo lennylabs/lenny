@@ -1613,9 +1613,9 @@ The round-2 reviews of revision 3 found edits in Parts 1 to 4 that still assume 
 
 9. Settled 0136 D23 and 0118 D29 gain the amendment of Part 4, item 1, with the status ConfigMap of O30 named as the place of the quota agent's figures under O30 (a).
 
-# Part 6: the edits of O25 (c), revision 6
+# Part 6: the edits of O25 (c)
 
-Revision 6 of `change.md` writes "LR-6 proposed revision (O25 (c)): catch-up at startup", and revision 7 revises it, which the owner may choose under O25. The entries below apply only under O25 (c). Under O25 (a) or (b) none of them applies. Under the owner's direction of 2026-12-01, "Do not modify any other changes yet -just stage those edits in the new draft designs", they are staged here and applied to no other file. Each entry is an insertion: it names the file, the place by heading and the opening words of the paragraph or bullet it follows, and the text to insert. Where an entry depends on a sub-choice of O25 (c), it names the sub-choice and is written for the recommended option. Links inside the inserted text are relative to the change that receives it.
+"LR-6 proposed revision (O25 (c)): catch-up at startup" in `change.md`, revision 9, is the option the owner answered on 2026-12-02; O25 is recorded as decided after the model runs. The entries below apply only under O25 (c). Under O25 (a) or (b) none of them applies. Under the owner's direction of 2026-12-01, "Do not modify any other changes yet -just stage those edits in the new draft designs", they are staged here and applied to no other file. Each entry is an insertion: it names the file, the place by heading and the opening words of the paragraph or bullet it follows, and the text to insert. Where an entry depends on a sub-choice of O25 (c), it names the sub-choice and is written for the recommended option. Links inside the inserted text are relative to the change that receives it.
 
 ## Edits
 
@@ -1624,7 +1624,7 @@ Revision 6 of `change.md` writes "LR-6 proposed revision (O25 (c)): catch-up at 
    Reason: LR-6 (O25 (c)), sub-choices B1 (i) and B5 (i).
 
 2. **0128 Forensics and evidence preservation.** `change.md`, `### FE-3: Platform-only holds and a security retention class`, after the paragraph that begins `A security hold is a separate object from the §12.8`, insert:
-   `Under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) O25 (c), setting and releasing a security hold, and opening and lifting a quarantine (FE-1), each write a \`decision_outbox\` row in their transaction, and a hold's entry names the object keys of its copies under \`security-hold/{tenant}/{case}/\`. After a rewind, the catch-up re-applies them in journal order, re-registers the hold on each object key, and the sweep of unreferenced objects skips every key a journaled hold names.`
+   `Under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) O25 (c), setting and releasing a security hold, and opening and lifting a quarantine (FE-1), each write a \`decision_outbox\` row in their transaction, and a hold's entry names the object keys of its copies under \`security-hold/{tenant}/{case}/\`. After a rewind, the catch-up re-applies them in the order of their sequence numbers, re-registers the hold on each object key, and the sweep of unreferenced objects skips every key a journaled hold names.`
    Reason: LR-6 (O25 (c)), sub-choices B1 (i) and B8 (i).
 
 3. **0143 Service account credentials.** `change.md`, `### SA-1 Principal-owned credentials`, after the bullet that begins `- **Rotation and revocation.** A write increments \`generation\``, insert:
@@ -1656,6 +1656,11 @@ Revision 6 of `change.md` writes "LR-6 proposed revision (O25 (c)): catch-up at 
 
 ## Records
 
-11. **0187 and 0149.** B1 (i) names the tenant-deletion phases of 0187 and the role downgrade of 0149 among the journaled writes. Their entries are staged when B1 is answered, from the enumeration that B1 (i) calls for, because the enumeration fixes which of their writes are journaled.
+10. **0187 Tenant deletion completeness.** `change.md`, `### TD-2 Tenant state on token issuance, user creation, and request-driven writes`, after the bullet that begins `- **Read in the write's transaction.**`, insert:
+   `- **After a rewind.** Under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) O25 (c), each phase transition of a tenant deletion and each suspension writes a \`decision_outbox\` row in the transaction that writes the state, so a restore to a time before it re-applies the state, and the catch-up restarts an unfinished phase as a job keyed by the entry's identifier.`
+   Reason: LR-6 (O25 (c)), sub-choice B1 (i).
+11. **0149 Tenant scoping and identity.** `change.md`, `#### Who can do what`, after the table that follows the heading, insert:
+   `Under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) O25 (c), removing a platform-managed role row and lowering a role each write a \`decision_outbox\` row in their transaction, so a restore to a time before them re-applies the narrower role. Raising a role is not journaled.`
+   Reason: LR-6 (O25 (c)), sub-choice B1 (i).
 
-10. **Validation owed.** Under O25 (c), the runs of `auditchain`, `tokens`, `tokenconcurrency`, and `erasuretombstones` that "Validation owed" in `steps.md` lists are owed before O25 is recorded as decided, and each model's README gains the source rows of revision 6.
+12. **Validation owed.** Under O25 (c), the runs of `auditchain`, `tokens`, `tokenconcurrency`, `erasuretombstones`, and the new `restorecatchup` that "Validation owed" in `steps.md` lists are owed before O25 is recorded as decided, and each model's README gains the source rows of revision 6.
