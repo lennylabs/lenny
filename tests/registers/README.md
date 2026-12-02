@@ -92,8 +92,9 @@ frozen gap records `BUILD-GAPS.md` and `TEST-GAPS.md`, and a heading
 declared by any other document, including a document that stages work
 rather than tracking it, are not open items and fail the third rule. A
 gap record is frozen, so the `OPEN` marker of its finding never changes
-when the work closes; an entry names the migrated issue that carries the
-finding in its `legacy` field instead.
+when the work closes. A finding that blocks an entry is filed as an
+issue, with its `legacy` field naming the finding, and the entry names
+that issue.
 
 A register file that is missing, empty, or unparseable fails rather
 than exempting nothing silently. A file whose entries carry the shared

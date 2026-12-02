@@ -618,8 +618,8 @@ func validateRegistersDir(dir string, rules registerRules) checkResult {
 // what retires every entry blocked on it. The findings of the frozen gap
 // records BUILD-GAPS.md and TEST-GAPS.md are not in the domain: their
 // OPEN markers never change, so a blocker naming one would resolve after
-// its work closed, and every finding that still matters has a migrated
-// issue (GATE-I43).
+// its work closed. A finding that blocks an entry is filed as an issue,
+// with `legacy` naming the finding, before the entry names it (GATE-I43).
 func repoRegisterRules(root string) registerRules {
 	open := openIssueIDs(root)
 	return registerRules{
