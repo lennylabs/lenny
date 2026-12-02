@@ -45,3 +45,4 @@ Dropped: none.
 ## Status under the owner's answer to PG-C5 (2026-11-23)
 
 The status becomes `Decided`. The owner's answer of 2026-11-19 to question PG-C5 of the M3 readiness decision page (option (a), program-C5) sets every member change with no open decision and no started step to `Decided`, and this change has no open decision and no started step. The revision stays 2, because no content changed.
+- 2026-12-01, owner decision. Under the owner's answer of 2026-12-01 ("5: ok") that a decision affecting two changes is recorded in full in the change that owns the behaviour and the other change carries a one-line link (`.claude/rules/working-practices.md`, "Maintenance"), `decisions.md` keeps D1 as the full record, and D9 of 0137 links to it.
