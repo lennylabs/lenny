@@ -12,9 +12,8 @@ import (
 // the excluded half of the reserved-phrase domain. The naming law states
 // the domain in two parts: the trees, the Go files, and the root-level
 // markdown documents that carry the prohibition, and the records that sit
-// outside it, which are the historical audit records, the two root
-// planning documents, the queue record, the staged proposals,
-// and every fixture directory. Each of those records a finding, a plan,
+// outside it, which are the historical audit records, the queue record,
+// the staged proposals, and every fixture directory. Each of those records a finding, a plan,
 // or a fixture as it was written rather than the current contract.
 //
 // The carrier predicate answers for the first part alone: it admits every
@@ -34,8 +33,6 @@ func TestReservedPhraseClassDomainExcludesEveryRecordTheNamingLawNames(t *testin
 		"BUILD-GAPS.md",
 		"TEST-GAPS.md",
 		"PROPOSAL-QUEUE.md",
-		"gateway-runtime-comms.md",
-		"gateway-runtime-comms-remediation.md",
 		"proposals/0064_fix_name-the-communication-channels-and-move-them-into-the-spec.md",
 		"spec/testdata/specimen.md",
 		"tests/docs/testdata/reserved-phrase-hyphenated.md",

@@ -3,16 +3,14 @@
 // docs-tier consistency checks between the records of the CH-ATTACH
 // stream-failure work and the tree they describe.
 //
-// The build loops read BUILD-GAPS.md and the remediation plan as statements
-// about the current tree. These checks hold two of those statements to the
-// code:
+// The build loops read BUILD-GAPS.md as statements about the current tree.
+// These checks hold two of those statements to the code:
 //
 //   - The two closed stream findings stay closed only while the code that
 //     closed them is in the tree, and every test file their resolutions cite
 //     exists, so a reader can rerun the evidence.
 //   - The findings filed for the gaps the work left stay open while the probe
-//     of each gap still finds it, and the remediation-plan item is ticked with
-//     the proposal that landed it.
+//     of each gap still finds it.
 //
 // This test reads the repository state directly (no build tag, no
 // infrastructure), the same posture as the other docs checks.
@@ -235,22 +233,6 @@ func TestFiledStreamFindingsMatchTheTree_spec_10_1_1(t *testing.T) {
 	}
 }
 
-// streamFailurePlanItem matches the remediation-plan item for the gateway
-// stream-failure proposal, ticked and naming the proposal and its
-// implementation date.
-var streamFailurePlanItem = regexp.MustCompile(`(?m)^- \[x\] Gateway stream-failure proposal \(proposal 0091, implemented \d{4}-\d{2}-\d{2}`)
-
-// diagnosis: the remediation plan does not record the gateway stream-failure
-// proposal as implemented, although both findings it closes are closed. Tick
-// the item and record the proposal number and the implementation date.
-func TestRemediationPlanRecordsTheStreamFailureProposal_spec_28_5_1(t *testing.T) {
-	root := repoRoot(t)
-	plan := readRecord(t, filepath.Join(root, "gateway-runtime-comms-remediation.md"))
-	if !streamFailurePlanItem.MatchString(plan) {
-		t.Error("gateway-runtime-comms-remediation.md: the gateway stream-failure item is not ticked with the proposal number and implementation date")
-	}
-}
-
 // diagnosis: the declaration probe no longer reads a Go declaration the way
 // the checks above assume, so they pass or fail vacuously.
 func TestStreamFailureRecordProbes_spec_28_5_1(t *testing.T) {
@@ -300,11 +282,5 @@ func TestStreamFailureRecordProbes_spec_28_5_1(t *testing.T) {
 	}
 	if proposalStepLabel.MatchString("and, from the stream-failure test commits (cd554fe18)") {
 		t.Error("proposalStepLabel matches a resolution with no build-step label")
-	}
-	if !streamFailurePlanItem.MatchString("- [x] Gateway stream-failure proposal (proposal 0091, implemented 2026-10-07, merge on `proposal-b`),\n") {
-		t.Error("streamFailurePlanItem misses a ticked item")
-	}
-	if streamFailurePlanItem.MatchString("- [ ] Gateway stream-failure proposal (not yet written), implemented after proposal 0090\n") {
-		t.Error("streamFailurePlanItem matches an unticked item")
 	}
 }

@@ -3,9 +3,8 @@
 // Tier-11 consistency checks between the records of the release-ownership
 // work (proposal 0093) and the tree they describe.
 //
-// The build loops read BUILD-GAPS.md and the remediation plan as statements
-// about the current tree. These checks hold the release-ownership records to
-// it:
+// The build loops read BUILD-GAPS.md as statements about the current tree.
+// These checks hold the release-ownership records to it:
 //
 //   - The findings the work closed stay closed only while the code that closed
 //     them is in the tree, and every test file their resolutions cite exists.
@@ -16,18 +15,15 @@
 //   - The findings the work moved out of the release-ownership item name a
 //     destination pending owner confirmation and no longer name that item as
 //     their owner.
-//   - The remediation-plan item is ticked with its implementation date and
-//     records the members it moved out.
 //
 // This test reads the repository state directly (no build tag, no
 // infrastructure), the same posture as the other tier-11 doc checks.
 //
 // It asserts a documentation contract rather than a platform behavior, so it
-// cites BUILD-GAPS.md's own "How findings are formatted" section and the
-// remediation plan's proposal track rather than a specification section: no
-// specification heading states how those records are written, and registering
-// the cases under one would credit that section with coverage no regression
-// in it could break.
+// cites BUILD-GAPS.md's own "How findings are formatted" section rather than a
+// specification section: no specification heading states how that record is
+// written, and registering the cases under one would credit that section with
+// coverage no regression in it could break.
 
 package docs_test
 
@@ -258,60 +254,9 @@ func TestReleaseOwnershipMovedOutMembersNamePendingDestinations(t *testing.T) {
 	}
 }
 
-// releaseOwnershipPlanItem matches the remediation-plan item for the
-// release-ownership proposal, ticked and naming its implementation date.
-var releaseOwnershipPlanItem = regexp.MustCompile(
-	`(?m)^- \[x\] \*\*P1\. Release ownership for pods, slots, and credential leases\*\* \(proposal 0093, implemented \d{4}-\d{2}-\d{2}\)`,
-)
-
-// releaseOwnershipPlanEntry returns the text of the plan's release-ownership
-// item, from its checklist line up to the next top-level checklist item.
-func releaseOwnershipPlanEntry(plan string) string {
-	loc := releaseOwnershipPlanItem.FindStringIndex(plan)
-	if loc == nil {
-		return ""
-	}
-	rest := plan[loc[1]:]
-	if next := regexp.MustCompile(`(?m)^- \[`).FindStringIndex(rest); next != nil {
-		rest = rest[:next[0]]
-	}
-	return plan[loc[0]:loc[1]] + rest
-}
-
-// diagnosis: the remediation plan does not record the release-ownership
-// proposal as implemented, or its item no longer records a member the
-// proposal moved out. Tick the item with its implementation date and list
-// each moved-out member with its destination.
-func TestRemediationPlanRecordsTheReleaseOwnershipProposal(t *testing.T) {
-	root := repoRoot(t)
-	plan := readRecord(t, filepath.Join(root, "gateway-runtime-comms-remediation.md"))
-	entry := releaseOwnershipPlanEntry(plan)
-	if entry == "" {
-		t.Fatal("gateway-runtime-comms-remediation.md: the release-ownership item is not ticked with its implementation date")
-	}
-	if !strings.Contains(entry, "pending owner confirmation") {
-		t.Error("the release-ownership item records no members moved out pending owner confirmation")
-	}
-	for _, id := range movedOutReleaseFindings {
-		if !strings.Contains(entry, id) {
-			t.Errorf("the release-ownership item does not record the moved-out member %s", id)
-		}
-	}
-}
-
-// diagnosis: the probes above no longer read a plan item or an owner sentence
-// the way the checks assume, so they pass or fail vacuously.
+// diagnosis: the probe above no longer reads an owner sentence the way the
+// checks assume, so they pass or fail vacuously.
 func TestReleaseOwnershipRecordProbes(t *testing.T) {
-	plan := "- [x] **P1. Release ownership for pods, slots, and credential leases** (proposal 0093, implemented 2026-10-20).\n" +
-		"  - **Members moved out, pending owner confirmation.** F-4.9.37\n" +
-		"- [ ] **P5. Data lifecycle** F-5.2.50\n"
-	entry := releaseOwnershipPlanEntry(plan)
-	if !strings.Contains(entry, "F-4.9.37") || strings.Contains(entry, "F-5.2.50") {
-		t.Errorf("releaseOwnershipPlanEntry = %q, want the P1 item only", entry)
-	}
-	if releaseOwnershipPlanEntry("- [ ] **P1. Release ownership for pods, slots, and credential leases** (not yet written).\n") != "" {
-		t.Error("releaseOwnershipPlanEntry matched an unticked item")
-	}
 	if !staleReleaseOwner.MatchString("Owned by proposal P1 (release ownership).") {
 		t.Error("staleReleaseOwner does not match the retired owner sentence")
 	}

@@ -920,176 +920,132 @@ func TestRepoRegisterRulesResolveTrackedOpenFindings(t *testing.T) {
 	}
 }
 
-// TestRemediationStepIDsReadsTrackedPlanDocuments pins that a step
-// identifier is read from a remediation plan in every spelling the
-// tracked plans use: the identifier opening the heading, the identifier
-// trailing a step heading in parentheses, and the identifier following
-// a section number before a colon. Each spelling covers a lettered
-// step and a lowercase sub-step suffix. Ordinary prose and a section
-// heading carrying no identifier do not enter the domain.
-func TestRemediationStepIDsReadsTrackedPlanDocuments(t *testing.T) {
-	root := t.TempDir()
-	plan := "## 3. Step 1: channel identification and naming (R1)\n" +
-		"### 3.6 R1a: register, prose, and Go symbols\n" +
-		"### R3. Specification and test tooling\n" +
-		"### R11a. One proxy-dialect enum\n" +
-		"### 3.1 What this step fixes\n" +
-		"The step R9 is named in prose and is not a heading.\n"
-	if err := os.WriteFile(filepath.Join(root, "gateway-remediation.md"), []byte(plan), 0o644); err != nil {
-		t.Fatalf("write plan: %v", err)
+// writeIssueRecord writes one issue record under root/issues/<code>/
+// with the given front matter, creating the code directory.
+func writeIssueRecord(t *testing.T, root, code, name, front string) {
+	t.Helper()
+	dir := filepath.Join(root, "issues", code)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", dir, err)
 	}
-	steps := remediationStepIDs(root)
-	for _, want := range []string{"R1", "R1a", "R3", "R11a"} {
-		if !steps[want] {
-			t.Errorf("%s should be a declared step: %v", want, steps)
-		}
-	}
-	if steps["R9"] {
-		t.Errorf("prose must not declare a step: %v", steps)
-	}
-	if len(steps) != 4 {
-		t.Errorf("a section heading carrying no step identifier must not declare a step: %v", steps)
+	body := "---\n" + front + "---\n\n# Title\n"
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+		t.Fatalf("write %s: %v", name, err)
 	}
 }
 
-// TestRemediationStepIDsRejectHyphenatedHeadingIdentifiers pins that a
-// heading identifier written as an uppercase name, a hyphen, and a
-// number declares no plan step. No tracked plan spells a step that way;
-// that spelling belongs to the proposal namespace, which a blocker
-// names in its qualified form so the proposal that owns the work is
-// named alongside it.
-func TestRemediationStepIDsRejectHyphenatedHeadingIdentifiers(t *testing.T) {
+// TestOpenIssueIDsReadsOpenAndPlannedIssues pins that an issue enters
+// the open-item domain when its front matter names an id and a status
+// of open or planned, and that a closed issue, a record under
+// issues/closed/, a record with no front matter, a record whose front
+// matter names no id or no status, and prose that names an identifier
+// declare nothing.
+func TestOpenIssueIDsReadsOpenAndPlannedIssues(t *testing.T) {
 	root := t.TempDir()
-	plan := "### R3. Specification and test tooling\n" +
-		"### XX-1. A hyphenated identifier\n" +
-		"### 3.6 YY-2: a hyphenated identifier before a colon\n" +
-		"## 3. Step 1: a hyphenated identifier in parentheses (ZZ-3)\n"
-	if err := os.WriteFile(filepath.Join(root, "gateway-remediation.md"), []byte(plan), 0o644); err != nil {
-		t.Fatalf("write plan: %v", err)
+	writeIssueRecord(t, root, "POOL", "POOL-I1-open.md", "id: POOL-I1\nstatus: open            # open | planned | closed\n")
+	writeIssueRecord(t, root, "POOL", "POOL-I2-planned.md", "id: POOL-I2\nstatus: planned\nchange: 0113.S4\n")
+	writeIssueRecord(t, root, "POOL", "POOL-I3-closed.md", "id: POOL-I3\nstatus: closed\nclosed: fixed\n")
+	writeIssueRecord(t, root, "POOL", "POOL-I4-no-status.md", "id: POOL-I4\n")
+	writeIssueRecord(t, root, "POOL", "POOL-I5-no-id.md", "status: open\n")
+	writeIssueRecord(t, root, filepath.Join("closed", "POOL"), "POOL-I6-moved.md", "id: POOL-I6\nstatus: open\n")
+	if err := os.WriteFile(filepath.Join(root, "issues", "POOL", "POOL-I7-bare.md"),
+		[]byte("# POOL-I7 names POOL-I8 in prose\n"), 0o644); err != nil {
+		t.Fatalf("write bare record: %v", err)
 	}
-	steps := remediationStepIDs(root)
-	for _, id := range []string{"XX-1", "YY-2", "ZZ-3", "1", "2", "3"} {
-		if steps[id] {
-			t.Errorf("a hyphenated heading identifier must not declare a step: %s in %v", id, steps)
+	if err := os.WriteFile(filepath.Join(root, "issues", "README.md"),
+		[]byte("---\nid: POOL-I9\nstatus: open\n---\n"), 0o644); err != nil {
+		t.Fatalf("write README: %v", err)
+	}
+	open := openIssueIDs(root)
+	for _, want := range []string{"POOL-I1", "POOL-I2"} {
+		if !open[want] {
+			t.Errorf("%s is open or planned and must be an open item: %v", want, open)
 		}
 	}
-	if !steps["R3"] {
-		t.Errorf("the plan's own step spelling still declares a step: %v", steps)
+	for _, id := range []string{"POOL-I3", "POOL-I4", "POOL-I5", "POOL-I6", "POOL-I7", "POOL-I8", "POOL-I9"} {
+		if open[id] {
+			t.Errorf("%s must not be an open item: %v", id, open)
+		}
+	}
+	if len(open) != 2 {
+		t.Errorf("only the open and planned issues are open items: %v", open)
 	}
 }
 
-// TestEveryStepTheTrackedPlanDeclaresResolvesAsAnOpenItem pins the
-// open-item domain against the tracked plans themselves: every step
-// identifier a plan heading declares, in any of the spellings the plans
-// use, resolves as an open item. A register entry seeded by a gate is
-// blocked on the step that retires it, so a spelling the reader misses
-// would make those entries unwritable under the shared contract.
-func TestEveryStepTheTrackedPlanDeclaresResolvesAsAnOpenItem(t *testing.T) {
+// TestOpenIssueIDsWithNoIssuesDirectoryIsEmpty pins that a tree with
+// no issues/ directory contributes no open item rather than failing.
+func TestOpenIssueIDsWithNoIssuesDirectoryIsEmpty(t *testing.T) {
+	if open := openIssueIDs(t.TempDir()); len(open) != 0 {
+		t.Errorf("a tree with no issues/ directory declares no open item: %v", open)
+	}
+}
+
+// TestEveryBlockerOfTheTrackedRegistersResolves pins the open-item
+// domain against the tracked tree: every issue under issues/ whose
+// status is open or planned resolves as a blocker, and an issue the
+// tracked deployment-boundary register names as a blocker is one of
+// them while its entry stands.
+func TestEveryBlockerOfTheTrackedRegistersResolves(t *testing.T) {
 	root := repoRoot()
 	rules := repoRegisterRules(root)
-	steps := remediationStepIDs(root)
-	if len(steps) == 0 {
-		t.Skip("not-yet-applicable: no tracked plan declares a step")
+	issues := openIssueIDs(root)
+	body, err := os.ReadFile(filepath.Join(root, "tests", "registers", "exceptions-deployment-boundary.yaml"))
+	if err != nil {
+		t.Fatalf("read the deployment-boundary register: %v", err)
 	}
-	for id := range steps {
-		if !rules.resolvesBlocker(id) {
-			t.Errorf("a blocker naming the declared step %s must resolve", id)
+	for _, m := range regexp.MustCompile(`(?m)^\s*blocker:\s*"?([^"\s#]+)`).FindAllStringSubmatch(string(body), -1) {
+		if !issues[m[1]] {
+			t.Errorf("the deployment-boundary blocker %s names no open or planned issue", m[1])
 		}
 	}
-	if _, err := os.Stat(filepath.Join(root, "gateway-runtime-comms-remediation.md")); err != nil {
-		return
-	}
-	for _, want := range []string{"R1", "R1a", "R2"} {
-		if !steps[want] {
-			t.Errorf("the tracked plan declares %s; it must enter the open-item domain: %v", want, steps)
-		}
-	}
+	// The expiry rule is pinned to a date before every tracked expiry, so
+	// this case measures the blockers alone; validate measures the
+	// expiries against the wall clock.
+	blockersOnly := registerRules{now: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), openItem: rules.openItem}
+	expectPass(t, validateRegistersDir(filepath.Join(root, "tests", "registers"), blockersOnly))
 }
 
-// TestRemediationSubStepInTrackedPlanResolvesAsAnOpenItem pins the
-// sub-step spelling against the tracked plans themselves: a plan that
-// declares a sub-step declares outstanding work, so a register entry
-// blocked on that sub-step resolves rather than failing the third
-// ratchet rule.
-func TestRemediationSubStepInTrackedPlanResolvesAsAnOpenItem(t *testing.T) {
-	root := repoRoot()
-	var subStep string
-	for id := range remediationStepIDs(root) {
-		last := id[len(id)-1]
-		if last >= 'a' && last <= 'z' {
-			subStep = id
-			break
-		}
-	}
-	if subStep == "" {
-		t.Skip("not-yet-applicable: no tracked plan declares a sub-step")
-	}
-	if !repoRegisterRules(root).resolvesBlocker(subStep) {
-		t.Errorf("a blocker naming the open sub-step %s must resolve", subStep)
-	}
-}
-
-// blockerDomainRoot builds a tree carrying one remediation plan that
-// declares step R3, and a proposals directory whose documents declare
-// headings of their own in both the plan spelling and a hyphenated
-// spelling. A proposal document is not a tracked plan, so nothing it
-// declares is an open item, and the tree carries no proposal queue
-// because no retirement signal is read for a namespace that does not
-// exist.
+// blockerDomainRoot builds a tree carrying one open issue, POOL-I3, a
+// closed issue, POOL-I4, and a proposals directory whose documents
+// declare headings of their own in a hyphenated spelling and in the
+// spelling a retired remediation plan gave its steps. A proposal
+// document is not an issue record, so nothing it declares is an open
+// item.
 func blockerDomainRoot(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	write := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
-			t.Fatalf("write %s: %v", name, err)
-		}
-	}
-	write("gateway-remediation.md", "### R3. Specification and test tooling\n")
+	writeIssueRecord(t, root, "POOL", "POOL-I3-open.md", "id: POOL-I3\nstatus: open\n")
+	writeIssueRecord(t, root, "POOL", "POOL-I4-closed.md", "id: POOL-I4\nstatus: closed\nclosed: fixed\n")
 	if err := os.Mkdir(filepath.Join(root, "proposals"), 0o755); err != nil {
 		t.Fatalf("mkdir proposals: %v", err)
 	}
-	write(filepath.Join("proposals", "0001_new_x.md"),
+	if err := os.WriteFile(filepath.Join(root, "proposals", "0001_new_x.md"), []byte(
 		"- **Status:** Approved.\n"+
 			"### XX-1. A heading a proposal document declares\n"+
 			"### 4.2 YY-2: another heading a proposal document declares\n"+
-			"### R7. A heading spelled the way a plan spells a step\n")
+			"### R7. A heading spelled the way a plan spelled a step\n",
+	), 0o644); err != nil {
+		t.Fatalf("write proposal: %v", err)
+	}
 	return root
 }
 
-// TestRemediationStepIDsExcludeProposalDocumentHeadings pins that the
-// headings of a proposal document do not enter the plan-step namespace.
-// A step is read from a tracked remediation plan, so a heading that
-// sits in another document declares nothing even when it is spelled
-// the way a plan spells a step.
-func TestRemediationStepIDsExcludeProposalDocumentHeadings(t *testing.T) {
-	root := blockerDomainRoot(t)
-	steps := remediationStepIDs(root)
-	for _, id := range []string{"XX-1", "YY-2", "R7"} {
-		if steps[id] {
-			t.Errorf("a heading outside a tracked plan must not declare a step: %s in %v", id, steps)
-		}
-	}
-	if !steps["R3"] {
-		t.Errorf("the remediation plan still declares its steps: %v", steps)
-	}
-}
-
-// TestOpenItemDomainHoldsFindingsAndPlanStepsOnly pins the domain a
+// TestOpenItemDomainHoldsFindingsAndOpenIssuesOnly pins the domain a
 // blocker resolves against to the two namespaces the register contract
-// names: the open findings of the tracked audit records, and the steps
-// the tracked remediation plans declare. A heading declared by a
-// document that stages work rather than tracking it is not an open
-// item, so an entry cannot name the work that builds the gate it is
+// names: the open findings of the tracked audit records, and the issues
+// whose status is open or planned. A closed issue and a heading declared
+// by a document that stages work rather than tracking it are not open
+// items, so an entry cannot name the work that builds the gate it is
 // exempting itself from.
-func TestOpenItemDomainHoldsFindingsAndPlanStepsOnly(t *testing.T) {
+func TestOpenItemDomainHoldsFindingsAndOpenIssuesOnly(t *testing.T) {
 	root := blockerDomainRoot(t)
 	open := openItemIDs(root)
-	if !open["R3"] {
-		t.Errorf("a step the tracked plan declares is an open item: %v", open)
+	if !open["POOL-I3"] {
+		t.Errorf("an open issue is an open item: %v", open)
 	}
-	for _, id := range []string{"XX-1", "0001:XX-1", "YY-2", "0001:YY-2", "R7"} {
+	for _, id := range []string{"POOL-I4", "XX-1", "0001:XX-1", "YY-2", "0001:YY-2", "R7"} {
 		if open[id] {
-			t.Errorf("a heading of a proposal document must not be an open item: %s in %v", id, open)
+			t.Errorf("%s must not be an open item: %v", id, open)
 		}
 	}
 }
@@ -1097,9 +1053,8 @@ func TestOpenItemDomainHoldsFindingsAndPlanStepsOnly(t *testing.T) {
 // TestRegisterBlockerNamingProposalHeadingFails pins the third ratchet
 // rule against the identifiers a proposal document declares, in the
 // qualified form that names the document alongside the heading. Those
-// identifiers name staged work rather than an outstanding item, and a
-// tree carrying no proposal queue has no signal that would ever retire
-// such an entry, so the entry fails.
+// identifiers name staged work rather than an outstanding item, so the
+// entry fails.
 func TestRegisterBlockerNamingProposalHeadingFails(t *testing.T) {
 	root := blockerDomainRoot(t)
 	path := writeYAML(t, "exceptions-spec-citations.yaml", `
@@ -1119,9 +1074,9 @@ entries:
 }
 
 // TestRegisterBlockerNamingBareProposalHeadingFails pins the same rule
-// over the bare spelling: a blocker is measured against the tracked
-// plans and the audit records alone, so an identifier only a proposal
-// document declares fails whether or not it is qualified.
+// over the bare spelling: a blocker is measured against the issues and
+// the audit records alone, so an identifier only a proposal document
+// declares fails whether or not it is qualified.
 func TestRegisterBlockerNamingBareProposalHeadingFails(t *testing.T) {
 	root := blockerDomainRoot(t)
 	path := writeYAML(t, "exceptions-spec-citations.yaml", `
@@ -1134,7 +1089,7 @@ entries:
     opened_at: 2026-07-01
     expiry: 2099-01-01
     blocker: XX-1
-    reason: Blocked on a heading named without any tracked plan.
+    reason: Blocked on a heading named without any issue.
 `)
 	expectFail(t, checkRegister("register", path, nil, repoRegisterRules(root)),
 		"XX-1", "does not resolve to an open item")
@@ -1177,12 +1132,12 @@ func TestRegisterContractSourcesCarryNoLineCitation(t *testing.T) {
 	}
 }
 
-// TestRegisterBlockerNamingOpenRemediationStepResolves pins that a
-// blocker naming the remediation step that retires the entry resolves.
-// A gate lands green by seeding its register with such an entry, so a
-// domain holding the audit findings alone would reject every entry the
-// remediation plan writes.
-func TestRegisterBlockerNamingOpenRemediationStepResolves(t *testing.T) {
+// TestRegisterBlockerNamingOpenIssueResolves pins that a blocker naming
+// the open issue whose change step retires the entry resolves. A gate
+// lands green by seeding its register with such an entry, so a domain
+// holding the audit findings alone would reject every entry blocked on
+// an issue.
+func TestRegisterBlockerNamingOpenIssueResolves(t *testing.T) {
 	root := blockerDomainRoot(t)
 	path := writeYAML(t, "exceptions-spec-citations.yaml", `
 kind: exception-register
@@ -1193,18 +1148,37 @@ entries:
     owner: alice
     opened_at: 2026-07-01
     expiry: 2099-01-01
-    blocker: R3
-    reason: Blocked on the remediation step that retires the entry.
+    blocker: POOL-I3
+    reason: Blocked on the issue whose change step retires the entry.
 `)
 	expectPass(t, checkRegister("register", path, nil, repoRegisterRules(root)))
 }
 
-// TestRegisterBlockerNamingStepOnlyAnotherDocumentDeclaresFails pins
-// the third ratchet rule over the plan namespace: an identifier is
-// measured against the tracked plan documents alone, so an entry
-// blocked on a plan-spelled identifier that only another document
-// declares fails.
-func TestRegisterBlockerNamingStepOnlyAnotherDocumentDeclaresFails(t *testing.T) {
+// TestRegisterBlockerNamingClosedIssueFails pins the third ratchet rule
+// over the issue namespace: an issue leaves the domain when it is
+// closed, so an entry still blocked on it fails.
+func TestRegisterBlockerNamingClosedIssueFails(t *testing.T) {
+	root := blockerDomainRoot(t)
+	path := writeYAML(t, "exceptions-spec-citations.yaml", `
+kind: exception-register
+version: 1
+entries:
+  - subject: pkg/carrier/carrier.go
+    verdict: deferred
+    owner: alice
+    opened_at: 2026-07-01
+    expiry: 2099-01-01
+    blocker: POOL-I4
+    reason: Blocked on an issue that is closed.
+`)
+	expectFail(t, checkRegister("register", path, nil, repoRegisterRules(root)),
+		"POOL-I4", "does not resolve to an open item")
+}
+
+// TestRegisterBlockerNamingRetiredPlanStepFails pins that a blocker
+// spelled the way the retired remediation plan named its steps no longer
+// resolves, so an entry cannot name work that no tracked record owns.
+func TestRegisterBlockerNamingRetiredPlanStepFails(t *testing.T) {
 	root := blockerDomainRoot(t)
 	path := writeYAML(t, "exceptions-spec-citations.yaml", `
 kind: exception-register
@@ -1216,8 +1190,30 @@ entries:
     opened_at: 2026-07-01
     expiry: 2099-01-01
     blocker: R7
-    reason: Blocked on a plan-spelled step no tracked plan declares.
+    reason: Blocked on a plan-spelled step no tracked record declares.
 `)
 	expectFail(t, checkRegister("register", path, nil, repoRegisterRules(root)),
 		"R7", "does not resolve to an open item")
+}
+
+// TestOpenIssueIDsRefusesMisnamedAndClosedRecords pins that a record
+// counts only under its own code directory and file name, and that a
+// record left open beside a closed record of the same id does not count.
+func TestOpenIssueIDsRefusesMisnamedAndClosedRecords(t *testing.T) {
+	root := t.TempDir()
+	writeIssueRecord(t, root, "POOL", "POOL-I3-open.md", "id: POOL-I3\nstatus: open\n")
+	writeIssueRecord(t, root, "GATE", "GATE-I99-copy.md", "id: POOL-I5\nstatus: open\n")
+	writeIssueRecord(t, root, "POOL", "POOL-I6-other.md", "id: POOL-I7\nstatus: open\n")
+	writeIssueRecord(t, root, "POOL", "POOL-I8-left.md", "id: POOL-I8\nstatus: open\n")
+	writeIssueRecord(t, root, "POOL", "R12-step.md", "id: R12\nstatus: open\n")
+	writeIssueRecord(t, root, filepath.Join("closed", "POOL"), "POOL-I8-left.md", "id: POOL-I8\nstatus: closed\nclosed: fixed\n")
+	got := openIssueIDs(root)
+	if !got["POOL-I3"] {
+		t.Errorf("POOL-I3 is an open record under its own name and must count")
+	}
+	for _, id := range []string{"POOL-I5", "POOL-I7", "POOL-I8", "R12"} {
+		if got[id] {
+			t.Errorf("%s must not count as an open issue", id)
+		}
+	}
 }

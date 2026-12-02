@@ -656,7 +656,7 @@ The session stays `running` on the interrupt path. Suspension is a separate oper
 
 **Items filed by the review of 2026-11-30.** The review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped found two items that this step's rewrite of the send path reaches:
 
-- The `heldRedelivery` case of `tests/load_local/holder_forward_interleaving_test.go` skips with `blocked: F-7.2.41 (owner: R20)` and records a held message delivered twice across a coordinator handoff. 0135.S1 rewrites the case to assert MD-3 deduplication across the handoff and removes the skip and the `heldRedelivery` verdict.
+- The `heldRedelivery` case of `tests/load_local/holder_forward_interleaving_test.go` skips with `blocked: F-7.2.41 (owner: 0135.S1)` and records a held message delivered twice across a coordinator handoff. 0135.S1 rewrites the case to assert MD-3 deduplication across the handoff and removes the skip and the `heldRedelivery` verdict.
 - `executorFailure` in `pkg/gateway/core/session/sessionserver/messages_delivery.go` answers a write the pod refuses with HTTP 500 and the code `EXECUTOR_FAILURE`, which the §15.1 catalog does not list, and puts the internal error's text in `details.reason` **[source]** (CAPIMSG-I2, from `gateway-runtime-comms.md` §5.3). Which answer replaces it is open decision O27, and 0135.S1 applies it with the MD-6 writer.
 
 ### MD-7 REST

@@ -3,8 +3,8 @@
 // docs-tier consistency checks between the records of the data-lifecycle work
 // (proposals 0094 and 0095) and the tree they describe.
 //
-// The build loops read BUILD-GAPS.md, TEST-GAPS.md, and the remediation plan
-// as statements about the current tree. These checks hold the data-lifecycle
+// The build loops read BUILD-GAPS.md and TEST-GAPS.md as statements about the
+// current tree. These checks hold the data-lifecycle
 // records to it:
 //
 //   - The findings the work closed stay closed only while the code that closed
@@ -16,10 +16,6 @@
 //     owner the work gave them, and cite only test files that exist. A finding
 //     that blocks a skipped or narrowed test case points at the deviation
 //     entry that records it, and that entry exists.
-//   - The remediation plan's data-lifecycle items are ticked and name what
-//     each proposal closed, left open, and filed, and the first item no longer
-//     says that erasure waits for terminal hooks, which the specification
-//     dropped.
 //   - The test-gap records the second-half work reconciled are resolved or
 //     annotated as it left them.
 //
@@ -302,57 +298,9 @@ func TestDataLifecycleFiledFindingsAreFiledOnce(t *testing.T) {
 	}
 }
 
-// dataLifecyclePlanItem matches the remediation-plan item for the
-// data-lifecycle proposal, ticked and naming its implementation date.
-var dataLifecyclePlanItem = regexp.MustCompile(
-	"(?m)^- \\[x\\] \\*\\*P5\\. Data lifecycle: user erasure, tenant deletion and suspension, full_revoke, and\\n" +
-		"  `DELETE /v1/responses/\\{id\\}`\\*\\* \\(proposal 0094, implemented \\d{4}-\\d{2}-\\d{2}\\)",
-)
-
-// dataLifecyclePlanEntry returns the text of the plan's data-lifecycle item,
-// from its checklist line up to the next top-level checklist item.
-func dataLifecyclePlanEntry(plan string) string {
-	return planEntry(plan, dataLifecyclePlanItem)
-}
-
-// diagnosis: the remediation plan does not record the data-lifecycle proposal
-// as implemented, still says erasure waits for terminal hooks, which the
-// specification dropped, or no longer names the residual the drain leaves to
-// the inter-replica carrier proposal or the members moved to P5b. Restore the item from the BUILD-GAPS.md
-// records it summarizes.
-func TestRemediationPlanRecordsTheDataLifecycleProposal(t *testing.T) {
-	root := repoRoot(t)
-	plan := readRecord(t, filepath.Join(root, "gateway-runtime-comms-remediation.md"))
-	entry := dataLifecyclePlanEntry(plan)
-	if entry == "" {
-		t.Fatal("gateway-runtime-comms-remediation.md: the data-lifecycle item is not ticked with its implementation date")
-	}
-	if strings.Contains(entry, "waits for their terminal hooks") {
-		t.Error("the data-lifecycle item still says erasure waits for the sessions' terminal hooks")
-	}
-	for _, want := range []string{"F-12.8.43", "inter-replica carrier proposal", "P5b", "P1 (0093)", "F-11.4.12", "F-11.4.13", "R21"} {
-		if !strings.Contains(entry, want) {
-			t.Errorf("the data-lifecycle item does not mention %s", want)
-		}
-	}
-}
-
-// diagnosis: the probes above no longer read a plan item or a source file the
-// way the checks assume, so they pass or fail vacuously.
+// diagnosis: the probes above no longer read a source file the way the checks
+// assume, so they pass or fail vacuously.
 func TestDataLifecycleRecordProbes(t *testing.T) {
-	plan := "- [x] **P5. Data lifecycle: user erasure, tenant deletion and suspension, full_revoke, and\n" +
-		"  `DELETE /v1/responses/{id}`** (proposal 0094, implemented 2026-10-21).\n" +
-		"  - **Scope.** F-12.8.43\n" +
-		"- [ ] **P5b. Data lifecycle, second half** F-12.8.41\n"
-	entry := dataLifecyclePlanEntry(plan)
-	if !strings.Contains(entry, "F-12.8.43") || strings.Contains(entry, "F-12.8.41") {
-		t.Errorf("dataLifecyclePlanEntry = %q, want the P5 item only", entry)
-	}
-	unticked := strings.Replace(plan, "- [x] **P5.", "- [ ] **P5.", 1)
-	if dataLifecyclePlanEntry(unticked) != "" {
-		t.Error("dataLifecyclePlanEntry matched an unticked item")
-	}
-
 	root := t.TempDir()
 	rel := "probe.go"
 	if err := os.WriteFile(filepath.Join(root, rel), []byte("package p\n// DELETE /v1/responses\n"), 0o600); err != nil {
@@ -648,53 +596,6 @@ func TestDataLifecycleSecondHalfFilingsAreFiledOnceWithTheirOwners(t *testing.T)
 			}
 			assertCitedTestFilesExist(t, root, f)
 		})
-	}
-}
-
-// secondHalfPlanItem matches the remediation-plan item for the data-lifecycle
-// second half, ticked and naming its implementation date.
-var secondHalfPlanItem = regexp.MustCompile(
-	"(?m)^- \\[x\\] \\*\\*P5b\\. Data lifecycle, second half: the remaining erasure and tenant-deletion stores, the audit-receipt\\n" +
-		"  foreign key, and full_revoke\\*\\* \\(proposal 0095, implemented \\d{4}-\\d{2}-\\d{2}\\)",
-)
-
-// planEntry returns the text of the plan item item matches, from its
-// checklist line up to the next top-level checklist item, or "" when no
-// ticked item matches.
-func planEntry(plan string, item *regexp.Regexp) string {
-	loc := item.FindStringIndex(plan)
-	if loc == nil {
-		return ""
-	}
-	rest := plan[loc[1]:]
-	if next := regexp.MustCompile(`(?m)^- \[`).FindStringIndex(rest); next != nil {
-		rest = rest[:next[0]]
-	}
-	return plan[loc[0]:loc[1]] + rest
-}
-
-// diagnosis: the remediation plan does not record the data-lifecycle second
-// half as implemented, or its Outcome no longer names the findings it closed,
-// the one it left open with a note, the N-4 closure, or the findings its tests
-// filed. Restore the Outcome from the BUILD-GAPS.md records it summarizes.
-func TestRemediationPlanRecordsTheDataLifecycleSecondHalf(t *testing.T) {
-	root := repoRoot(t)
-	plan := readRecord(t, filepath.Join(root, "gateway-runtime-comms-remediation.md"))
-	entry := planEntry(plan, secondHalfPlanItem)
-	if entry == "" {
-		t.Fatal("gateway-runtime-comms-remediation.md: the P5b item is not ticked with its implementation date")
-	}
-	if !strings.Contains(entry, "- **Outcome.**") {
-		t.Error("the P5b item has no Outcome")
-	}
-	want := []string{"N-4", "step 1", "step 3", "redis_caches", "F-11.4.10", "F-10.2.22", "F-27.8.1"}
-	for _, c := range closedSecondHalfFindings {
-		want = append(want, c.id)
-	}
-	for _, w := range want {
-		if !strings.Contains(entry, w) {
-			t.Errorf("the P5b item does not mention %s", w)
-		}
 	}
 }
 

@@ -56,10 +56,11 @@ type tierZeroGate struct {
 //
 // The list covers the gates the migration lands itself, the running static-tier gates
 // whose predicate it rewrites or widens, the pre-existing tooling gates it
-// makes green by seeding a baseline register, and the remediation plan's static tier
-// gates. A tooling gate the migration neither lands, rewrites, nor seeds a
-// baseline for is outside the list: the proto no-drift check is the one such
-// gate, and it holds no population this migration closed.
+// makes green by seeding a baseline register, and the static-tier gates the
+// retired gateway-runtime remediation plan added. A tooling gate the
+// migration neither lands, rewrites, nor seeds a baseline for is outside the
+// list: the proto no-drift check is the one such gate, and it holds no
+// population this migration closed.
 var tierZeroGates = []tierZeroGate{
 	{"TestNamingLintReportsNoBareReservedNounPhraseInTheTree", "naming_lint_test.go", "the naming law over channel identifiers"},
 	{"TestIdentifierResolutionCertifiesTheTree", "identifier_resolution_test.go", "one live spelling per canonical identifier"},
@@ -93,7 +94,6 @@ var tierZeroGates = []tierZeroGate{
 var gatesOutsideTierZero = []tierZeroGate{
 	{"TestReducedSectionsPointAtTheHeadingThatOwnsTheirContent", "tests/docs/successor_pointer_test.go", "the docs tier"},
 	{"TestSpec287RegisterSupersedesEveryArtifactEnumerationInItsDomain", "tests/docs/artifact_register_supersession_test.go", "the docs tier"},
-	{"TestReferenceDocumentIsFrozen_spec_28_1", "tests/docs/reference_document_freeze_test.go", "the docs tier"},
 	{
 		"TestServedClientArtifactsCarryNoRetiredLineCitation",
 		"tests/contract/rest_sessions/openapi_document_test.go",
@@ -461,7 +461,6 @@ func TestTheFixedListNamesExactlyTheTierZeroGates(t *testing.T) {
 	for _, g := range []struct{ test, tier string }{
 		{"TestReducedSectionsPointAtTheHeadingThatOwnsTheirContent", "the docs tier"},
 		{"TestSpec287RegisterSupersedesEveryArtifactEnumerationInItsDomain", "the docs tier"},
-		{"TestReferenceDocumentIsFrozen_spec_28_1", "the docs tier"},
 		{"TestServedClientArtifactsCarryNoRetiredLineCitation", "tier 3"},
 	} {
 		if named[g.test] {

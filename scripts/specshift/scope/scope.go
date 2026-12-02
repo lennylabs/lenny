@@ -70,8 +70,8 @@ func (p Pass) Valid() bool {
 // readExcludedFiles are the tracked files outside the read domain of
 // every pass and every gate.
 //
-// The audit records and the planning documents record findings as they
-// were written rather than the current contract. The two citation
+// The audit records record findings as they were written rather than the
+// current contract. The two citation
 // registers are the baselines the citation gates consume, and a gate
 // cannot read its own baseline as tree content: the baseline holds a
 // copy of the text of every citation it carries, so reading it would
@@ -88,8 +88,6 @@ func (p Pass) Valid() bool {
 var readExcludedFiles = []string{
 	"BUILD-GAPS.md",
 	"TEST-GAPS.md",
-	"gateway-runtime-comms.md",
-	"gateway-runtime-comms-remediation.md",
 	"tests/registers/line-citations.yaml",
 	"tests/registers/line-citation-resolution.yaml",
 }

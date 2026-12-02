@@ -142,7 +142,6 @@ var gateDocsFiles = []string{
 	"docs_test.go",
 	"production_mode_docs_test.go",
 	"published_pages_cross_platform_test.go",
-	"reference_document_freeze_test.go",
 	"runbook_index_count_test.go",
 	"runbook_steps_test.go",
 	"runbooks_test.go",

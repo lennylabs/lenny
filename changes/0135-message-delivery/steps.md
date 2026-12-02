@@ -40,7 +40,7 @@ Under decision 8 of [0117](../0117-gateway-package-layout/decisions.md), this st
 
 Under the carry-over and the record corrections of the remediation plan (owner's approval of 2026-11-30), the step also closes F-7.2.26, F-7.2.32, F-7.2.33, F-7.2.34, F-7.2.40, F-7.2.42, and F-7.2.44, and F-7.2.41 as obsolete, as "Findings carried from the remediation plan" under MD-6 states.
 
-Under the review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped, the step rewrites the `heldRedelivery` case of `tests/load_local/holder_forward_interleaving_test.go`, which skips with `blocked: F-7.2.41 (owner: R20)`, to assert MD-3 **Deduplication [design].**, and removes the skip and the `heldRedelivery` verdict, so `TestBlockedSkipsNameOpenFindings_spec_7_2` does not fail when F-7.2.41 closes. It also closes CAPIMSG-I2, the uncatalogued `500 EXECUTOR_FAILURE` that carries the internal error text, with the answer open decision O27 chooses; that part waits on O27.
+Under the review of 2026-11-30 that checked that nothing of the remediation plan and the frozen reference is dropped, the step rewrites the `heldRedelivery` case of `tests/load_local/holder_forward_interleaving_test.go`, which skips with `blocked: F-7.2.41 (owner: 0135.S1)`, to assert MD-3 **Deduplication [design].**, and removes the skip and the `heldRedelivery` verdict, so `TestBlockedSkipsNameOpenFindings_spec_7_2` does not fail when F-7.2.41 closes. It also closes CAPIMSG-I2, the uncatalogued `500 EXECUTOR_FAILURE` that carries the internal error text, with the answer open decision O27 chooses; that part waits on O27.
 
 ### 0135.S2 Provider surfaces and client tools
 - status: Planned

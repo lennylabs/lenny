@@ -502,10 +502,9 @@ func assertN3DomainMatchesTheSharedPredicate(t *testing.T) {
 // to the domain the migration reads for the reserved-phrase class.
 //
 // The carrier predicate answers the first half alone. It admits every
-// tracked root-level markdown document, so the audit records, the two
-// root planning documents, and the build and queue records are inside it
-// and the exclusion sits elsewhere, composed on top through the class
-// read domain. Asserting the exclusion against the carrier predicate
+// tracked root-level markdown document, so the audit records and the
+// queue record are inside it and the exclusion sits elsewhere, composed on
+// top through the class read domain. Asserting the exclusion against the carrier predicate
 // would therefore assert nothing, and asserting nothing at all leaves a
 // record dropped from the excluded list disagreeing with the section
 // with no case reporting it.

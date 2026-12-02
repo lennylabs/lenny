@@ -329,7 +329,7 @@ type registerRules struct {
 	// openItem reports whether a blocker names an item that is still
 	// open. The domain the harness runs with is openItemIDs, which is
 	// the open findings of the tracked audit records together with the
-	// remediation steps the tracked plan documents declare. A nil
+	// issues under issues/ whose status is open or planned. A nil
 	// resolver resolves nothing, so the blocker rule fails closed
 	// rather than certifying every entry.
 	openItem func(blocker string) bool
@@ -627,74 +627,103 @@ func repoRegisterRules(root string) registerRules {
 
 // openItemIDs returns every identifier a register blocker may name.
 // Two namespaces are open items: a finding still marked OPEN in a
-// tracked audit record, and a remediation step declared by a tracked
-// plan document. The step identifiers are part of the domain because a
-// gate lands green by seeding its register with an entry blocked on the
-// remediation step that retires the entry, and because the audit
-// records state findings as they were written rather than the work
-// still outstanding. A step leaves the domain when its plan document
-// stops declaring it, which is what retires every entry blocked on it.
+// tracked audit record, and an issue under issues/ whose status is open
+// or planned. The issue identifiers are part of the domain because an
+// entry names the issue whose change step retires it, and because the
+// audit records state findings as they were written rather than the
+// work still outstanding. An issue leaves the domain when it is closed,
+// which is what retires every entry blocked on it.
 func openItemIDs(root string) map[string]bool {
 	out := openFindingIDs(root)
-	for id := range remediationStepIDs(root) {
+	for id := range openIssueIDs(root) {
 		out[id] = true
 	}
 	return out
 }
 
-// remediationStepID is the identifier a tracked plan gives a step. A
-// plan spells a step as an uppercase letter prefix followed by a number
-// (R11), and a sub-step as that identifier with a lowercase letter
-// suffix (R11a). A sub-step is as open as the step it sits under, so
-// the sub-step spelling is in the domain and an entry blocked on one
-// resolves. A heading identifier that separates a prefix from its
-// number with a hyphen declares no plan step: no tracked plan spells a
-// step that way, and a document that is not a tracked plan declares no
-// open item at all.
-const remediationStepID = `[A-Z]+[0-9]+[a-z]?`
-
-// remediationStepHeadings are the heading spellings that declare a plan
-// step. All three are in use in the plans this harness reads, and an
-// identifier declared in any of them names outstanding work. Prose that
-// merely names a step, and a section heading that carries no
-// identifier, declare nothing.
-var remediationStepHeadings = []*regexp.Regexp{
-	// The identifier opens the heading text: "### R3. Title".
-	regexp.MustCompile(`^#{2,6} (` + remediationStepID + `)\. `),
-	// The identifier follows a section number and precedes a colon:
-	// "### 3.6 R1a: register, prose, and Go symbols".
-	regexp.MustCompile(`^#{2,6} [0-9]+(?:\.[0-9]+)* (` + remediationStepID + `):`),
-	// The identifier closes the heading in parentheses:
-	// "## 3. Step 1: channel identification and naming (R1)".
-	regexp.MustCompile(`^#{2,6} .*\((` + remediationStepID + `)\)[ \t]*$`),
-}
-
-// remediationStepHeadingID returns the plan step identifier a heading
-// line declares, and reports whether the line declares one at all.
-func remediationStepHeadingID(line string) (string, bool) {
-	for _, re := range remediationStepHeadings {
-		if m := re.FindStringSubmatch(line); m != nil {
-			return m[1], true
-		}
-	}
-	return "", false
-}
-
-// remediationStepIDs returns the step identifiers the root-level
-// remediation plans declare. A step leaves the domain when its plan
-// stops declaring it, which is what the plan's own closure step
-// performs.
-func remediationStepIDs(root string) map[string]bool {
+// openIssueIDs returns the identifiers of the issue records under
+// issues/<CODE>/ whose front matter names an id and a status of open
+// or planned, the two statuses issues/README.md gives an issue that no
+// step has closed. The records under issues/closed/, the README, and
+// the generated index are left out. A record whose front matter is
+// missing, unparseable, or silent on the id or the status declares no
+// open item, so a blocker naming it fails closed. A record counts only
+// when its id is <CODE>-I<n> for the directory that holds it and its
+// file name starts with that id and a hyphen, as issues/README.md names
+// records, and only when no record under issues/closed/ carries the
+// same id, so a misnamed copy or a record left behind by a move cannot
+// keep a blocker resolving.
+func openIssueIDs(root string) map[string]bool {
 	out := map[string]bool{}
-	docs, _ := filepath.Glob(filepath.Join(root, "*-remediation.md"))
-	for _, doc := range docs {
-		body, err := os.ReadFile(doc)
+	closed := closedIssueIDs(root)
+	codes, err := os.ReadDir(filepath.Join(root, "issues"))
+	if err != nil {
+		return out
+	}
+	for _, code := range codes {
+		if !code.IsDir() || code.Name() == "closed" {
+			continue
+		}
+		dir := filepath.Join(root, "issues", code.Name())
+		records, err := os.ReadDir(dir)
 		if err != nil {
 			continue
 		}
-		for _, line := range strings.Split(string(body), "\n") {
-			if id, ok := remediationStepHeadingID(line); ok {
+		for _, rec := range records {
+			if rec.IsDir() || !strings.HasSuffix(rec.Name(), ".md") {
+				continue
+			}
+			body, err := os.ReadFile(filepath.Join(dir, rec.Name()))
+			if err != nil {
+				continue
+			}
+			front, ok := issueFrontMatter(string(body))
+			if !ok {
+				continue
+			}
+			var fm issueRecord
+			if err := yaml.Unmarshal([]byte(front), &fm); err != nil {
+				continue
+			}
+			id := strings.TrimSpace(fm.ID)
+			if id == "" || !issueIDPattern.MatchString(id) || !strings.HasPrefix(id, code.Name()+"-I") ||
+				!strings.HasPrefix(rec.Name(), id+"-") || closed[id] {
+				continue
+			}
+			if fm.Status == "open" || fm.Status == "planned" {
 				out[id] = true
+			}
+		}
+	}
+	return out
+}
+
+// issueIDPattern matches an issue identifier, <CODE>-I<n>.
+var issueIDPattern = regexp.MustCompile(`^[A-Z][A-Z0-9]*-I[0-9]+$`)
+
+// closedIssueRecordName matches the file name of an issue record and
+// captures its identifier.
+var closedIssueRecordName = regexp.MustCompile(`^([A-Z][A-Z0-9]*-I[0-9]+)-.*\.md$`)
+
+// closedIssueIDs returns the identifiers named by the file names of the
+// records under issues/closed/<CODE>/.
+func closedIssueIDs(root string) map[string]bool {
+	out := map[string]bool{}
+	codes, err := os.ReadDir(filepath.Join(root, "issues", "closed"))
+	if err != nil {
+		return out
+	}
+	for _, code := range codes {
+		if !code.IsDir() {
+			continue
+		}
+		records, err := os.ReadDir(filepath.Join(root, "issues", "closed", code.Name()))
+		if err != nil {
+			continue
+		}
+		for _, rec := range records {
+			if m := closedIssueRecordName.FindStringSubmatch(rec.Name()); m != nil && !rec.IsDir() {
+				out[m[1]] = true
 			}
 		}
 	}

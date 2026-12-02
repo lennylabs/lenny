@@ -409,7 +409,7 @@ func skipGraceBlocked(t *testing.T) {
 	if os.Getenv(graceBlockedRunEnv) == "run" {
 		return
 	}
-	t.Skip("blocked: F-4.6.31 (owner: R16) the adapter's SIGTERM path waits in GracefulStop on an open CH-ATTACH stream that only the gateway or the runtime can end, and the pod-scope teardown that would end it runs only after the server stops")
+	t.Skip("blocked: F-4.6.31 (owner: 0131.S7) the adapter's SIGTERM path waits in GracefulStop on an open CH-ATTACH stream that only the gateway or the runtime can end, and the pod-scope teardown that would end it runs only after the server stops")
 }
 
 // requireGraceExit asserts the adapter exited cleanly within budget, and

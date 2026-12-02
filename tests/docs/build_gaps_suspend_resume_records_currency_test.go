@@ -3,8 +3,8 @@
 // Tier-11 consistency checks between the records of the session suspend and
 // resume work and the tree they describe.
 //
-// The build loops read BUILD-GAPS.md and the remediation plan as statements
-// about the current tree. These checks hold those statements to the code:
+// The build loops read BUILD-GAPS.md as statements about the current tree.
+// These checks hold those statements to the code:
 //
 //   - The findings the work closed stay closed only while the code that
 //     closed them is in the tree, and every test file their resolutions cite
@@ -12,7 +12,6 @@
 //   - The findings the work filed exist once each, and those a declaration
 //     probe can observe stay open while the probe still finds the gap.
 //   - A skip that names a finding as its blocker names an open finding.
-//   - The remediation-plan item is ticked with its implementation date.
 //
 // This test reads the repository state directly (no build tag, no
 // infrastructure), the same posture as the other tier-11 doc checks.
@@ -344,33 +343,12 @@ func TestBlockedSkipsNameOpenFindings_spec_7_2(t *testing.T) {
 	}
 }
 
-// suspendResumePlanItem matches the remediation-plan item for the session
-// suspend-and-resume proposal, ticked and naming its implementation date.
-var suspendResumePlanItem = regexp.MustCompile(`(?m)^- \[x\] Session suspend-and-resume proposal \(proposal 0092, implemented \d{4}-\d{2}-\d{2}\)`)
-
-// diagnosis: the remediation plan does not record the session
-// suspend-and-resume proposal as implemented, or still lists the tree-recovery
-// finding it closed among proposal P4's members. Tick the item with its
-// implementation date and drop the closed member.
-func TestRemediationPlanRecordsTheSuspendResumeProposal_spec_7_3(t *testing.T) {
-	root := repoRoot(t)
-	plan := readRecord(t, filepath.Join(root, "gateway-runtime-comms-remediation.md"))
-	if !suspendResumePlanItem.MatchString(plan) {
-		t.Error("gateway-runtime-comms-remediation.md: the session suspend-and-resume item is not ticked with its implementation date")
-	}
-	for _, stale := range []string{"plus F-8.10.18 (TT-48)", "counting TT-48", "(TT-48, TT-49"} {
-		if strings.Contains(plan, stale) {
-			t.Errorf("gateway-runtime-comms-remediation.md still contains %q, although proposal 0092 closed F-8.10.18", stale)
-		}
-	}
-}
-
 // diagnosis: the probes above no longer read a skip reason or a selector the
 // way the checks assume, so they pass or fail vacuously.
 func TestSuspendResumeRecordProbes_spec_7_2(t *testing.T) {
 	// The specimen is split before "blocked:" so the file scan of
 	// TestBlockedSkipsNameOpenFindings_spec_7_2 does not read it as a skip.
-	if got := blockedOnFinding.FindStringSubmatch(`t.Skip("` + `blocked: F-1.2.3 (owner: R1) x")`); len(got) < 2 || got[1] != "F-1.2.3" {
+	if got := blockedOnFinding.FindStringSubmatch(`t.Skip("` + `blocked: F-1.2.3 (owner: 0131.S7) x")`); len(got) < 2 || got[1] != "F-1.2.3" {
 		t.Errorf("blockedOnFinding read %v, want F-1.2.3", got)
 	}
 	if blockedOnFinding.MatchString(`t.Skip("blocked: the e2e Postgres pod is not running")`) {
@@ -379,11 +357,5 @@ func TestSuspendResumeRecordProbes_spec_7_2(t *testing.T) {
 	body := "### - [ ] F-1.2.3 — a [Low] — OPEN\n### - [x] F-1.2.3 — b [Low] — CLOSED\n### - [ ] F-1.2.30 — c [Low] — OPEN\n"
 	if n := findingHeadingCount(body, "F-1.2.3"); n != 2 {
 		t.Errorf("findingHeadingCount = %d, want 2 (F-1.2.30 is a different finding)", n)
-	}
-	if !suspendResumePlanItem.MatchString("- [x] Session suspend-and-resume proposal (proposal 0092, implemented 2026-10-15), after") {
-		t.Error("suspendResumePlanItem does not match a ticked item")
-	}
-	if suspendResumePlanItem.MatchString("- [ ] Session suspend-and-resume proposal (proposal 0092, in review), after") {
-		t.Error("suspendResumePlanItem matched an unticked item")
 	}
 }

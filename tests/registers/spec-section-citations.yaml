@@ -1208,7 +1208,7 @@ packages:
     - package: tests/contract/workspaceplan
       count: 15
     - package: tests/docs
-      count: 1184
+      count: 1177
     - package: tests/e2e_cloud
       count: 77
     - package: tests/e2e_kind
