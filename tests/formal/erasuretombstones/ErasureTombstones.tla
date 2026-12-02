@@ -7,8 +7,8 @@
 (* clock_timestamp(), and a leader cleanup pass whose qualifying run      *)
 (* starts after the horizon t0 + D + 2m, waits for the Postgres writers   *)
 (* that could have passed their check before it, deletes, and waits for   *)
-(* Redis replication of its deletions. The constants select revision 2 or *)
-(* revision 3 of the proposal and the variants each revision's review     *)
+(* Redis replication of its deletions. The constants select revision 2,   *)
+(* 3, 4, or 4.1 of the proposal and the variants each revision's review   *)
 (* asked about. README.md in this directory maps each action to the       *)
 (* proposal and states each property and abstraction.                     *)
 (*                                                                         *)
@@ -52,10 +52,16 @@ CONSTANTS
     Order,          \* how user erasure ends: "rev2", "rev3", or "nowait"
     StaleMode,      \* TRUE: a replica whose list is older than StaleAge makes no write (BE-7 (a))
     StaleAge,       \* budgets.tombstoneListMaxAgeSeconds, in ticks
+    ReceiptWait,    \* revision 3's wait from the tombstone's deletion to the receipt: StaleAge + M (revision 4), StaleAge + 2M (revision 4.1)
     Orphans,        \* the orphan scan: "none", "run" (in every qualifying run and at its interval), "interval" (only at its interval)
     Fresh,          \* TRUE: the returning user writes after the receipt
     RetireNeedsRun, \* TRUE: a budget or tenant tombstone retires only after a qualifying run
     Backing,        \* "none"; "rows": a retired budget or tenant tombstone stays in the replicas' list (revision 4)
+    Expire,         \* TRUE: a retained identifier expires after a scan that finds nothing (BE-15 (b), revision 4.1)
+    AssumedLag,     \* the replication lag the expiry rule assumes, in ticks
+    LagBound,       \* the replication lag that holds: 0, none; n >= 1, the replica applies each operation within n ticks
+    CreatedAt,      \* BE-14 (d): "off"; "qualified": a hash's createdAt is compared with the qualifying run's
+                    \* start once the run qualifies; "completed": only once the job has completed
     Retention,      \* budgets.tombstoneRetentionSeconds, in ticks
     T0Max,          \* the latest instant at which the tombstone's transaction starts
     MaxTime,        \* the last instant of a behavior
@@ -75,20 +81,30 @@ ASSUME PgStatement \in {"atomic", "split", "xidfirst", "xidcheck"}
 ASSUME RedisWait \in {"wait", "regrace", "none"}
 ASSUME TombTime \in {"created", "effective"} /\ MaxTombGap >= 0
 ASSUME Order \in {"rev2", "rev3", "nowait"}
-ASSUME StaleMode \in BOOLEAN /\ StaleAge >= 1
+ASSUME StaleMode \in BOOLEAN /\ StaleAge >= 1 /\ ReceiptWait >= 0
 ASSUME Orphans \in {"none", "run", "interval"}
 ASSUME Fresh \in BOOLEAN /\ RetireNeedsRun \in BOOLEAN
 ASSUME Backing \in {"none", "rows"}
+ASSUME Expire \in BOOLEAN /\ (Expire => Backing = "rows" /\ AssumedLag >= 1)
+ASSUME LagBound >= 0
+ASSUME CreatedAt \in {"off", "qualified", "completed"}
 ASSUME D >= 1 /\ M >= 0 /\ Skew >= 0 /\ HorizonTicks >= 0
 ASSUME T0Max >= 0 /\ MaxTime > T0Max /\ MaxNet >= 1 /\ MaxLog >= 2
+
 
 \* A time later than every instant of a behavior: the deadline of a write
 \* that carries no input with a time, or of a write when no deadline
 \* applies, and t0 before effective_at is set.
 Inf == 1000
 
+\* The createdAt of a hash that existed before the behavior, and the value a
+\* key, a row, or an operation holds when createdAt is not tracked
+\* (CreatedAt = "off") or the key is absent.
+NoC == -2
+
 Abs(x) == IF x < 0 THEN -x ELSE x
 Min(a, b) == IF a < b THEN a ELSE b
+Max(a, b) == IF a > b THEN a ELSE b
 Offsets == -Skew..Skew
 Range(s) == {s[i] : i \in 1..Len(s)}
 
@@ -104,25 +120,29 @@ VARIABLES
     \* per replica: its tombstone list, the list's time (t), whether it
     \* names the subject by a live tombstone (n), and, under Backing =
     \* "rows", whether it names a budget or tenant tombstone of the subject,
-    \* live or retired (b)
+    \* live or retired and not expired (b)
     lst,
     \* per replica: an in-memory charge (wd) and the time it contributes to a
     \* deadline (wst); under Inputs = "snapshot", data read from a store
-    \* (wr); and its Postgres transaction: "none", "xid" (it holds an ID and
-    \* no lock), "checked" (its check passed and it has not written),
+    \* (wr), and, under CreatedAt # "off", the earliest createdAt of what it
+    \* read (wc); and its Postgres transaction: "none", "xid" (it holds an
+    \* ID and no lock), "checked" (its check passed and it has not written),
     \* "open" (it holds a lock and has written, not yet committed)
-    wd, wst, wr, wtx,
-    \* the Redis commands in flight: [dl |-> deadline, key |-> key]
+    wd, wst, wr, wc, wtx,
+    \* the Redis commands in flight: [dl |-> deadline, key |-> key,
+    \* c |-> the createdAt the write carries]
     net,
-    \* Redis: the keys on the primary and on the replica, and the
-    \* replication stream of [op, key] operations
-    rp, rr, rlog,
-    \* Postgres: a committed row names the subject
-    pg,
-    \* the tombstone ("none", "live", "retired"); t0, its time on the
-    \* primary's clock that the horizon counts from; the start of its
-    \* transaction on the primary's clock (created_at) and in true time;
-    \* and the primary's clock when user erasure deleted it
+    \* Redis: the keys on the primary and on the replica, their createdAt
+    \* fields (rpc, rrc), and the replication stream of
+    \* <<op, key, time appended, createdAt>> operations
+    rp, rr, rpc, rrc, rlog,
+    \* Postgres: a committed row names the subject, and its createdAt
+    pg, pgc,
+    \* the tombstone ("none", "live", "retired", "expired": a retired budget
+    \* or tenant tombstone whose identifier left the replicas' list); t0, its
+    \* time on the primary's clock that the horizon counts from; the start
+    \* of its transaction on the primary's clock (created_at) and in true
+    \* time; and the primary's clock when user erasure deleted it
     tomb, t0, tcreated, tbegin, tdel,
     \* the job: "pre", "tx" (the tombstone's transaction is open),
     \* "sweeping", "retiring" (revision 3: the tombstone is deleted and the
@@ -134,21 +154,26 @@ VARIABLES
     run,
     \* a qualifying run has completed
     qualified,
-    \* ghosts: a record named the subject at the receipt; the filter dropped
-    \* a write of the returning user
-    receiptResidue, freshFiltered,
-    \* "none", "pending" from a Redis failover until the next orphan scan,
-    \* "scanned" after it
-    foScan,
+    \* BE-14 (d): the start of the qualifying run, recorded on the job when
+    \* it qualifies (Inf before); BE-15 (b): the primary's clock at the
+    \* latest deletion of a key of the subject
+    cut, lastDel,
+    \* ghosts: a record named the subject at the receipt; the filter, or the
+    \* createdAt rule, dropped a write of the returning user; "none",
+    \* "pending" from a Redis failover until the next orphan scan, "scanned"
+    \* after it; the returning user wrote into a hash restored from the past
+    receiptResidue, freshFiltered, foScan, freshMixed,
     \* fault budgets
     lossLeft, rfoLeft, pfoLeft
 
 clockVars == <<gOff, rOff, lOff, pgOff, sbOff>>
-writerVars == <<lst, wd, wst, wr, wtx>>
-storeVars == <<net, rp, rr, rlog, pg>>
+writerVars == <<lst, wd, wst, wr, wc, wtx>>
+redisVars == <<rp, rr, rpc, rrc, rlog>>
+storeVars == <<net, redisVars, pg, pgc>>
 tombVars == <<tomb, t0, tcreated, tbegin, tdel>>
-jobVars == <<tombVars, job, run, qualified>>
-ghostVars == <<receiptResidue, freshFiltered, foScan>>
+passVars == <<cut, lastDel>>
+jobVars == <<tombVars, job, run, qualified, passVars>>
+ghostVars == <<receiptResidue, freshFiltered, foScan, freshMixed>>
 budgetVars == <<lossLeft, rfoLeft, pfoLeft>>
 vars == <<now, clockVars, writerVars, storeVars, jobVars, ghostVars, budgetVars>>
 
@@ -162,14 +187,48 @@ RunNow == IF RunClock = "primary" THEN PrimaryNow ELSE now + lOff
 \* A record that names the subject, in any store.
 AnyRecord == rp # {} \/ rr # {} \/ pg
 
-\* Consecutive equal operations of the replication stream have the effect
-\* of one.
-AppendOp(s, op) == IF s # <<>> /\ s[Len(s)] = op THEN s ELSE Append(s, op)
+\* The time an operation of the replication stream carries: the instant it
+\* was appended, when LagBound bounds the replica's lag, and 0 otherwise.
+OpT == IF LagBound >= 1 THEN now ELSE 0
+
+\* The createdAt fields of absent keys are reset, so that only present keys
+\* carry one.
+Norm(f, s) == [k \in Keys |-> IF k \in s THEN f[k] ELSE NoC]
+
+\* Consecutive operations of the same kind on the same key have the effect
+\* of one; the first keeps its time.
+AppendOp(s, op) ==
+    IF s # <<>> /\ s[Len(s)][1] = op[1] /\ s[Len(s)][2] = op[2] THEN s ELSE Append(s, op)
 AppendClears(s, ks) ==
-    IF ks = {"k", "o"} THEN AppendOp(AppendOp(s, <<"clear", "k">>), <<"clear", "o">>)
-    ELSE IF ks = {"k"} THEN AppendOp(s, <<"clear", "k">>)
-    ELSE IF ks = {"o"} THEN AppendOp(s, <<"clear", "o">>)
+    IF ks = {"k", "o"}
+      THEN AppendOp(AppendOp(s, <<"clear", "k", OpT, NoC>>), <<"clear", "o", OpT, NoC>>)
+    ELSE IF ks = {"k"} THEN AppendOp(s, <<"clear", "k", OpT, NoC>>)
+    ELSE IF ks = {"o"} THEN AppendOp(s, <<"clear", "o", OpT, NoC>>)
     ELSE s
+
+\* The primary's clock at a deletion of the subject's keys, kept under
+\* Expire only.
+DelAt == IF Expire THEN PrimaryNow ELSE 0
+
+-----------------------------------------------------------------------------
+(* BE-14 (d): the createdAt of a principal or per-user hash                *)
+-----------------------------------------------------------------------------
+
+\* The cutoff a reader, a Postgres statement, and the orphan scan compare a
+\* createdAt with: the qualifying run's start once it is recorded
+\* ("qualified"), or only once the job has completed ("completed").
+CutNow == IF CreatedAt = "completed" /\ job # "done" THEN Inf ELSE cut
+
+\* A hash or row of the erased user is a leftover when a cutoff is known
+\* and its createdAt precedes the cutoff minus m.
+Old(c) == Kind = "user" /\ CreatedAt # "off" /\ CutNow # Inf /\ c < CutNow - M
+
+\* A key that a write creates takes the createdAt that the write carries,
+\* a value read from a checkpoint row or another hash, or else Redis TIME
+\* (HSETNX); a key that exists keeps its createdAt.
+NewC(c) == IF CreatedAt = "off" THEN NoC ELSE Min(c, RedisNow)
+
+SrcC(src) == IF src = "pg" THEN pgc ELSE rpc[src]
 
 -----------------------------------------------------------------------------
 (* Writers                                                                 *)
@@ -185,8 +244,9 @@ Filtered(r) == Filter /\ (lst[r].n \/ lst[r].b)
 \* or tenant's rows are gone from the tombstone's commit on and neither
 \* identifier is reused. A user tombstone is deleted at the end of the job,
 \* because a user's ID can return: no row then tells a user's past
-\* partition from the returning user's.
-RowsGone == Backing = "rows" /\ Kind # "user" /\ tomb # "none"
+\* partition from the returning user's. Under Expire (BE-15 (b)), the
+\* identifier leaves the list when the tombstone expires.
+RowsGone == Backing = "rows" /\ Kind # "user" /\ tomb \in {"live", "retired"}
 
 \* BE-7 (a): a replica whose list is older than StaleAge makes no write and
 \* holds what it has.
@@ -234,8 +294,8 @@ HasData(r) == wd[r] \/ wr[r]
 \*   "gone": until the subject is gone.
 CanCharge(r) ==
     CASE ChargesUntil = "tombstone" -> tomb = "none"
-      [] ChargesUntil = "list"      -> tomb # "retired" /\ ~lst[r].n /\ ~lst[r].b
-      [] ChargesUntil = "gone"      -> tomb # "retired" /\ job \notin {"retiring", "done"}
+      [] ChargesUntil = "list"      -> tomb \in {"none", "live"} /\ ~lst[r].n /\ ~lst[r].b
+      [] ChargesUntil = "gone"      -> tomb \in {"none", "live"} /\ job \notin {"retiring", "done"}
 
 \* A charge naming the subject is accumulated in memory.
 Gen(r) ==
@@ -243,14 +303,22 @@ Gen(r) ==
     /\ ~InputDropped(r, TRUE)
     /\ wd' = [wd EXCEPT ![r] = TRUE]
     /\ wst' = [wst EXCEPT ![r] = InputStamp(r, TRUE)]
-    /\ UNCHANGED <<now, clockVars, lst, wr, wtx, storeVars, jobVars, ghostVars, budgetVars>>
+    /\ UNCHANGED <<now, clockVars, lst, wr, wc, wtx, storeVars, jobVars, ghostVars, budgetVars>>
 
 \* The writer reads a record naming the subject from the Redis primary or
 \* from Postgres: a checkpoint, a rebuild or restore, a void, a recovery, a
-\* period close, or the leave finisher.
+\* period close, or the leave finisher. Under CreatedAt # "off" (BE-14 (d)),
+\* the reader treats a leftover of the erased user as absent, and a writer
+\* whose Postgres statement has passed its check reads no more.
 Read(r) ==
-    /\ rp # {} \/ pg
     /\ ~InputDropped(r, FALSE)
+    /\ IF CreatedAt = "off"
+         THEN /\ rp # {} \/ pg
+              /\ UNCHANGED wc
+         ELSE /\ wtx[r] \in {"none", "xid"}
+              /\ \E src \in rp \cup (IF pg THEN {"pg"} ELSE {}) :
+                    /\ ~Old(SrcC(src))
+                    /\ wc' = [wc EXCEPT ![r] = Min(@, SrcC(src))]
     /\ IF Inputs \in {"snapshot", "snapcharges"}
          THEN /\ wr' = [wr EXCEPT ![r] = TRUE]
               /\ UNCHANGED <<wd, wst>>
@@ -268,6 +336,7 @@ Refresh(r) ==
                  ELSE LocalNow(r)..(LocalNow(r) + 1)) :
           lst' = [lst EXCEPT ![r] = [t |-> t, n |-> tomb = "live", b |-> RowsGone]]
     /\ wr' = [wr EXCEPT ![r] = FALSE]
+    /\ wc' = [wc EXCEPT ![r] = Inf]
     /\ UNCHANGED <<now, clockVars, wd, wst, wtx, storeVars, jobVars, ghostVars, budgetVars>>
 
 \* The writer sends a Redis script that writes one of the subject's keys.
@@ -280,11 +349,12 @@ SendRedis(r) ==
     /\ ~Stale(r)
     /\ ~Filtered(r)
     /\ \E key \in Keys :
-         LET m == [dl |-> WriteDeadline(r), key |-> key] IN
+         LET m == [dl |-> WriteDeadline(r), key |-> key, c |-> wc[r]] IN
          /\ RedisNow <= m.dl
          /\ m \in net \/ Cardinality(net) < MaxNet
          /\ net' = net \cup {m}
-    /\ UNCHANGED <<now, clockVars, writerVars, rp, rr, rlog, pg, jobVars, ghostVars, budgetVars>>
+    /\ UNCHANGED <<now, clockVars, writerVars, redisVars, pg, pgc, jobVars, ghostVars,
+                   budgetVars>>
 
 \* The script compares the deadline with TIME and writes only when it has
 \* not passed; Redis replicates its effect.
@@ -292,10 +362,13 @@ Deliver ==
     \E m \in net :
        /\ net' = net \ {m}
        /\ IF RedisNow <= m.dl
-            THEN /\ rp' = rp \cup {m.key}
-                 /\ rlog' = AppendOp(rlog, <<"set", m.key>>)
-            ELSE UNCHANGED <<rp, rlog>>
-       /\ UNCHANGED <<now, clockVars, writerVars, rr, pg, jobVars, ghostVars, budgetVars>>
+            THEN LET c == IF m.key \in rp THEN rpc[m.key] ELSE NewC(m.c) IN
+                 /\ rp' = rp \cup {m.key}
+                 /\ rpc' = [rpc EXCEPT ![m.key] = c]
+                 /\ rlog' = AppendOp(rlog, <<"set", m.key, OpT, c>>)
+            ELSE UNCHANGED <<rp, rpc, rlog>>
+       /\ UNCHANGED <<now, clockVars, writerVars, rr, rrc, pg, pgc, jobVars, ghostVars,
+                      budgetVars>>
 
 \* A Postgres write. "xidfirst" and "xidcheck": the helper first calls
 \* pg_current_xact_id() (PgXid). Then the check against clock_timestamp():
@@ -306,11 +379,14 @@ Deliver ==
 \*     and writes in one step.
 \*   "xidcheck": the check runs without a lock, and the locking write
 \*     follows in a later step.
+\* Under CreatedAt # "off", the same statement refuses a row whose createdAt
+\* precedes the cutoff (BE-14 (d)).
 PgXid(r) ==
     /\ PgStatement \in {"xidfirst", "xidcheck"}
     /\ wtx[r] = "none"
     /\ wtx' = [wtx EXCEPT ![r] = "xid"]
-    /\ UNCHANGED <<now, clockVars, lst, wd, wst, wr, storeVars, jobVars, ghostVars, budgetVars>>
+    /\ UNCHANGED <<now, clockVars, lst, wd, wst, wr, wc, storeVars, jobVars, ghostVars,
+                   budgetVars>>
 
 PgCheck(r) ==
     /\ HasData(r)
@@ -318,40 +394,53 @@ PgCheck(r) ==
     /\ ~Stale(r)
     /\ ~Filtered(r)
     /\ PrimaryNow <= WriteDeadline(r)
+    /\ ~Old(wc[r])
     /\ wtx' = [wtx EXCEPT ![r] =
                  IF PgStatement \in {"atomic", "xidfirst"} THEN "open" ELSE "checked"]
-    /\ UNCHANGED <<now, clockVars, lst, wd, wst, wr, storeVars, jobVars, ghostVars, budgetVars>>
+    /\ UNCHANGED <<now, clockVars, lst, wd, wst, wr, wc, storeVars, jobVars, ghostVars,
+                   budgetVars>>
 
 PgWrite(r) ==
     /\ wtx[r] = "checked"
     /\ wtx' = [wtx EXCEPT ![r] = "open"]
-    /\ UNCHANGED <<now, clockVars, lst, wd, wst, wr, storeVars, jobVars, ghostVars, budgetVars>>
+    /\ UNCHANGED <<now, clockVars, lst, wd, wst, wr, wc, storeVars, jobVars, ghostVars,
+                   budgetVars>>
 
 \* The transaction commits at any later instant; the commit checks nothing.
 \* A transaction that ends leaves the run's wait set: a later transaction of
-\* the same writer has a newer ID.
+\* the same writer has a newer ID. A row copied from a hash or another row
+\* carries its createdAt; any other row takes the commit's time.
 PgCommit(r) ==
     /\ wtx[r] = "open"
     /\ pg' = TRUE
+    /\ pgc' = IF CreatedAt = "off" THEN NoC
+              ELSE LET x == IF wc[r] # Inf THEN wc[r] ELSE PrimaryNow
+                   IN IF pg THEN Min(pgc, x) ELSE x
     /\ wtx' = [wtx EXCEPT ![r] = "none"]
     /\ run' = [run EXCEPT !.w = @ \ {r}]
-    /\ UNCHANGED <<now, clockVars, lst, wd, wst, wr, net, rp, rr, rlog,
-                   tombVars, job, qualified, ghostVars, budgetVars>>
+    /\ UNCHANGED <<now, clockVars, lst, wd, wst, wr, wc, net, redisVars,
+                   tombVars, job, qualified, passVars, ghostVars, budgetVars>>
 
 PgAbort(r) ==
     /\ wtx[r] # "none"
     /\ wtx' = [wtx EXCEPT ![r] = "none"]
     /\ run' = [run EXCEPT !.w = @ \ {r}]
-    /\ UNCHANGED <<now, clockVars, lst, wd, wst, wr, storeVars,
-                   tombVars, job, qualified, ghostVars, budgetVars>>
+    /\ UNCHANGED <<now, clockVars, lst, wd, wst, wr, wc, storeVars,
+                   tombVars, job, qualified, passVars, ghostVars, budgetVars>>
 
 \* The returning user's charge is written after the receipt (revision 3
 \* clears the restriction there). A replica in the stale mode holds it.
-\* Only a live user tombstone names the returning user.
+\* Only a live user tombstone names the returning user. The charge lands
+\* in the user's partition key "k": when a key restored from the past holds
+\* that partition, the charge adds to it (freshMixed); otherwise it creates
+\* the partition, whose createdAt, under CreatedAt # "off", must not count
+\* as a leftover.
 WriteFresh(r) ==
     /\ Fresh /\ Kind = "user" /\ job = "done"
     /\ ~Stale(r)
-    /\ freshFiltered' = (freshFiltered \/ (Filter /\ lst[r].n))
+    /\ freshFiltered' = (freshFiltered \/ (Filter /\ lst[r].n)
+                           \/ ("k" \notin rp /\ Old(NewC(Inf))))
+    /\ freshMixed' = (freshMixed \/ "k" \in rp)
     /\ UNCHANGED <<now, clockVars, writerVars, storeVars, jobVars, receiptResidue, foScan,
                    budgetVars>>
 
@@ -361,10 +450,12 @@ WriteFresh(r) ==
 
 Replicate ==
     /\ rlog # <<>>
-    /\ rr' = IF Head(rlog)[1] = "set" THEN rr \cup {Head(rlog)[2]}
-                                      ELSE rr \ {Head(rlog)[2]}
+    /\ LET op == Head(rlog) IN
+         /\ rr' = IF op[1] = "set" THEN rr \cup {op[2]} ELSE rr \ {op[2]}
+         /\ rrc' = [rrc EXCEPT ![op[2]] = IF op[1] = "set" THEN op[4] ELSE NoC]
     /\ rlog' = Tail(rlog)
-    /\ UNCHANGED <<now, clockVars, writerVars, net, rp, pg, jobVars, ghostVars, budgetVars>>
+    /\ UNCHANGED <<now, clockVars, writerVars, net, rp, rpc, pg, pgc, jobVars, ghostVars,
+                   budgetVars>>
 
 \* A run waiting in WAIT fails when the primary it wrote to is lost.
 RunAfterRedisFault == IF run.ph = "waitr" THEN IdleRun ELSE run
@@ -373,20 +464,22 @@ RedisLoss ==
     /\ lossLeft > 0
     /\ lossLeft' = lossLeft - 1
     /\ rp' = {} /\ rr' = {} /\ rlog' = <<>>
+    /\ rpc' = Norm(rpc, {}) /\ rrc' = Norm(rrc, {})
     /\ run' = RunAfterRedisFault
-    /\ UNCHANGED <<now, clockVars, writerVars, net, pg, tombVars, job, qualified,
-                   ghostVars, rfoLeft, pfoLeft>>
+    /\ UNCHANGED <<now, clockVars, writerVars, net, pg, pgc, tombVars, job, qualified,
+                   passVars, ghostVars, rfoLeft, pfoLeft>>
 
 \* The replica is promoted with what it has applied; the rest of the
 \* stream is lost, and a new replica copies the new primary in full.
 RedisFailover ==
     /\ rfoLeft > 0
     /\ rfoLeft' = rfoLeft - 1
-    /\ rp' = rr /\ rlog' = <<>>
+    /\ rp' = rr /\ rpc' = rrc /\ rlog' = <<>>
     /\ run' = RunAfterRedisFault
     /\ foScan' = "pending"
-    /\ UNCHANGED <<now, clockVars, writerVars, net, rr, pg, tombVars, job, qualified,
-                   receiptResidue, freshFiltered, lossLeft, pfoLeft>>
+    /\ UNCHANGED <<now, clockVars, writerVars, net, rr, rrc, pg, pgc, tombVars, job,
+                   qualified, passVars, receiptResidue, freshFiltered, freshMixed,
+                   lossLeft, pfoLeft>>
 
 \* The synchronous standby is promoted: committed rows and the tombstone
 \* survive, every open transaction aborts, the primary's clock is the
@@ -399,13 +492,16 @@ PgFailover ==
     /\ wtx' = [r \in Replicas |-> "none"]
     /\ run' = IF run.ph \in {"waitx", "del"} THEN IdleRun ELSE run
     /\ job' = IF job = "tx" THEN "pre" ELSE job
-    /\ UNCHANGED <<now, gOff, rOff, lOff, lst, wd, wst, wr, storeVars, tombVars,
-                   qualified, ghostVars, lossLeft, rfoLeft>>
+    /\ UNCHANGED <<now, gOff, rOff, lOff, lst, wd, wst, wr, wc, storeVars, tombVars,
+                   qualified, passVars, ghostVars, lossLeft, rfoLeft>>
 
+\* Time advances. Under LagBound, the replica applies each operation of the
+\* stream within LagBound ticks of its append.
 Tick ==
     /\ now < MaxTime
     /\ ~(job = "pre" /\ now >= T0Max)
     /\ ~((job = "tx" \/ (tomb = "live" /\ t0 = Inf)) /\ now >= tbegin + MaxTombGap)
+    /\ LagBound >= 1 => \A i \in 1..Len(rlog) : rlog[i][3] + LagBound > now
     /\ now' = now + 1
     /\ UNCHANGED <<clockVars, writerVars, storeVars, jobVars, ghostVars, budgetVars>>
 
@@ -421,7 +517,7 @@ BeginTombstone ==
     /\ tcreated' = PrimaryNow
     /\ tbegin' = now
     /\ UNCHANGED <<now, clockVars, writerVars, storeVars, tomb, t0, tdel, run,
-                   qualified, ghostVars, budgetVars>>
+                   qualified, passVars, ghostVars, budgetVars>>
 
 \* The transaction commits; a list read from this step on sees the
 \* tombstone. With TombTime = "created", t0 is created_at (revision 2);
@@ -435,12 +531,14 @@ CommitTombstone ==
     /\ t0' = IF TombTime = "created" THEN tcreated ELSE Inf
     /\ job' = "sweeping"
     /\ IF Kind = "user"
-         THEN UNCHANGED <<rp, rlog, pg>>
-         ELSE /\ pg' = FALSE
+         THEN UNCHANGED <<rp, rpc, rlog, pg, pgc, lastDel>>
+         ELSE /\ pg' = FALSE /\ pgc' = NoC
               /\ rp' = rp \ {"k"}
+              /\ rpc' = Norm(rpc, rp \ {"k"})
               /\ rlog' = AppendClears(rlog, {"k"})
-    /\ UNCHANGED <<now, clockVars, writerVars, net, rr, tcreated, tbegin, tdel,
-                   run, qualified, ghostVars, budgetVars>>
+              /\ lastDel' = DelAt
+    /\ UNCHANGED <<now, clockVars, writerVars, net, rr, rrc, tcreated, tbegin, tdel,
+                   run, qualified, cut, ghostVars, budgetVars>>
 
 \* Revision 3: a statement after the commit sets effective_at from the
 \* primary's clock.
@@ -448,7 +546,7 @@ SetEffective ==
     /\ tomb = "live" /\ t0 = Inf
     /\ t0' = PrimaryNow
     /\ UNCHANGED <<now, clockVars, writerVars, storeVars, tomb, tcreated, tbegin,
-                   tdel, job, run, qualified, ghostVars, budgetVars>>
+                   tdel, job, run, qualified, passVars, ghostVars, budgetVars>>
 
 \* A run starts. Revision 2 records the writers whose transactions hold an
 \* ID. Revision 3 records X, after which every writer that already holds an
@@ -461,7 +559,7 @@ StartRun ==
                      ELSE IF Rev3Wait THEN {r \in Replicas : wtx[r] # "none"}
                      ELSE {r \in Replicas : wtx[r] = "open"}]
     /\ UNCHANGED <<now, clockVars, writerVars, storeVars, tombVars, job, qualified,
-                   ghostVars, budgetVars>>
+                   passVars, ghostVars, budgetVars>>
 
 \* Revision 2: pg_snapshot_xmin has passed the recorded ID. Revision 3: no
 \* older writer holds a lock on a budget table.
@@ -470,16 +568,20 @@ RunWaited ==
     /\ IF Rev3Wait THEN \A r \in run.w : wtx[r] # "open" ELSE run.w = {}
     /\ run' = [run EXCEPT !.ph = "del"]
     /\ UNCHANGED <<now, clockVars, writerVars, storeVars, tombVars, job, qualified,
-                   ghostVars, budgetVars>>
+                   passVars, ghostVars, budgetVars>>
 
 \* The keys the orphan scan deletes: a hash whose partition a live user or
 \* tenant tombstone names, or whose budget has no row. For a deleted budget
 \* or tenant that is every hash of the subject. For an erased user it is
 \* every hash of the user while the user tombstone is live, and afterwards
-\* only the orphan "o", whose budget has no row: the computed key "k" names
-\* a budget that still exists and a user ID that can return.
+\* the orphan "o", whose budget has no row, and, under CreatedAt # "off"
+\* (BE-14 (d)), a hash whose createdAt precedes the cutoff: without it the
+\* computed key "k" names a budget that still exists and a user ID that
+\* can return.
 OrphanKeys ==
-    IF Kind = "user" /\ tomb # "live" THEN {"o"} \cap Keys ELSE Keys
+    IF Kind = "user" /\ tomb # "live"
+      THEN ({"o"} \cap Keys) \cup {k \in rp : Old(rpc[k])}
+      ELSE Keys
 
 \* The keys the run deletes: the computed key, and what the orphan scan
 \* deletes when it runs in the qualifying run.
@@ -491,33 +593,40 @@ ScanDone == IF foScan = "pending" THEN "scanned" ELSE foScan
 
 RunDelete ==
     /\ run.ph = "del"
-    /\ pg' = FALSE
+    /\ pg' = FALSE /\ pgc' = NoC
     /\ rp' = rp \ RunKeys
+    /\ rpc' = Norm(rpc, rp \ RunKeys)
     /\ rlog' = AppendClears(rlog, RunKeys)
+    /\ lastDel' = DelAt
     /\ run' = [run EXCEPT !.ph = IF RedisWait = "regrace" THEN "grace" ELSE "waitr",
                           !.d = now]
     /\ foScan' = IF Orphans = "run" THEN ScanDone ELSE foScan
-    /\ UNCHANGED <<now, clockVars, writerVars, net, rr, tombVars, job, qualified,
-                   receiptResidue, freshFiltered, budgetVars>>
+    /\ UNCHANGED <<now, clockVars, writerVars, net, rr, rrc, tombVars, job, qualified,
+                   cut, receiptResidue, freshFiltered, freshMixed, budgetVars>>
 
 \* BE-10 (a): without WAIT, the run deletes again after a grace.
 RunRedelete ==
     /\ run.ph = "grace"
     /\ now > run.d
     /\ rp' = rp \ RunKeys
+    /\ rpc' = Norm(rpc, rp \ RunKeys)
     /\ rlog' = AppendClears(rlog, RunKeys)
+    /\ lastDel' = DelAt
     /\ run' = [run EXCEPT !.ph = "waitr"]
-    /\ UNCHANGED <<now, clockVars, writerVars, net, rr, pg, tombVars, job, qualified,
-                   ghostVars, budgetVars>>
+    /\ UNCHANGED <<now, clockVars, writerVars, net, rr, rrc, pg, pgc, tombVars, job,
+                   qualified, cut, ghostVars, budgetVars>>
 
 \* WAIT returns once the replica has applied the deletions. The run
-\* qualifies when it started after the horizon.
+\* qualifies when it started after the horizon, and under CreatedAt # "off"
+\* the job records its start as the cutoff.
 RunDone ==
     /\ run.ph = "waitr"
     /\ RedisWait = "wait" => \A i \in 1..Len(rlog) : rlog[i][1] # "clear"
+    /\ LET q == t0 # Inf /\ run.s > t0 + HorizonTicks IN
+         /\ qualified' = (qualified \/ q)
+         /\ cut' = IF CreatedAt # "off" /\ q /\ cut = Inf THEN run.s ELSE cut
     /\ run' = IdleRun
-    /\ qualified' = (qualified \/ (t0 # Inf /\ run.s > t0 + HorizonTicks))
-    /\ UNCHANGED <<now, clockVars, writerVars, storeVars, tombVars, job,
+    /\ UNCHANGED <<now, clockVars, writerVars, storeVars, tombVars, job, lastDel,
                    ghostVars, budgetVars>>
 
 \* The orphan scan at its own interval: it deletes the orphan key. It runs
@@ -527,10 +636,28 @@ OrphanScan ==
     /\ Orphans # "none"
     /\ rp \cap OrphanKeys # {} \/ foScan = "pending"
     /\ rp' = rp \ OrphanKeys
+    /\ rpc' = Norm(rpc, rp \ OrphanKeys)
     /\ rlog' = AppendClears(rlog, rp \cap OrphanKeys)
+    /\ lastDel' = IF rp \cap OrphanKeys # {} THEN DelAt ELSE lastDel
     /\ foScan' = ScanDone
-    /\ UNCHANGED <<now, clockVars, writerVars, net, rr, pg, jobVars,
-                   receiptResidue, freshFiltered, budgetVars>>
+    /\ UNCHANGED <<now, clockVars, writerVars, net, rr, rrc, pg, pgc, tombVars, job,
+                   run, qualified, cut, receiptResidue, freshFiltered, freshMixed,
+                   budgetVars>>
+
+\* BE-15 (b): an orphan scan that finds no hash of the deleted budget or
+\* tenant, and that starts at least the larger of the assumed replication
+\* lag and D + 2m after the latest deletion of one, expires the retired
+\* tombstone's identifier, which then leaves the replicas' lists.
+ExpireScan ==
+    /\ Expire /\ Kind # "user"
+    /\ tomb = "retired"
+    /\ rp \cap Keys = {}
+    /\ PrimaryNow >= lastDel + Max(AssumedLag, HorizonTicks)
+    /\ tomb' = "expired"
+    /\ foScan' = ScanDone
+    /\ UNCHANGED <<now, clockVars, writerVars, storeVars, t0, tcreated, tbegin, tdel,
+                   job, run, qualified, passVars, receiptResidue, freshFiltered,
+                   freshMixed, budgetVars>>
 
 \* User erasure, revision 3: after a qualifying run and the verification,
 \* the job deletes its tombstone.
@@ -541,12 +668,14 @@ RetireUser ==
     /\ tdel' = PrimaryNow
     /\ job' = "retiring"
     /\ UNCHANGED <<now, clockVars, writerVars, storeVars, t0, tcreated, tbegin, run,
-                   qualified, ghostVars, budgetVars>>
+                   qualified, passVars, ghostVars, budgetVars>>
 
 \* The receipt. User erasure, revision 2: after a qualifying run, the job
 \* writes its receipt, completes, and retires its tombstone in one step.
 \* Revision 3: once every replica's list was read after the tombstone's
-\* deletion (the stale-list age plus m); "nowait" skips that wait. Tenant
+\* deletion (ReceiptWait: the stale-list age plus m in revision 4, plus 2m
+\* in revision 4.1, which covers a Postgres failover whose new primary's
+\* clock differs from the old one's); "nowait" skips that wait. Tenant
 \* deletion enters Phase 5 after a qualifying run and keeps its tombstone.
 \* No step verifies, so the properties are checked without relying on the
 \* verification.
@@ -554,12 +683,12 @@ Complete ==
     /\ Kind # "budget"
     /\ IF Kind = "tenant" \/ Order = "rev2"
          THEN job = "sweeping" /\ qualified
-         ELSE job = "retiring" /\ (Order = "rev3" => PrimaryNow >= tdel + StaleAge + M)
+         ELSE job = "retiring" /\ (Order = "rev3" => PrimaryNow >= tdel + ReceiptWait)
     /\ job' = "done"
     /\ receiptResidue' = AnyRecord
     /\ tomb' = IF Kind = "user" THEN "retired" ELSE tomb
     /\ UNCHANGED <<now, clockVars, writerVars, storeVars, t0, tcreated, tbegin, tdel,
-                   run, qualified, freshFiltered, foScan, budgetVars>>
+                   run, qualified, passVars, freshFiltered, foScan, freshMixed, budgetVars>>
 
 \* A budget or tenant tombstone retires after the retention.
 RetireKept ==
@@ -569,7 +698,7 @@ RetireKept ==
     /\ RetireNeedsRun => qualified
     /\ tomb' = "retired"
     /\ UNCHANGED <<now, clockVars, writerVars, storeVars, t0, tcreated, tbegin, tdel,
-                   job, run, qualified, ghostVars, budgetVars>>
+                   job, run, qualified, passVars, ghostVars, budgetVars>>
 
 -----------------------------------------------------------------------------
 
@@ -587,15 +716,19 @@ Init ==
     /\ wd = [r \in Replicas |-> FALSE]
     /\ wst = [r \in Replicas |-> Inf]
     /\ wr = [r \in Replicas |-> FALSE]
+    /\ wc = [r \in Replicas |-> Inf]
     /\ wtx = [r \in Replicas |-> "none"]
     /\ net = {}
     /\ rp = Keys /\ rr = Keys /\ rlog = <<>>
-    /\ pg = TRUE
+    /\ rpc = [k \in Keys |-> NoC] /\ rrc = [k \in Keys |-> NoC]
+    /\ pg = TRUE /\ pgc = NoC
     /\ tomb = "none" /\ t0 = Inf /\ tcreated = 0 /\ tbegin = 0 /\ tdel = 0
     /\ job = "pre"
     /\ run = IdleRun
     /\ qualified = FALSE
+    /\ cut = Inf /\ lastDel = 0
     /\ receiptResidue = FALSE /\ freshFiltered = FALSE /\ foScan = "none"
+    /\ freshMixed = FALSE
     /\ lossLeft = MaxRedisLoss /\ rfoLeft = MaxRedisFailover /\ pfoLeft = MaxPgFailover
 
 Next ==
@@ -608,6 +741,7 @@ Next ==
     \/ RedisLoss \/ RedisFailover \/ PgFailover
     \/ BeginTombstone \/ CommitTombstone \/ SetEffective
     \/ StartRun \/ RunWaited \/ RunDelete \/ RunRedelete \/ RunDone \/ OrphanScan
+    \/ ExpireScan
     \/ RetireUser \/ Complete \/ RetireKept
 
 Spec == Init /\ [][Next]_vars
@@ -643,17 +777,19 @@ TypeOK ==
     /\ pgOff \in Offsets /\ sbOff \in Offsets
     /\ lst \in [Replicas -> [t : Stamps, n : BOOLEAN, b : BOOLEAN]]
     /\ wd \in [Replicas -> BOOLEAN] /\ wr \in [Replicas -> BOOLEAN]
-    /\ wst \in [Replicas -> Stamps]
+    /\ wst \in [Replicas -> Stamps] /\ wc \in [Replicas -> Stamps]
     /\ wtx \in [Replicas -> {"none", "xid", "checked", "open"}]
-    /\ net \subseteq [dl : Stamps, key : Keys] /\ Cardinality(net) <= MaxNet
+    /\ net \subseteq [dl : Stamps, key : Keys, c : Stamps] /\ Cardinality(net) <= MaxNet
     /\ rp \subseteq Keys /\ rr \subseteq Keys /\ pg \in BOOLEAN
-    /\ Range(rlog) \subseteq {"set", "clear"} \X Keys
-    /\ tomb \in {"none", "live", "retired"}
+    /\ rpc \in [Keys -> Stamps] /\ rrc \in [Keys -> Stamps] /\ pgc \in Stamps
+    /\ Range(rlog) \subseteq {"set", "clear"} \X Keys \X (0..MaxTime) \X Stamps
+    /\ tomb \in {"none", "live", "retired", "expired"}
     /\ t0 \in Stamps /\ tcreated \in Stamps /\ tdel \in Stamps /\ tbegin \in 0..MaxTime
     /\ job \in {"pre", "tx", "sweeping", "retiring", "done"}
     /\ run.ph \in {"idle", "waitx", "del", "grace", "waitr"} /\ run.w \subseteq Replicas
     /\ qualified \in BOOLEAN
-    /\ receiptResidue \in BOOLEAN /\ freshFiltered \in BOOLEAN
+    /\ cut \in Stamps /\ lastDel \in Stamps
+    /\ receiptResidue \in BOOLEAN /\ freshFiltered \in BOOLEAN /\ freshMixed \in BOOLEAN
     /\ foScan \in {"none", "pending", "scanned"}
 
 \* S1: when user erasure writes its receipt (or tenant deletion enters
@@ -670,10 +806,11 @@ NoRecordAfterReceipt == job = "done" => ~AnyRecord
 CleanAfterQualifyingRun == qualified => ~AnyRecord
 
 \* S4: once the tombstone retires, no record names the subject.
-CleanAfterRetire == tomb = "retired" => ~AnyRecord
+CleanAfterRetire == tomb \in {"retired", "expired"} => ~AnyRecord
 
 \* S5 (L7 of revision 3): the filter never drops a write of the returning
-\* user.
+\* user, and under BE-14 (d) no partition the returning user creates counts
+\* as a leftover.
 FreshNeverFiltered == ~freshFiltered
 
 \* S6 (BE-10, revision 4): S3 on a backend without WAIT. Without WAIT the
@@ -684,6 +821,11 @@ FreshNeverFiltered == ~freshFiltered
 \* scan.
 CleanAfterFailoverScan == (qualified /\ foScan # "pending") => (rp = {} /\ ~pg)
 
+\* The cost of BE-14 (d), checked to show it can occur: the returning
+\* user's charge lands in a partition hash that a failover restored from
+\* before the erasure, and the next orphan scan deletes it with that hash.
+FreshNotMixed == ~freshMixed
+
 \* The behavior reached its last instant while the job waits for a later
 \* clock reading: no run can still start after the horizon, or revision 3's
 \* wait for the replicas' lists has not passed. A bounded clock cannot
@@ -691,7 +833,7 @@ CleanAfterFailoverScan == (qualified /\ foScan # "pending") => (rp = {} /\ ~pg)
 WaitsOnClock ==
     /\ now = MaxTime
     /\ \/ ~qualified /\ (t0 = Inf \/ PrimaryNow <= t0 + HorizonTicks)
-       \/ job = "retiring" /\ PrimaryNow < tdel + StaleAge + M
+       \/ job = "retiring" /\ PrimaryNow < tdel + ReceiptWait
 
 \* L1: user erasure writes its receipt, tenant deletion reaches Phase 5,
 \* and a budget tombstone gets a qualifying run, unless the behavior ends

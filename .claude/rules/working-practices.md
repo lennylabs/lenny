@@ -34,6 +34,7 @@ The owner's words, 2026-11-28: "code or design changes to areas that are covered
 
 - `auditchain`: the per-tenant audit hash chain of §11.7, the in-place redaction of §12.8 with its receipts, the receipt key rotation, and the chain verifiers.
 - `erasuretombstones`: candidate B of the erasure redesign for budget data (tombstones, the write filter and deadline, the cleanup pass with its orphan scan, Redis replication with and without `WAIT`, and failover), which change 0170 adopts if the owner settles BE-1 as (b).
+- `lockrecovery`: the lock tiers of §25.4 across a Postgres or Redis outage and its recovery, with the design of change 0184 and the drain design that its open decision O9 proposes.
 - `sessionlifecycle`: the session state machine of change 0146, with the delegation rules that change 0175 moved into it from change 0166.
 - `tokenconcurrency`: the token rules of the Token Service under concurrent requests.
 - `tokens`: the Alloy model of the rules that issue, narrow, delegate, impersonate, and revoke bearer tokens.

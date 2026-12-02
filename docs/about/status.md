@@ -26,7 +26,7 @@ This page first states the plan toward the first release, milestone by milestone
 
 ## The v1 program
 
-Goal: Every design is implemented, every open gap is closed, and the specification states the result, by January 2027.
+Goal: Every design is implemented, every open gap is triaged and its issues resolved, and the specification states the result, by January 2027.
 
 The work toward this goal is planned as milestones. A milestone is done when its exit criteria hold, and its work lands in steps that are each merged on their own. The [program](https://github.com/lennylabs/lenny/blob/main/changes/programs/v1.md) states the plan, and the [board](https://github.com/lennylabs/lenny/blob/main/changes/BOARD.md) lists the steps that are ready to start, building, and blocked.
 
@@ -58,7 +58,7 @@ All 13 of its steps have landed.
 
 ### Areas, one milestone each, ordered once the "Specification structure" change lands
 
-Exit criteria: For each area, the specification pages are written at the target state, the code steps of every change touching the area have landed, the area's old section citations are at zero, its test names carry no section number, its integration tests sit in a Go package of their own, its findings from the gap records are filed as issues and closed, and its test tiers pass. The area's docs-tier reconciliation tests and gap-record tests are deleted or replaced, its stores have conformance suites, and its persona journeys run.
+Exit criteria: For each area, the specification pages are written at the target state, the code steps of every change touching the area have landed, the area's old section citations are at zero, its test names carry no section number, its integration tests sit in a Go package of their own, the issues that the triage of decision 14 placed in its changes are closed, its deferred issues are checked again, and its test tiers pass. The area's docs-tier reconciliation tests and gap-record tests are deleted or replaced, its stores have conformance suites, and its persona journeys run.
 
 No steps are assigned to this milestone yet.
 
