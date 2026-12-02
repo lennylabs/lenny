@@ -1,9 +1,11 @@
 ---
 id: GATE-I42
-status: open
+status: closed
 kind: question
 severity: low
 requirements: []
+closed: fixed
+closed-by: fix/gate-i42-blocker-close-check
 ---
 
 # Closing a register blocker's issue on a records branch turns main red after the merge
@@ -36,3 +38,7 @@ Recommendation: (a).
 ## Decision
 
 The owner answered "GATE-I42 and 43: ok" on 2026-12-01, which settles this issue as option (a). `changes.py check` refuses an issue record whose status is closed, or a move into `issues/closed/`, while a `blocker:` under `tests/registers/` names its identifier. The fix is small and lands as its own fix branch under the v1 merge policy, after the branch that deletes the remediation plan, which moves the blocker domain to the issues.
+
+## Resolution
+
+Branch `fix/gate-i42-blocker-close-check` adds the check of option (a) to `python3 scripts/changes/changes.py check`. `blocker_problems` in `scripts/changes/changes.py` reads every `blocker:` in the `.yaml` and `.yml` files under `tests/registers/`, and refuses each one that names an issue whose record under `issues/<CODE>/` has `status: closed`, or whose record sits under `issues/closed/`. The refusal names the issue record, the register file and line, and the subject of the entry that carries the blocker. `RegisterBlockerTest` in `scripts/changes/test_changes.py` covers an open or planned issue named as a blocker, a closed issue named, a record moved to `issues/closed/` named, and a closed issue no register names. `issues/README.md` ("Lifecycle") and the `change` skill describe the refusal.
