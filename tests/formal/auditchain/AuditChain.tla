@@ -5,7 +5,10 @@
 (* the rotation of the receipt signing key, the chain verifiers, and the   *)
 (* periodic receipt scan, against the database roles the specification     *)
 (* names. Change 0180 builds it; README.md maps each action to the code     *)
-(* and states each property in plain words.                                *)
+(* and states each property in plain words. It also holds the restore of   *)
+(* change 0195, option (c) of O25: a rewind of the database, the catch-up  *)
+(* with platform.rewind_detected and the restore epoch, and the erasure    *)
+(* replay with the phase 3 suppression of §12.8.                           *)
 (*                                                                         *)
 (* One tenant's chain is modelled. A hash is the tuple of its inputs, so    *)
 (* two rows hash alike only when every hashed column is equal: the hash is  *)
@@ -58,7 +61,15 @@ CONSTANTS
   Skew,             \* the trigger's bound on created_at ahead of the database's clock, in clock steps
   AdvAhead,         \* clock steps ahead of now() an adversary's INSERT may set created_at
   WriterAhead,      \* clock steps ahead of now() a replica's clock, and so its created_at, may run
-  TriggerSeqUpper   \* TRUE: the INSERT trigger also refuses a sequence number above the tenant sequence's last value (decision 18)
+  TriggerSeqUpper,  \* TRUE: the INSERT trigger also refuses a sequence number above the tenant sequence's last value (decision 18)
+  MaxRewinds,       \* rewinds of the database to a restore point per behavior (change 0195, O25 (c))
+  MaxBackups,       \* restore points taken per behavior; a rewind restores the latest
+  Stopped,          \* TRUE: the deployer stops every writer before the restore (step 1 of the procedure)
+  Detect,           \* "always": every rewind loses a heartbeat entry; "entries": only the journal entries it lost
+  EpochFrom,        \* new restore epoch: "db" the restored epoch plus one; "journal" one above the restored epoch and the missing entries' epochs
+  SuppressFrom,     \* phase 3 hold check: "ledger" the database's hold when the erasure replays; "journal" also the missing hold entries
+  HoldSet,          \* TRUE: a legal hold on the erased user is set once, at any point
+  MaxHeartbeats     \* heartbeat entries the gateway's leader writes per behavior
 
 ASSUME Variant \in {"S3", "Main"}
 ASSUME TriggerMode \in {"none", "naive", "receiptAware"}
@@ -73,6 +84,10 @@ ASSUME SweepGuard \in {"none", "lock", "keepTail"}
 ASSUME StoredHash \in BOOLEAN /\ TriggerTsCheck \in BOOLEAN
 ASSUME Skew \in Nat /\ AdvAhead \in Nat /\ WriterAhead \in Nat
 ASSUME TriggerSeqUpper \in BOOLEAN
+ASSUME MaxRewinds \in Nat /\ MaxBackups \in Nat /\ MaxHeartbeats \in Nat
+ASSUME Stopped \in BOOLEAN /\ HoldSet \in BOOLEAN
+ASSUME Detect \in {"always", "entries"} /\ EpochFrom \in {"db", "journal"}
+ASSUME SuppressFrom \in {"ledger", "journal"}
 
 Genesis == <<"genesis">>
 NoKey == "none"
@@ -111,10 +126,20 @@ Merge(f, g) == [x \in DOMAIN f \cup DOMAIN g |-> IF x \in DOMAIN g THEN g[x] ELS
 (***************************************************************************)
 NoSH == <<"nosh">>
 Bogus == <<"bogus">>
-Row(prev, c, m, g, dl, ts) ==
-  [prev |-> prev, c |-> c, m |-> m, g |-> g, dl |-> dl, ts |-> ts, sh |-> NoSH, it |-> 0]
+\* k is the event type: "e" an ordinary row, "g" a gdpr.* row, and the rows
+\* the catch-up of change 0195 writes: "rd" platform.rewind_detected, and
+\* the gdpr.* rows "rec" gdpr.erasure_reconciled, "sup"
+\* gdpr.erasure_reconciled_suppressed_by_hold, and "brc"
+\* gdpr.backup_reconcile_completed. ep is the restore epoch the row
+\* carries. Both are hashed. Without a rewind every row carries epoch 0 and
+\* its k follows g, so the hash is a function of the earlier columns and
+\* the configurations without a rewind keep their state spaces.
+RowK(prev, c, m, g, dl, ts, k, ep) ==
+  [prev |-> prev, c |-> c, m |-> m, g |-> g, dl |-> dl, ts |-> ts, k |-> k, ep |-> ep,
+   sh |-> NoSH, it |-> 0]
+Row(prev, c, m, g, dl, ts) == RowK(prev, c, m, g, dl, ts, IF g THEN "g" ELSE "e", 0)
 NoneRow == Row(Genesis, <<"none">>, FALSE, FALSE, FALSE, 0)
-H(s, r) == <<s, r.prev, r.c, r.m, r.g, r.ts>>
+H(s, r) == <<s, r.prev, r.c, r.m, r.g, r.ts, r.k, r.ep>>
 Redacted(r, j) == [r EXCEPT !.c = <<"r", j>>, !.m = TRUE]
 TrackIt == TriggerTsCheck \/ AdvAhead > 0 \/ WriterAhead > 0
 \* The row as its INSERT writes it at sequence number s, at clock t: the
@@ -149,18 +174,40 @@ VARIABLES
   qpc, qrows, qrA, qcut, wvpc, wvrows, wvstart, alarms,
   rcfg, dcfg, rotSteps, rotPhase,
   tamper,
-  advTail             \* ghost: rows the adversary appended linked to the tail (limit L1)
+  advTail,            \* ghost: rows the adversary appended linked to the tail (limit L1)
+  \* The restore of change 0195, option (c). The database also holds:
+  dbEp,               \* the restore epoch of journal_state
+  oseq,               \* the next value of decision_outbox_seq
+  outbox,             \* the journal entries (by t) the database holds a decision_outbox row for
+  hold, holdT,        \* the user's legal hold, and the time (journal position) it was set
+  snap,               \* the latest restore point: every database variable, and the ghosts
+  \* Outside the database:
+  journal,            \* the journal entries in the bucket, which a rewind does not touch
+  jt,                 \* ghost: the next journal position, the real order of the decisions
+  siem,               \* the records the SIEM holds, keyed by (epoch, sequence number)
+  cphase,             \* "normal"; "behind": a rewind was detected; "replay": catch-up step 5 runs
+  cmiss,              \* the missing entries the catch-up recorded (step 1)
+  outcome,            \* the last catch-up's handling of an erasure: "none", "replayed", "suppressed"
+  p3bad,              \* ghost: a replay disagreed with phase 3 (suppressed without, or replayed despite, a later hold)
+  lastCaught,         \* ghost: the latest rewind was caught up
+  rewinds, backups, hbs, holdDone
 
 vars == <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps,
           wpc, wleft, wbatch, wtail, wlink, wseq, wbuf, aborts, refused,
           jpc, jsel, jnew, jkey, jrep, jobFail,
           qpc, qrows, qrA, qcut, wvpc, wvrows, wvstart, alarms,
-          rcfg, dcfg, rotSteps, rotPhase, tamper, advTail>>
+          rcfg, dcfg, rotSteps, rotPhase, tamper, advTail,
+          dbEp, oseq, outbox, hold, holdT, snap, journal, jt, siem, cphase, cmiss,
+          outcome, p3bad, lastCaught, rewinds, backups, hbs, holdDone>>
 
 wvars == <<wpc, wleft, wbatch, wtail, wlink, wseq, wbuf, aborts, refused>>
 jvars == <<jpc, jsel, jnew, jkey, jrep, jobFail>>
 vvars == <<qpc, qrows, qrA, qcut, wvpc, wvrows, wvstart, alarms>>
 kvars == <<rcfg, dcfg, rotSteps, rotPhase>>
+\* The restore variables no action outside the restore changes, but for siem
+\* (WCommit) and the journal (JRedact).
+rvars == <<dbEp, oseq, outbox, hold, holdT, snap, journal, jt, siem, cphase, cmiss,
+           outcome, p3bad, lastCaught, rewinds, backups, hbs, holdDone>>
 
 InitCfg == [sign |-> "K1", verify |-> NoKey, retired |-> {}]
 Trusted(r) == ({rcfg[r].sign, rcfg[r].verify} \cup rcfg[r].retired) \ {NoKey}
@@ -235,10 +282,21 @@ StartSet(f, cut) ==
     [] ChainStart = "cutoff" -> {s \in DOMAIN f : f[s].ts >= cut}
     [] ChainStart = "ordinary" -> {s \in DOMAIN f : ~f[s].g}
 Start(f, cut) == IF StartSet(f, cut) = {} THEN MaxSeq + 1 ELSE Min(StartSet(f, cut))
+(* The epoch boundary (change 0195, O25 (c), catch-up step 1). In the      *)
+(* database a rewind leaves one lineage: the platform.rewind_detected row  *)
+(* takes the next sequence number after the restored tail and links to the *)
+(* tail's stored hash like any row, so the link checks see no fork. Each   *)
+(* link-checked row also checks its epoch against its predecessor's: the   *)
+(* epoch never falls, and it rises exactly at a platform.rewind_detected   *)
+(* row. The fork is visible only against a copy that holds the rows the    *)
+(* rewind removed, the SIEM, whose records SiemForkAtRewind states.        *)
+EpochStepOK(f, p, s) ==
+  /\ f[s].ep >= f[p].ep
+  /\ (f[s].ep > f[p].ep) = (f[s].k = "rd")
 QLinkChecked(f, rcA, st, s) ==
   IF s < st THEN TRUE
   ELSE IF s = st THEN (ChainStart = "first" \/ s = 1) => f[s].prev = Genesis
-  ELSE f[s].prev = QHash(f, rcA, Max(Below(f, s)))
+  ELSE f[s].prev = QHash(f, rcA, Max(Below(f, s))) /\ EpochStepOK(f, Max(Below(f, s)), s)
 QRowBroken(f, rcA, rcB, T, cut, s) ==
   ~QContentOK(f, rcA, rcB, T, s) \/ ~QLinkChecked(f, rcA, Start(f, cut), s)
 QBroken(f, rcA, rcB, T, cut) == \E s \in DOMAIN f : QRowBroken(f, rcA, rcB, T, cut, s)
@@ -267,7 +325,8 @@ WBrokenSt(f, rc, st) ==
   LET W == DOMAIN f IN
   /\ W # {}
   /\ \/ (st = 1 /\ 1 \in W /\ f[1].prev # Genesis)
-     \/ \E s \in W \ {Min(W)} : s > st /\ f[s].prev # WLink(f, rc, Max({x \in W : x < s}))
+     \/ \E s \in W \ {Min(W)} : s > st /\ \/ f[s].prev # WLink(f, rc, Max({x \in W : x < s}))
+                                          \/ ~EpochStepOK(f, Max({x \in W : x < s}), s)
      \/ \E s \in W : WContentBad(f, rc, s)
 WBroken(f, rc) == WBrokenSt([s \in WindowOf(f) |-> f[s]], rc, Start(f, VCut))
 
@@ -325,6 +384,26 @@ Init ==
   /\ rotPhase = "A"
   /\ tamper = 0
   /\ advTail = {}
+  /\ dbEp = 0
+  /\ oseq = 1
+  /\ outbox = {}
+  /\ hold = FALSE
+  /\ holdT = 0
+  /\ snap = [log |-> InitLog, rcpt |-> InitRcpt, gLog |-> InitLog, gRcpt |-> InitRcpt,
+             nseq |-> InitRows + 1, dbEp |-> 0, oseq |-> 1, outbox |-> {},
+             hold |-> FALSE, holdT |-> 0, advTail |-> {}]
+  /\ journal = {}
+  /\ jt = 1
+  /\ siem = {}
+  /\ cphase = "normal"
+  /\ cmiss = {}
+  /\ outcome = "none"
+  /\ p3bad = FALSE
+  /\ lastCaught = FALSE
+  /\ rewinds = 0
+  /\ backups = 0
+  /\ hbs = 0
+  /\ holdDone = FALSE
 
 (***************************************************************************)
 (* Appends: sealAndInsert under Append, AppendInTx, and AppendBatch        *)
@@ -333,10 +412,44 @@ Init ==
 View(p) == Merge(log, wbuf[p])
 ReleaseLock(p) == lockH' = IF lockH = p THEN 0 ELSE lockH
 
+\* A writer starts a transaction only while its startup check passes. With
+\* Stopped, the deployer stopped every writer before the restore, and each
+\* restarts into the startup check, which keeps it unready until the
+\* catch-up finishes. Without it (a restore that keeps the DSN under a
+\* running Lenny, or a skipped step 1), the running writers go on until the
+\* running check sees the rewind, which the catch-up's start stands for.
+WritersRun == IF Stopped THEN cphase = "normal" ELSE cphase \in {"normal", "behind"}
+
+\* The configurations with a rewind journal the decisions and export the
+\* committed rows to the SIEM; the others keep the restore variables at
+\* their initial values, so their state spaces are those of the model
+\* without the restore.
+Journaling == MaxRewinds > 0
+\* A SIEM record: the key (epoch, sequence number), the link, the row's
+\* hash, and whether the row is a platform.rewind_detected row. The
+\* forwarder delivers every committed row, and the SIEM keeps it after a
+\* rewind removes it from the database.
+Rec(s, r) == [ep |-> r.ep, s |-> s, prev |-> r.prev, h |-> H(s, r), rd |-> r.k = "rd"]
+Export(f) == IF Journaling THEN siem \cup {Rec(s, f[s]) : s \in DOMAIN f} ELSE siem
+\* A journal entry for a decision committed now: its kind, its real-time
+\* position t (a ghost, standing for the time the row was written), the
+\* restore epoch and the decision_outbox_seq value the row carries, and,
+\* for an erasure, the row it redacted.
+Entry(kd, s) == [kind |-> kd, t |-> jt, ep |-> dbEp, oseq |-> oseq, s |-> s]
+\* A decision's transaction writes its decision_outbox row, and its entry
+\* reaches the bucket at once (publication lag is the restorecatchup
+\* model's concern).
+Journal(kd, s) ==
+  /\ journal' = journal \cup {Entry(kd, s)}
+  /\ outbox' = outbox \cup {jt}
+  /\ jt' = jt + 1
+  /\ oseq' = oseq + 1
+
 \* pg_advisory_xact_lock, the first statement of the transaction. The
 \* bypass writer stands for an application path that skips the lock.
 WLock(p) ==
   /\ wpc[p] = "idle" /\ wleft[p] > 0
+  /\ WritersRun
   /\ \/ p \in BypassIds
      \/ lockH = 0 /\ lockH' = p
   /\ p \in BypassIds => UNCHANGED lockH
@@ -344,7 +457,7 @@ WLock(p) ==
   /\ wbatch' = [wbatch EXCEPT ![p] = IF p \in JobIds THEN 1 ELSE BatchSize]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, clock, sweeps, wleft, wtail, wlink,
                  wseq, wbuf, aborts, refused>>
-  /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail, rvars>>
 
 \* scanTail, first statement: the highest-sequence row the transaction sees.
 WReadTail(p) ==
@@ -356,7 +469,7 @@ WReadTail(p) ==
   /\ wpc' = [wpc EXCEPT ![p] = "tail"]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wleft, wbatch,
                  wlink, wseq, wbuf, aborts, refused>>
-  /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail, rvars>>
 
 \* scanTail, second statement under S3 (tailReceiptHash) for a
 \* redaction-marked tail, then LinkHash. With StoredHash the append links
@@ -372,7 +485,7 @@ WReadTailReceipt(p) ==
   /\ wpc' = [wpc EXCEPT ![p] = "rcpt"]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wleft, wbatch,
                  wtail, wseq, wbuf, aborts, refused>>
-  /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail, rvars>>
 
 \* SELECT nextval: outside the transaction's rollback.
 WNextVal(p) ==
@@ -383,7 +496,7 @@ WNextVal(p) ==
   /\ wpc' = [wpc EXCEPT ![p] = "seq"]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, lockH, clock, sweeps, wleft, wbatch, wtail,
                  wlink, wbuf, aborts, refused>>
-  /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<jvars, vvars, kvars, tamper, advTail, rvars>>
 
 \* The INSERT. The row is visible to its own transaction only. It fails on
 \* a committed row at the same key, and on the trigger's prev_hash check
@@ -394,10 +507,16 @@ WNextVal(p) ==
 WInsert(p) ==
   /\ wpc[p] = "seq"
   /\ TriggerMode # "none" => lockH \in {0, p}
-  /\ \E dl \in (IF p \in JobIds \/ NJobs = 0 THEN {FALSE} ELSE BOOLEAN),
+  /\ \E dl \in (IF p \in JobIds \/ NJobs = 0 \/ Journaling THEN {FALSE} ELSE BOOLEAN),
         ts \in (IF TsJitter /\ clock > 0 THEN {clock - 1} ELSE {}) \cup clock..(clock + WriterAhead) :
-       LET r == Seal(wseq[p], Row(wlink[p], IF p \in JobIds THEN <<"g">> ELSE <<"e">>,
-                                  FALSE, p \in JobIds, dl, ts), clock)
+       \* The row carries the restore epoch, read with the tail under the
+       \* lock; the catch-up changes the epoch only while the lock is free.
+       \* With a rewind, each append's payload names its writer and its
+       \* transaction, which stand for the row's id, so a row written after
+       \* a rewind at a sequence number a lost row held differs from it.
+       LET base == IF p \in JobIds THEN "g" ELSE "e"
+           r == Seal(wseq[p], RowK(wlink[p], IF Journaling THEN <<base, p, wleft[p]>> ELSE <<base>>,
+                                   FALSE, p \in JobIds, dl, ts, base, dbEp), clock)
            ok == wseq[p] \notin DOMAIN log /\ TriggerAdmits(View(p), rcpt, wseq[p], r.prev, ts, nseq - 1)
        IN IF ok
           THEN /\ wbuf' = [wbuf EXCEPT ![p] = Put(wbuf[p], wseq[p], r)]
@@ -416,7 +535,7 @@ WInsert(p) ==
                /\ jpc' = IF p \in JobIds THEN [jpc EXCEPT ![p] = "done"] ELSE jpc
                /\ UNCHANGED wbatch
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, clock, sweeps, wtail, wlink, wseq, aborts>>
-  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper, advTail, rvars>>
 
 \* COMMIT: the rows become visible at once and the lock is released.
 WCommit(p) ==
@@ -428,8 +547,11 @@ WCommit(p) ==
   /\ wleft' = [wleft EXCEPT ![p] = wleft[p] - 1]
   /\ wpc' = [wpc EXCEPT ![p] = "idle"]
   /\ jpc' = IF p \in JobIds THEN [jpc EXCEPT ![p] = "done"] ELSE jpc
+  /\ siem' = Export(wbuf[p])
   /\ UNCHANGED <<rcpt, gRcpt, nseq, clock, sweeps, wbatch, wtail, wlink, wseq, aborts, refused>>
   /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<dbEp, oseq, outbox, hold, holdT, snap, journal, jt, cphase, cmiss,
+                 outcome, p3bad, lastCaught, rewinds, backups, hbs, holdDone>>
 
 \* A failed statement or COMMIT, or a lost connection: ROLLBACK. The
 \* sequence value already drawn is not returned.
@@ -443,7 +565,7 @@ WAbort(p) ==
   /\ wpc' = [wpc EXCEPT ![p] = "idle"]
   /\ jpc' = IF p \in JobIds THEN [jpc EXCEPT ![p] = "done"] ELSE jpc
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, clock, sweeps, wbatch, wtail, wlink, wseq, refused>>
-  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper, advTail, rvars>>
 
 \* The sequence is exhausted for the model's bound: the writer stops.
 WExhausted(p) ==
@@ -454,7 +576,7 @@ WExhausted(p) ==
   /\ wpc' = [wpc EXCEPT ![p] = "idle"]
   /\ jpc' = IF p \in JobIds THEN [jpc EXCEPT ![p] = "done"] ELSE jpc
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, clock, sweeps, wbatch, wtail, wlink, wseq, aborts, refused>>
-  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<jsel, jnew, jkey, jrep, jobFail, vvars, kvars, tamper, advTail, rvars>>
 
 (***************************************************************************)
 (* Erasure jobs: RedactForUser and redactRow in                            *)
@@ -467,6 +589,7 @@ Selectable == {s \in DOMAIN log : log[s].dl /\ ~log[s].m /\ ~log[s].g}
 \* the receipt's original_hash. The job runs on one replica.
 JSelect(j) ==
   /\ jpc[j] = "idle"
+  /\ WritersRun
   /\ IF Selectable = {}
      THEN /\ jpc' = [jpc EXCEPT ![j] = "done"]
           /\ UNCHANGED <<jsel, jrep>>
@@ -475,7 +598,7 @@ JSelect(j) ==
             /\ jrep' = [jrep EXCEPT ![j] = r]
             /\ jpc' = [jpc EXCEPT ![j] = "sel"]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars>>
-  /\ UNCHANGED <<jnew, jkey, jobFail, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<jnew, jkey, jobFail, vvars, kvars, tamper, advTail, rvars>>
 
 \* signReceipt: KMS Sign under the key platform:audit-signing names on the
 \* job's replica.
@@ -485,7 +608,7 @@ JSign(j) ==
   /\ jkey' = [jkey EXCEPT ![j] = rcfg[jrep[j]].sign]
   /\ jpc' = [jpc EXCEPT ![j] = "signed"]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars>>
-  /\ UNCHANGED <<jsel, jrep, jobFail, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<jsel, jrep, jobFail, vvars, kvars, tamper, advTail, rvars>>
 
 \* RedactDeadLettered: the payload UPDATE and the receipt INSERT in one
 \* transaction. The UPDATE finds no row once the row is gone (ErrNotFound);
@@ -507,6 +630,12 @@ JRedact(j) ==
      THEN /\ jpc' = [jpc EXCEPT ![j] = "failed"]
           /\ jobFail' = jobFail \cup {"guard"}
           /\ UNCHANGED <<log, rcpt, gLog, gRcpt, wleft>>
+     \* The job enumerates the user's holds again before it deletes
+     \* (CMP-049, §12.8 step 0) and fails on an active hold.
+     ELSE IF hold
+     THEN /\ jpc' = [jpc EXCEPT ![j] = "failed"]
+          /\ jobFail' = jobFail \cup {"hold"}
+          /\ UNCHANGED <<log, rcpt, gLog, gRcpt, wleft>>
      ELSE LET rec == [orig |-> H(s, jsel[j].row), new |-> jnew[j],
                       key |-> jkey[j], signed |-> TRUE]
           IN /\ log' = Put(log, s, Redacted(log[s], j))
@@ -516,8 +645,17 @@ JRedact(j) ==
              /\ wleft' = [wleft EXCEPT ![j] = 1]
              /\ jpc' = [jpc EXCEPT ![j] = "app"]
              /\ UNCHANGED jobFail
+  \* The erasure journals its completion in the transaction of its last
+  \* deletion, which the redaction stands for (a requested erasure that a
+  \* rewind interrupts is the restorecatchup model's concern).
+  /\ IF Journaling /\ jsel[j].s \in DOMAIN log /\ jsel[j].s \notin DOMAIN rcpt
+        /\ ~(RedactionGuard /\ ~(log[jsel[j].s].dl /\ ~log[jsel[j].s].m)) /\ ~hold
+     THEN Journal("erase", jsel[j].s)
+     ELSE UNCHANGED <<journal, outbox, jt, oseq>>
   /\ UNCHANGED <<nseq, lockH, clock, sweeps, wpc, wbatch, wtail, wlink, wseq, wbuf, aborts, refused>>
   /\ UNCHANGED <<jsel, jnew, jkey, jrep, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<dbEp, hold, holdT, snap, siem, cphase, cmiss,
+                 outcome, p3bad, lastCaught, rewinds, backups, hbs, holdDone>>
 
 (***************************************************************************)
 (* Retention: PruneRetention, one DELETE statement. It deletes the rows    *)
@@ -528,7 +666,7 @@ JRedact(j) ==
 Tick ==
   /\ clock < MaxTime
   /\ clock' = clock + 1
-  /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, sweeps, wvars, jvars, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, sweeps, wvars, jvars, vvars, kvars, tamper, advTail, rvars>>
 
 Old(f, c, x) == ~f[x].g /\ f[x].ts < c
 Kept(f, c, x) ==
@@ -549,7 +687,7 @@ Sweep ==
        /\ log' = Swept(log, c)
        /\ gLog' = [s \in DOMAIN gLog \ (DOMAIN log \ DOMAIN Swept(log, c)) |-> gLog[s]]
   /\ sweeps' = sweeps + 1
-  /\ UNCHANGED <<rcpt, gRcpt, nseq, lockH, clock, wvars, jvars, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<rcpt, gRcpt, nseq, lockH, clock, wvars, jvars, vvars, kvars, tamper, advTail, rvars>>
 
 (***************************************************************************)
 (* The verifiers that read in more than one statement. The audit query     *)
@@ -566,28 +704,28 @@ QReadRows ==
   /\ qpc = "idle" /\ qrows' = log /\ qcut' = VCut
   /\ IF QuerySnapshot THEN qrA' = rcpt /\ qpc' = "rcptA" ELSE qpc' = "rows" /\ UNCHANGED qrA
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars>>
-  /\ UNCHANGED <<wvpc, wvrows, wvstart, alarms, kvars, tamper, advTail>>
+  /\ UNCHANGED <<wvpc, wvrows, wvstart, alarms, kvars, tamper, advTail, rvars>>
 QReadRcptA ==
   /\ qpc = "rows" /\ qrA' = rcpt /\ qpc' = "rcptA"
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars>>
-  /\ UNCHANGED <<qrows, qcut, wvpc, wvrows, wvstart, alarms, kvars, tamper, advTail>>
+  /\ UNCHANGED <<qrows, qcut, wvpc, wvrows, wvstart, alarms, kvars, tamper, advTail, rvars>>
 QReadRcptB ==
   /\ qpc = "rcptA" /\ qpc' = "done"
   /\ alarms' = IF QBroken(qrows, qrA, IF QuerySnapshot THEN qrA ELSE rcpt, Trusted(1), qcut)
                 THEN alarms \cup {"query"} ELSE alarms
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars>>
-  /\ UNCHANGED <<qrows, qrA, qcut, wvpc, wvrows, wvstart, kvars, tamper, advTail>>
+  /\ UNCHANGED <<qrows, qrA, qcut, wvpc, wvrows, wvstart, kvars, tamper, advTail, rvars>>
 WvReadRows ==
   /\ wvpc = "idle" /\ wvpc' = "rows"
   /\ wvrows' = [s \in WindowOf(log) |-> log[s]]
   /\ wvstart' = Start(log, VCut)
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars>>
-  /\ UNCHANGED <<qpc, qrows, qrA, qcut, alarms, kvars, tamper, advTail>>
+  /\ UNCHANGED <<qpc, qrows, qrA, qcut, alarms, kvars, tamper, advTail, rvars>>
 WvReadRcpt ==
   /\ wvpc = "rows" /\ wvpc' = "done"
   /\ alarms' = IF WBrokenSt(wvrows, rcpt, wvstart) THEN alarms \cup {"window"} ELSE alarms
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars>>
-  /\ UNCHANGED <<qpc, qrows, qrA, qcut, wvrows, wvstart, kvars, tamper, advTail>>
+  /\ UNCHANGED <<qpc, qrows, qrA, qcut, wvrows, wvstart, kvars, tamper, advTail, rvars>>
 
 (***************************************************************************)
 (* Receipt key rotation. Each replica loads its alias map and              *)
@@ -619,14 +757,14 @@ OperatorStep ==
   /\ dcfg' = NextCfg(dcfg)
   /\ rotSteps' = rotSteps + 1
   /\ rotPhase' = IF Rotation = "VerifyFirst" /\ rotPhase = "A" THEN "B" ELSE "A"
-  /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars, vvars, rcfg, tamper, advTail>>
+  /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars, vvars, rcfg, tamper, advTail, rvars>>
 
 Restart(r) ==
   /\ rcfg[r] # dcfg
   /\ \A j \in JobIds : ~(jrep[j] = r /\ jpc[j] \in {"sel", "signed"})
   /\ rcfg' = [rcfg EXCEPT ![r] = dcfg]
   /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars, vvars>>
-  /\ UNCHANGED <<dcfg, rotSteps, rotPhase, tamper, advTail>>
+  /\ UNCHANGED <<dcfg, rotSteps, rotPhase, tamper, advTail, rvars>>
 
 (***************************************************************************)
 (* The adversary. Each action is one statement a role can run, bounded by  *)
@@ -656,19 +794,25 @@ CandPrev == {Genesis} \cup {H(x, log[x]) : x \in DOMAIN log} \cup {rcpt[x].orig 
 Contents == {<<"e">>, <<"f">>}
 
 TamperStep == tamper < MaxTamper /\ tamper' = tamper + 1
-AdvUnchanged == UNCHANGED <<gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars, vvars, kvars>>
+AdvUnchanged == UNCHANGED <<gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars, vvars, kvars, rvars>>
 
 \* With TriggerSeqUpper the adversary, which holds USAGE on the tenant's
 \* sequence, may draw nextval in its own transaction (draw) and insert at the
-\* value it drew; without it, it inserts at any free sequence number.
+\* value it drew; without it, it inserts at any free sequence number. In the
+\* configurations with a rewind, a role that may insert an ordinary row
+\* also writes a platform.rewind_detected row, and any inserted row carries
+\* the current restore epoch or the next one.
 AInsert ==
   /\ CanInsertAny \/ CanInsertGdpr
   /\ TamperStep
   /\ \E draw \in (IF TriggerSeqUpper THEN BOOLEAN ELSE {FALSE}),
         s \in Seqs \ (DOMAIN log \cup Pending), prev \in CandPrev, m \in BOOLEAN,
         g \in (IF CanInsertAny THEN BOOLEAN ELSE {TRUE}), ts \in 0..(clock + AdvAhead),
-        honest \in (IF StoredHash THEN BOOLEAN ELSE {TRUE}) :
-       LET r == Row(prev, IF g THEN <<"g">> ELSE <<"f">>, m, g, FALSE, ts) IN
+        honest \in (IF StoredHash THEN BOOLEAN ELSE {TRUE}),
+        kd \in (IF Journaling THEN {"e", "rd"} ELSE {"e"}),
+        ep \in (IF Journaling THEN {dbEp, dbEp + 1} ELSE {0}) :
+       LET r == RowK(prev, IF g THEN <<"g">> ELSE <<"f">>, m, g, FALSE, ts,
+                     IF g THEN "g" ELSE kd, ep) IN
        /\ draw => (s = nseq /\ nseq <= MaxSeq)
        /\ nseq' = IF draw THEN nseq + 1 ELSE nseq
        /\ IsDBA \/ TriggerAdmits(log, rcpt, s, prev, ts, IF draw THEN nseq ELSE nseq - 1)
@@ -677,7 +821,7 @@ AInsert ==
                         /\ prev = IF DOMAIN log = {} THEN Genesis ELSE VLink(log, rcpt, Max(DOMAIN log))
                      THEN advTail \cup {s} ELSE advTail \ {s}
   /\ UNCHANGED rcpt
-  /\ UNCHANGED <<gLog, gRcpt, lockH, clock, sweeps, wvars, jvars, vvars, kvars>>
+  /\ UNCHANGED <<gLog, gRcpt, lockH, clock, sweeps, wvars, jvars, vvars, kvars, rvars>>
 
 AUpdate ==
   /\ CanUpdatePayload
@@ -744,6 +888,204 @@ AMarkDL ==
 
 Adv == AInsert \/ AUpdate \/ ARelink \/ ASetHash \/ ADelete \/ AInsertRcpt \/ ADeleteRcpt \/ AMarkDL
 
+(***************************************************************************)
+(* The restore of change 0195, option (c): "LR-6 proposed revision (O25    *)
+(* (c)): catch-up at startup", with phases 3 and 4 of §12.8 **Post-restore *)
+(* reconciler**. A rewind replaces the database (rows, receipts, the       *)
+(* tenant's audit sequence, journal_state with its restore epoch,          *)
+(* decision_outbox with its sequence, and the hold) by a restore point.    *)
+(* The journal and the SIEM keep what they hold. The catch-up runs on the  *)
+(* gateway's leader once the startup check finds entries the database      *)
+(* lacks; each of its steps is one action here, and its restart at each    *)
+(* step, its fencing, and the replicas publishing during it are the        *)
+(* restorecatchup model's concern.                                         *)
+(***************************************************************************)
+DBState == [log |-> log, rcpt |-> rcpt, gLog |-> gLog, gRcpt |-> gRcpt, nseq |-> nseq,
+            dbEp |-> dbEp, oseq |-> oseq, outbox |-> outbox, hold |-> hold, holdT |-> holdT,
+            advTail |-> advTail]
+JMissing == {e \in journal : e.t \notin outbox}
+
+\* A restore point: the committed state of the database at this moment
+\* (point-in-time recovery to any time is a restore point taken then).
+Backup ==
+  /\ backups < MaxBackups /\ cphase = "normal"
+  /\ snap' = DBState
+  /\ backups' = backups + 1
+  /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars, vvars, kvars>>
+  /\ UNCHANGED <<tamper, advTail, dbEp, oseq, outbox, hold, holdT, journal, jt, siem, cphase, cmiss,
+                 outcome, p3bad, lastCaught, rewinds, hbs, holdDone>>
+
+\* A legal hold on the user, set once at any time a writer runs: the
+\* database's hold and its set time, and the journal entry.
+SetHold ==
+  /\ HoldSet /\ ~holdDone /\ WritersRun
+  /\ hold' = TRUE
+  /\ holdT' = IF hold THEN holdT ELSE jt
+  /\ Journal("hold", 0)
+  /\ holdDone' = TRUE
+  /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars, vvars, kvars>>
+  /\ UNCHANGED <<tamper, advTail, dbEp, snap, siem, cphase, cmiss,
+                 outcome, p3bad, lastCaught, rewinds, backups, hbs>>
+
+\* The leader's heartbeat: a decision_outbox row and its entry.
+Heartbeat ==
+  /\ hbs < MaxHeartbeats /\ WritersRun
+  /\ Journal("hb", 0)
+  /\ hbs' = hbs + 1
+  /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, lockH, clock, sweeps, wvars, jvars, vvars, kvars>>
+  /\ UNCHANGED <<tamper, advTail, dbEp, hold, holdT, snap, siem, cphase, cmiss,
+                 outcome, p3bad, lastCaught, rewinds, backups, holdDone>>
+
+\* The rewind. With Stopped the deployer stopped every writer, erasure job,
+\* and verifier first. Without it, the restore drops every connection, so a
+\* writer's open transaction rolls back and it starts again; an erasure job
+\* that has selected its row goes on against the restored database. With
+\* Detect = "always" the rewind loses the leader's latest heartbeat entry,
+\* written just before it, so the startup check finds an entry the
+\* database lacks; with "entries" it finds only the decisions the rewind
+\* lost. A rewind that loses no entry is not detected.
+Quiet ==
+  /\ \A p \in Procs : wpc[p] = "idle"
+  /\ \A j \in JobIds : jpc[j] \in {"idle", "done", "failed"}
+  /\ qpc \notin {"rows", "rcptA"} /\ wvpc # "rows"
+Rewind ==
+  /\ rewinds < MaxRewinds /\ backups > 0
+  /\ Stopped => Quiet
+  /\ LET hb == Entry("hb", 0)
+         j2 == IF Detect = "always" THEN journal \cup {hb} ELSE journal
+     IN /\ journal' = j2
+        /\ jt' = IF Detect = "always" THEN jt + 1 ELSE jt
+        /\ cphase' = IF \E e \in j2 : e.t \notin snap.outbox THEN "behind" ELSE "normal"
+  /\ log' = snap.log /\ rcpt' = snap.rcpt /\ gLog' = snap.gLog /\ gRcpt' = snap.gRcpt
+  /\ nseq' = snap.nseq /\ dbEp' = snap.dbEp /\ oseq' = snap.oseq /\ outbox' = snap.outbox
+  /\ hold' = snap.hold /\ holdT' = snap.holdT /\ advTail' = snap.advTail
+  /\ lockH' = 0
+  /\ wpc' = [p \in Procs |-> "idle"]
+  /\ wbuf' = [p \in Procs |-> EmptyF]
+  /\ rewinds' = rewinds + 1
+  /\ lastCaught' = FALSE
+  /\ UNCHANGED <<clock, sweeps, wleft, wbatch, wtail, wlink, wseq, aborts, refused>>
+  /\ UNCHANGED <<jvars, vvars, kvars, tamper, snap, siem, cmiss, outcome, p3bad, backups, hbs, holdDone>>
+
+\* The catch-up appends its rows through the append path, as the only
+\* writer: the tail's stored hash, the next value of the restored audit
+\* sequence, and the current epoch.
+CatchRow(f, rc, n, kd, c, g, ep) ==
+  Seal(n, RowK(IF DOMAIN f = {} THEN Genesis ELSE VLink(f, rc, Max(DOMAIN f)),
+               c, FALSE, g, FALSE, clock, kd, ep), clock)
+NewEp(M) ==
+  IF EpochFrom = "db" THEN dbEp + 1 ELSE Max({dbEp} \cup {e.ep : e \in M}) + 1
+
+\* Catch-up step 1, with the outbox row of step 2: record the missing
+\* entries, set decision_outbox_seq above theirs, take the new restore
+\* epoch, and write platform.rewind_detected into the chain. The row's
+\* payload (the count of missing entries and the times) differs from one
+\* rewind to the next, which the rewind count stands for. The catch-up's
+\* own outbox row carries the new epoch and is published.
+CRecord ==
+  /\ cphase = "behind" /\ lockH = 0 /\ nseq <= MaxSeq
+  /\ LET M == JMissing
+         ne == NewEp(M)
+         oq == Max({oseq} \cup {e.oseq + 1 : e \in M})
+         r == CatchRow(log, rcpt, nseq, "rd", <<"rd", rewinds>>, FALSE, ne)
+     IN /\ log' = Put(log, nseq, r)
+        /\ gLog' = Put(gLog, nseq, r)
+        /\ siem' = Export([x \in {nseq} |-> r])
+        /\ dbEp' = ne
+        /\ oseq' = oq + 1
+        /\ journal' = journal \cup {[kind |-> "catchup", t |-> jt, ep |-> ne, oseq |-> oq, s |-> 0]}
+        /\ outbox' = outbox \cup {jt}
+        /\ cmiss' = M
+  /\ nseq' = nseq + 1
+  /\ jt' = jt + 1
+  /\ cphase' = "replay"
+  /\ outcome' = "none"
+  /\ UNCHANGED <<rcpt, gRcpt, lockH, clock, sweeps, wvars, jvars, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<hold, holdT, snap, p3bad, lastCaught, rewinds, backups, hbs, holdDone>>
+
+\* Catch-up step 5, with phase 3 of §12.8 for an erasure: apply the next
+\* missing entry in the order of its restore epoch and its sequence number,
+\* and insert its decision_outbox row as replayed in the same transaction.
+\* A hold takes its recorded state. An erasure is suppressed when the user
+\* holds a hold set after the erasure completed, by the time the entry
+\* carries: with SuppressFrom = "ledger" the hold the database holds when
+\* the erasure replays, with "journal" also a hold among the missing
+\* entries. A suppressed erasure writes
+\* gdpr.erasure_reconciled_suppressed_by_hold; any other is replayed with
+\* the idempotent DeleteByUser, which redacts each dead-lettered row of the
+\* user that the restored database holds unredacted, with a receipt signed
+\* under the key platform:audit-signing names, and writes
+\* gdpr.erasure_reconciled. The skip of an entry the restored database
+\* holds a newer decision for is left out: the model's holds are only set.
+ToDo == {e \in cmiss : e.t \notin outbox}
+Before(a, b) == a.ep < b.ep \/ (a.ep = b.ep /\ a.oseq < b.oseq)
+LaterHold(e) ==
+  \/ hold /\ holdT > e.t
+  \/ SuppressFrom = "journal" /\ \E h \in cmiss : h.kind = "hold" /\ h.t > e.t
+\* The truth phase 3 states: a hold the user was given after the erasure
+\* completed, among the decisions taken so far.
+HoldAfter(e) == \E h \in journal : h.kind = "hold" /\ h.t > e.t
+ReplayRedact(f) == [x \in DOMAIN f |-> IF x \in Selectable THEN Redacted(f[x], 99) ELSE f[x]]
+ReplayRcpt == [x \in DOMAIN rcpt \cup Selectable |->
+                 IF x \in Selectable
+                 THEN [orig |-> H(x, log[x]), new |-> H(x, Redacted(log[x], 99)),
+                       key |-> rcfg[1].sign, signed |-> TRUE]
+                 ELSE rcpt[x]]
+ReplayGRcpt == [x \in DOMAIN gRcpt \cup Selectable |->
+                  IF x \in Selectable THEN ReplayRcpt[x] ELSE gRcpt[x]]
+CReplay ==
+  /\ cphase = "replay" /\ lockH = 0 /\ nseq <= MaxSeq
+  /\ \E e \in ToDo :
+       /\ \A x \in ToDo : ~Before(x, e)
+       /\ outbox' = outbox \cup {e.t}
+       /\ IF e.kind = "hold"
+          THEN /\ hold' = TRUE
+               /\ holdT' = IF hold THEN holdT ELSE e.t
+               /\ UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, siem, outcome, p3bad>>
+          ELSE IF e.kind = "erase" /\ LaterHold(e)
+          THEN LET r == CatchRow(log, rcpt, nseq, "sup", <<"sup", rewinds>>, TRUE, dbEp)
+               IN /\ log' = Put(log, nseq, r)
+                  /\ gLog' = Put(gLog, nseq, r)
+                  /\ siem' = Export([x \in {nseq} |-> r])
+                  /\ nseq' = nseq + 1
+                  /\ outcome' = "suppressed"
+                  /\ p3bad' = (p3bad \/ ~HoldAfter(e))
+                  /\ UNCHANGED <<rcpt, gRcpt, hold, holdT>>
+          ELSE IF e.kind = "erase"
+          THEN LET lr == ReplayRedact(log)
+                   r == CatchRow(lr, ReplayRcpt, nseq, "rec", <<"rec", rewinds>>, TRUE, dbEp)
+               IN /\ log' = Put(lr, nseq, r)
+                  /\ rcpt' = ReplayRcpt
+                  /\ gLog' = Put([x \in DOMAIN gLog |->
+                                    IF x \in Selectable THEN Redacted(gLog[x], 99) ELSE gLog[x]],
+                                 nseq, r)
+                  /\ gRcpt' = ReplayGRcpt
+                  /\ siem' = Export([x \in {nseq} |-> r])
+                  /\ nseq' = nseq + 1
+                  /\ outcome' = "replayed"
+                  /\ p3bad' = (p3bad \/ HoldAfter(e))
+                  /\ UNCHANGED <<hold, holdT>>
+          ELSE UNCHANGED <<log, rcpt, gLog, gRcpt, nseq, siem, outcome, p3bad, hold, holdT>>
+  /\ UNCHANGED <<lockH, clock, sweeps, wvars, jvars, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<dbEp, oseq, snap, journal, jt, cphase, cmiss, lastCaught, rewinds, backups, hbs, holdDone>>
+
+\* Catch-up steps 6 and 8: phase 4 writes gdpr.backup_reconcile_completed,
+\* and the catch-up clears catchup_in_progress.
+CFinish ==
+  /\ cphase = "replay" /\ ToDo = {} /\ lockH = 0 /\ nseq <= MaxSeq
+  /\ LET r == CatchRow(log, rcpt, nseq, "brc", <<"brc", rewinds>>, TRUE, dbEp)
+     IN /\ log' = Put(log, nseq, r)
+        /\ gLog' = Put(gLog, nseq, r)
+        /\ siem' = Export([x \in {nseq} |-> r])
+  /\ nseq' = nseq + 1
+  /\ cphase' = "normal"
+  /\ lastCaught' = TRUE
+  /\ UNCHANGED <<rcpt, gRcpt, lockH, clock, sweeps, wvars, jvars, vvars, kvars, tamper, advTail>>
+  /\ UNCHANGED <<dbEp, oseq, outbox, hold, holdT, snap, journal, jt, cmiss,
+                 outcome, p3bad, rewinds, backups, hbs, holdDone>>
+
+Restore == Backup \/ SetHold \/ Heartbeat \/ Rewind \/ CRecord \/ CReplay \/ CFinish
+
 Next ==
   \/ \E p \in Procs : WLock(p) \/ WReadTail(p) \/ WReadTailReceipt(p) \/ WNextVal(p)
                       \/ WInsert(p) \/ WCommit(p) \/ WAbort(p) \/ WExhausted(p)
@@ -752,6 +1094,7 @@ Next ==
   \/ QReadRows \/ QReadRcptA \/ QReadRcptB \/ WvReadRows \/ WvReadRcpt
   \/ OperatorStep \/ \E r \in Replicas : Restart(r)
   \/ (Adversary # "none" /\ Adv)
+  \/ Restore
 
 Spec == Init /\ [][Next]_vars
 
@@ -764,6 +1107,8 @@ TypeOK ==
   /\ lockH \in Procs \cup {0}
   /\ nseq \in 1..(MaxSeq + 1)
   /\ alarms \subseteq {"query", "window"}
+  /\ cphase \in {"normal", "behind", "replay"}
+  /\ outcome \in {"none", "replayed", "suppressed"}
 
 \* P1. Concurrent appends keep one linear chain: every row links to the
 \* row before it in sequence order (the receipt's original_hash for a
@@ -850,6 +1195,7 @@ ReceiptKeysTrusted ==
 (* verifiers reports it.                                                   *)
 (***************************************************************************)
 HashedEq(a, b) == a.prev = b.prev /\ a.c = b.c /\ a.m = b.m /\ a.g = b.g /\ a.ts = b.ts /\ a.sh = b.sh
+                  /\ a.k = b.k /\ a.ep = b.ep
 Xs == DOMAIN log \ DOMAIN gLog
 Ms == DOMAIN gLog \ DOMAIN log
 Cs == {s \in DOMAIN log \cap DOMAIN gLog : ~HashedEq(log[s], gLog[s])}
@@ -860,7 +1206,7 @@ RcptDiff == {s \in DOMAIN log :
 \* only the payload changed. Any other change at a sequence number is a row
 \* removed and another inserted in its place, and is classified as an insert.
 PayloadOnly == {s \in Cs : log[s].prev = gLog[s].prev /\ log[s].g = gLog[s].g /\ log[s].ts = gLog[s].ts
-                          /\ log[s].sh = gLog[s].sh}
+                          /\ log[s].sh = gLog[s].sh /\ log[s].k = gLog[s].k /\ log[s].ep = gLog[s].ep}
 St == Start(log, VCut)
 LinkedIn(s) == QLinkChecked(log, rcpt, St, s)
 LinkedOut(s) == Above(log, s) = {} \/ log[Min(Above(log, s))].prev = VLink(log, rcpt, s)
@@ -906,10 +1252,19 @@ TamperDetectedExceptPlainRewrite ==
 \* removed (other than from the head of the chain) without detection.
 \* Under decision 3 the receipts pin only the rows from the start of the
 \* link checks; under ChainStart = "first" the start is the first row.
-Anchors == {s \in DOMAIN log \cap DOMAIN rcpt \cap DOMAIN gRcpt : rcpt[s] = gRcpt[s] /\ log[s].m /\ s >= St}
+\* An anchor is a row a legitimate process wrote (it is in gLog) whose
+\* receipt binds the stored hash that process wrote. A row the superuser
+\* inserted, or whose payload and row_hash it rewrote, before an erasure job
+\* redacted it with a valid receipt pins nothing: the receipt vouches for
+\* the superuser's content (limit L5).
+Anchors == {s \in DOMAIN log \cap DOMAIN rcpt \cap DOMAIN gRcpt \cap DOMAIN gLog :
+              /\ rcpt[s] = gRcpt[s] /\ log[s].m /\ s >= St
+              /\ StoredHash => gRcpt[s].orig = gLog[s].sh}
 AnchoredByReceipt ==
   \A a \in Anchors :
-    LET bad == {s \in Cs \cup Xs : St <= s /\ s <= a}
+    \* A row the adversary appended linked to the tail (advTail, limit L1)
+    \* is one a later legitimate row, the anchor among them, builds on.
+    LET bad == {s \in Cs \cup (Xs \ advTail) : St <= s /\ s <= a}
                \cup {s \in Ms : s < a /\ {x \in DOMAIN log : St <= x /\ x < s} # {}}
     IN bad # {} => Detected(Trusted(1))
 
@@ -934,4 +1289,51 @@ NoRowAheadOfSequence == \A x \in DOMAIN log : x < nseq
 \* translator dead-lettered.
 RedactedOnlyTranslatorDeadLetters ==
   \A s \in DOMAIN gRcpt \cap DOMAIN gLog : s \notin InitRedacted => gLog[s].dl
+
+(***************************************************************************)
+(* The restore of change 0195, option (c).                                 *)
+(***************************************************************************)
+HasKind(kd, ep) == \E x \in DOMAIN log : log[x].k = kd /\ log[x].ep = ep
+
+\* No erased content reappears: once no catch-up is pending, every row an
+\* erasure the journal records redacted is redacted in the database, unless
+\* the user holds a legal hold and the chain records the suppression
+\* (gdpr.erasure_reconciled_suppressed_by_hold).
+NoErasedContentReappears ==
+  cphase = "normal" =>
+    \A e \in journal : (e.kind = "erase" /\ e.s \in DOMAIN log) =>
+      \/ log[e.s].m
+      \/ hold /\ \E x \in DOMAIN log : log[x].k = "sup"
+
+\* Phase 3 as §12.8 states it: a replayed erasure is suppressed exactly when
+\* the user was given a hold after the erasure completed.
+ReplayHonorsLaterHold == ~p3bad
+
+\* The finished catch-up recorded the rewind and the reconcile in the
+\* chain, in the new epoch: platform.rewind_detected,
+\* gdpr.backup_reconcile_completed, and gdpr.erasure_reconciled or
+\* gdpr.erasure_reconciled_suppressed_by_hold for the erasure it handled.
+ReconcileRecorded ==
+  (cphase = "normal" /\ lastCaught) =>
+    /\ HasKind("rd", dbEp)
+    /\ HasKind("brc", dbEp)
+    /\ outcome = "replayed" => HasKind("rec", dbEp)
+    /\ outcome = "suppressed" => HasKind("sup", dbEp)
+
+\* A consumer that keys records by (epoch, sequence number) never meets two
+\* records under one key.
+SiemKeyUnique == \A a, b \in siem : (a.ep = b.ep /\ a.s = b.s) => a = b
+
+\* The SIEM sees a fork, two records that link to the same row, only where
+\* a rewind took place: one branch starts with a platform.rewind_detected
+\* record of a higher epoch than the other's first record.
+SiemForkAtRewind ==
+  \A a, b \in siem : (a # b /\ a.prev = b.prev) => \/ a.rd /\ a.ep > b.ep
+                                                   \/ b.rd /\ b.ep > a.ep
+
+\* Reachability witnesses, each expected to be violated: a run that reports
+\* the violation shows that the configuration reaches the state.
+WitnessNoReplay == ~(lastCaught /\ outcome = "replayed")
+WitnessNoSuppression == ~(lastCaught /\ outcome = "suppressed")
+WitnessNoSecondCatchup == ~(lastCaught /\ rewinds = 2)
 =============================================================================

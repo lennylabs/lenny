@@ -1,6 +1,6 @@
 # Audit chain model
 
-`AuditChain.tla` is a TLA+ model of the per-tenant audit hash chain of §11.7, the in-place dead-letter redaction of §12.8 step 14 with its signed `RedactionReceipt`, the rotation of the receipt signing key, the chain verifiers, and the periodic receipt scan, checked against an adversary that holds each database role the specification names. Change 0180 (`changes/0180-audit-chain-model/`) builds it, and its `change.md` records the results and the open decisions the counterexamples raised.
+`AuditChain.tla` is a TLA+ model of the per-tenant audit hash chain of §11.7, the in-place dead-letter redaction of §12.8 step 14 with its signed `RedactionReceipt`, the rotation of the receipt signing key, the chain verifiers, and the periodic receipt scan, checked against an adversary that holds each database role the specification names. Change 0180 (`changes/0180-audit-chain-model/`) builds it, and its `change.md` records the results and the open decisions the counterexamples raised. The model also holds the restore of change 0195, option (c) of its open decision O25: a rewind of the database to a restore point, the catch-up that writes `platform.rewind_detected` with a new restore epoch, and the erasure replay with the phase 3 suppression of §12.8 **Post-restore reconciler** ("The restore of change 0195" below).
 
 The model is a design check. No tier of `lenny-test` runs it, and no Go test reads it. A change that edits a rule the model describes updates the model and reruns it.
 
@@ -14,6 +14,7 @@ The model was read against two commits:
 | `change/0177.S3-S4-audit-tail-and-key-incidents` | `c1859701c` | Step 0177.S3: the append path links a row written after a redacted newest row to that row's receipt `original_hash`, a redaction-marked row without a receipt reads `broken` anywhere, and the window check of `pkg/audit/integrity/continuity.go` applies receipts. The `S3` variant, which every configuration but `redaction_main` uses. |
 | `main` | `cf1008199` | Step 0177.S3 merged. Step 0180.S2 read the verifiers, the retention sweep, and the audit query at this commit, and added the constants `ChainStart`, `SweepPrefix`, `TsJitter`, `VerifierLag`, and `QuerySnapshot` for decisions 3 and 4 and open decision O8. |
 | `main` | `31b9f8bf8` | Step 0180.S3 read the append path, the verifiers, the retention sweep, and the trigger at this commit and added the constants `StoredHash`, `TriggerTsCheck`, `Skew`, `AdvAhead`, and `WriterAhead` for decisions 7 and 12, before it built them. |
+| `main` | `dc15a37f1` | The restore of change 0195, option (c): "LR-6 proposed revision (O25 (c)): catch-up at startup" in its `change.md` (the journal, the startup and running checks, and catch-up steps 1, 5, and 6), §12.8 **Post-restore reconciler**, **Receipt survivability**, and the `RedactionReceipt` schema, and §11.7 item 3. No code builds the design yet. The constants `MaxRewinds`, `MaxBackups`, `Stopped`, `Detect`, `EpochFrom`, `SuppressFrom`, `HoldSet`, and `MaxHeartbeats`. |
 
 ## Language
 
@@ -80,7 +81,7 @@ Each adversary action counts against `MaxTamper`, and the ghost tables `gLog` an
 | :-- | :-- | :-- |
 | P1 | `LinearChain`, `NoFork` | Concurrent appends keep one linear chain: each row's `prev_hash` is the link of the row before it in sequence order (the receipt's `original_hash` for a redacted row), and no two rows carry the same `prev_hash`. |
 | P2 | `TamperDetected`, `PlainRewriteDetected` | While the tables differ from the ghost tables by an effect the configuration does not list in `Accepted`, the chain verifier, the window check, or the receipt scan reports a break. The effects are classified by what the verifiers can see of them; the module lists the classes. |
-| P2 for `dba` | `AnchoredByReceipt` | A row at or after the start of the link checks and at or before a redacted row whose legitimate receipt is still in place cannot be changed, added, or removed, other than from the head of the checked rows, without detection. Under `ChainStart = "first"` the start is the first row. |
+| P2 for `dba` | `AnchoredByReceipt` | A row at or after the start of the link checks and at or before a redacted row whose legitimate receipt is still in place cannot be changed, added, or removed, other than from the head of the checked rows, without detection. Under `ChainStart = "first"` the start is the first row. The redacted row is one a legitimate process wrote, and its receipt binds the stored hash that process wrote: a row the superuser inserted, or whose payload and `row_hash` it rewrote, before an erasure job redacted it pins nothing (limit L5), and a row the adversary appended linked to the tail, which later legitimate rows build on, is not among the rows an anchor pins (limit L1; "Restore counterexamples"). |
 | P3 | `RedactionBoundToNewHash` | A row whose receipt's `new_hash` differs from the row's content hash reads `broken` in the chain verifier and counts in the receipt scan. |
 | P4 | `ForgedReceiptRefused` | A receipt that does not verify under a trusted key, whether unsigned or signed by a key outside the trusted set, reads `broken` and counts in the receipt scan. |
 | P5 | `ReceiptKeysTrusted` | Every receipt verifies under the trusted keys of every replica, across rotations. |
@@ -192,6 +193,129 @@ Step 0180.S3 added the stored hash (decision 7) and the trigger's bound on `crea
 - With the new constants at their defaults, every configuration that step 0180.S2 ran reaches the same number of distinct states and holds, so the edit leaves the earlier design unchanged.
 - The configurations of the design step 0180.S3 builds hold: `bypass_trigger`, `redaction_trigger`, `retention_trigger` (433,233 distinct states, with `NoRefusedAppend` and `SweepHeldWithinSkew`), `retention_erasure_trigger` with `TamperDetected` and `PlainRewriteDetected` (47,482) and with the application role (25,710), `erasure_stored` (5,558), and `retention_future` (158,524), and so do `erasure_three`, `erasure_guard`, `signer`, `app`, `dba`, `redaction`, `appends`, `retention`, `retention_lag`, and `rotation_verifyfirst` with that design. R4 holds with the stored hash alone (`erasure` with `StoredHash`, `PlainRewriteDetected`), and R15 holds with the sequence check.
 - `retention_future` without the bound on `created_at` violates `SweepHeldWithinSkew`, and so does a superuser, who disables the trigger (limit L5). `retention_trigger` with a replica clock two steps ahead and a skew of one violates `NoRefusedAppend` (limit L8).
+
+## The restore of change 0195
+
+Change 0195 replaces the restore procedure of `lenny-ops` with option (c) of its open decision O25, "LR-6 proposed revision (O25 (c)): catch-up at startup" in `changes/0195-retire-lenny-ops/change.md`, and "Validation owed" in its `steps.md` asks this model for the rewind, `platform.rewind_detected` in every chain with the restore epoch, sequence numbers that continue within an epoch, and the erasure replay with its phase 3 suppression. Before the change the model treated a restore as an action of the `dba` role. The constants `MaxRewinds`, `MaxBackups`, `Stopped`, `Detect`, `EpochFrom`, `SuppressFrom`, `HoldSet`, and `MaxHeartbeats` add the design; every configuration without a rewind sets `MaxRewinds = 0` and keeps its state space, which the rerun under "Restore results" confirms.
+
+### What the restore model covers
+
+- **The database and what lies outside it.** A rewind replaces every database variable by a restore point: the rows, the receipts, the tenant's audit sequence, the restore epoch of `journal_state`, the `decision_outbox` rows with `decision_outbox_seq`, and the user's legal hold with its set time. The journal bucket, the SIEM copy, and the receipt signing key keep their state. `Backup` takes a restore point at any moment outside a catch-up, which stands for point-in-time recovery to that moment; a rewind restores the latest one.
+- **Journaled decisions.** An erasure journals its completion in the transaction of its redaction; a legal hold on the user is set once (`HoldSet`), and the erasure job fails while one is active (CMP-049). The leader writes `MaxHeartbeats` heartbeats. Each decision writes its outbox row, with the epoch and the outbox sequence value, and its entry reaches the bucket at once. A ghost position `t` records the real order of the decisions and stands for the time the row was written.
+- **Detection.** With `Detect = "always"` each rewind loses the leader's latest heartbeat, so the startup check finds an entry the database lacks. With `"entries"` a rewind is detected only when it lost a decision or a heartbeat, which the configuration bounds.
+- **Stopping the writers.** With `Stopped` the deployer stopped every writer, erasure job, and verifier before the restore, and each waits until the catch-up finishes. Without it, the restore keeps the DSN under a running Lenny or step 1 was skipped: every open transaction rolls back, and the writers and an erasure job go on against the restored database until the catch-up starts, which stands for the running check.
+- **The catch-up.** `CRecord` is catch-up step 1 with the outbox row of step 2: it records the missing entries, sets `decision_outbox_seq` above theirs, takes the new restore epoch, and appends `platform.rewind_detected` in that epoch through the append path, at the next value of the restored audit sequence. `EpochFrom = "db"` takes the restored epoch plus one, as the design states; `"journal"` takes one above the restored epoch and the epochs of the missing entries. `CReplay` is step 5 with phase 3: it applies the missing entries in the order of their epoch and outbox sequence number. A hold takes its recorded state. An erasure is suppressed, and writes `gdpr.erasure_reconciled_suppressed_by_hold`, when the user holds a hold set after the erasure completed; `SuppressFrom = "ledger"` reads the hold the database holds when the erasure replays, and `"journal"` also reads the missing hold entries. Any other erasure is replayed with the idempotent `DeleteByUser`, which redacts each dead-lettered row of the user that the restored database holds unredacted, under a new receipt signed with the key `platform:audit-signing` names, and writes `gdpr.erasure_reconciled`. `CFinish` is phase 4 and step 8: it writes `gdpr.backup_reconcile_completed` and clears `catchup_in_progress`. Each row the catch-up and the writers append after it carries the new epoch.
+- **One chain.** One tenant's chain stands for each tenant's chain and for the platform chain, because each has its own lock and sequence and the catch-up writes the same rows into each.
+
+### Abstractions of the restore
+
+- **Event type and epoch.** A row carries its event type `k` and its restore epoch `ep`, and both are hashed, so a row moved to another epoch breaks the chain. §11.7 item 3 does not yet list the epoch among the hashed columns.
+- **Row identity.** With a rewind, an append's payload names its writer and its transaction, and each catch-up row names the rewind, standing for the row's `id` and payload, so a row written after a rewind at a sequence number a lost row held differs from it.
+- **The SIEM.** The forwarder delivers each committed row at its commit, as a record of its epoch, sequence number, link, hash, and whether it is a `platform.rewind_detected` row. The delivery high-water mark, retries, and the adversary's rows are left out, and the SIEM properties are checked without an adversary.
+- **Left to other models.** The catch-up's fencing, its restart at each step, the publication lag of entries, the skip of an entry the restored database holds a newer decision for, a requested erasure that a rewind interrupts, tokens, Redis, and the artifact store belong to `restorecatchup`, `tokens`, `tokenconcurrency`, and `erasuretombstones`. The model has one user, no hold clear, no retention sweep, and no key rotation beside a rewind.
+
+### The chain verifier at the epoch boundary
+
+The model states the treatment the design leaves open. In the database a rewind leaves one lineage. `platform.rewind_detected` takes the next sequence number after the restored tail and links to the tail's stored hash, so the query verifier, the window check, and the receipt scan check it as any row and see no fork. Each row whose link they check also checks its epoch against its predecessor's (`EpochStepOK`): the epoch never falls, and it rises exactly at a `platform.rewind_detected` row. The rows the rewind removed are visible only in a copy that holds them, the SIEM. There a fork is two records that link to the same row, and it is lawful only when one branch starts with a `platform.rewind_detected` record of a higher epoch than the other branch's first record (`SiemForkAtRewind`), and a consumer that keys records by epoch and sequence number never meets two records under one key (`SiemKeyUnique`).
+
+### Restore properties
+
+| Invariant | What it states |
+| :-- | :-- |
+| `NoErasedContentReappears` | Once no catch-up is pending, every row an erasure the journal records redacted is redacted, unless the user holds a legal hold and the chain records `gdpr.erasure_reconciled_suppressed_by_hold`. |
+| `ReplayHonorsLaterHold` | A replayed erasure is suppressed exactly when the user was given a hold after the erasure completed (phase 3). |
+| `ReconcileRecorded` | A finished catch-up wrote `platform.rewind_detected`, `gdpr.backup_reconcile_completed`, and `gdpr.erasure_reconciled` or `gdpr.erasure_reconciled_suppressed_by_hold` for the erasure it handled, in the new epoch. |
+| `SiemKeyUnique` | No two SIEM records share an epoch and a sequence number. |
+| `SiemForkAtRewind` | Every fork in the SIEM is at a rewind: one branch starts with a `platform.rewind_detected` record of a higher epoch. |
+| `WitnessNoReplay`, `WitnessNoSuppression`, `WitnessNoSecondCatchup` | Reachability witnesses, each expected to be violated: a catch-up that replayed an erasure, one that suppressed it, and a second caught-up rewind. |
+
+The earlier properties apply unchanged: `NoFalseAlarm` that the verifiers accept every honest chain after a rewind, `TamperDetected` and `AnchoredByReceipt` that tampering beside a rewind is detected, and `ForgedReceiptRefused`, `RedactionBoundToNewHash`, and `ReceiptKeysTrusted` that the receipts the replay writes and the restored receipts stay consistent.
+
+### Restore configurations
+
+| Configuration | Scenario |
+| :-- | :-- |
+| `rewind` | Two rewinds of a stopped deployment to restore points while a replica appends, an erasure job redacts the dead-lettered row, and a legal hold is set, with `EpochFrom = "journal"` and `SuppressFrom = "journal"`. |
+| `rewind_running` | As `rewind`, with one rewind under a running Lenny. |
+| `rewind_undetected` | As `rewind`, with one rewind detected only by the entries it lost and one heartbeat. |
+| `rewind_app` | The application role, two tamper actions, beside one rewind. |
+| `rewind_erasure` | The erasure role, two tamper actions, beside one rewind. |
+| `rewind_dba` | A superuser without a KMS grant, two tamper actions, beside one rewind and an erasure job, with no appending replica, as in `dba`, checking the receipt properties (`AnchoredByReceipt` is left out, D4 below). |
+
+Each sets the decided design of change 0180 (`ChainStart = "ordinary"`, `SweepPrefix`, the trigger's checks, the stored hash, and `TriggerSeqUpper`).
+
+### Restore results
+
+The runs of 2026-12-03 used TLC `v1.7.4` (`tla2tools.jar` SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) on the host's Java 21, 8 workers and a 12 GB heap, one at a time under the workstation lock, with `-deadlock`. "S3 design" replaces `TriggerMode = "receiptAware"`, `TriggerSeqCheck = TRUE`, `SweepGuard = "keepTail"`, `StoredHash = TRUE`, `TriggerTsCheck = TRUE`, `Skew = 1`, and `TriggerSeqUpper = TRUE`.
+
+The configurations of the decided design of change 0180, rerun on the edited model, reach the distinct states of decision 18's runs in its `change.md` and hold:
+
+| Configuration | Replaced | Left out | Distinct states | Time |
+| :-- | :-- | :-- | --: | --: |
+| `bypass_trigger` | | | 53 | 0 s |
+| `redaction_trigger` | | | 90 | 0 s |
+| `erasure_stored` | | | 5,033 | 0 s |
+| `retention_erasure_trigger` | | | 43,884 | 2 s |
+| `retention_erasure_trigger` | `Adversary = "app"` | | 29,590 | 1 s |
+| `retention_future` | | | 126,269 | 5 s |
+| `retention_trigger` | | | 433,233 | 10 s |
+| `rotation_verifyfirst` | `StoredHash = TRUE` | | 33,881 | 2 s |
+| `erasure_three` | S3 design | | 79,271 | 4 s |
+| `erasure_guard` | S3 design | | 2,655 | 0 s |
+| `signer` | S3 design | | 2,655 | 0 s |
+| `app` | S3 design | `RedactedOnlyTranslatorDeadLetters` (R9) | 23,448 | 1 s |
+| `dba` | | | 42,488 | 0 s |
+| `dba` | S3 design | | 308,582 | 3 s |
+| `redaction` | S3 design | `NoJobFailsOnRedactedRow` (R10) | 61,187 | 2 s |
+| `appends` | S3 design | | 2,959 | 0 s |
+
+The `dba` rows are the runs after the changes to `AnchoredByReceipt` below; the runs before them reached the same distinct states.
+
+The restore configurations:
+
+| Configuration | Replaced | Checked | Distinct states | Time | Violated |
+| :-- | :-- | :-- | --: | --: | :-- |
+| `rewind` | | all | 7,664,225 | 4 min 15 s | None |
+| `rewind` | | `WitnessNoReplay` | (stops at 78,544) | 1 s | The witness, as expected |
+| `rewind` | | `WitnessNoSuppression` | (stops at 170,380) | 3 s | The witness, as expected |
+| `rewind` | | `WitnessNoSecondCatchup` | (stops at 5,538) | 0 s | The witness, as expected |
+| `rewind` | `EpochFrom = "db"` | `SiemKeyUnique`, `SiemForkAtRewind` | (stops at 1,673) | 0 s | `SiemKeyUnique` (RW1) |
+| `rewind` | `EpochFrom = "db"` | all but the SIEM properties | 7,664,225 | 4 min 4 s | None |
+| `rewind` | `SuppressFrom = "ledger"` | `ReplayHonorsLaterHold` | (stops at 53,183) | 1 s | `ReplayHonorsLaterHold` (RW2) |
+| `rewind` | `SuppressFrom = "ledger"` | all but `ReplayHonorsLaterHold` | 7,664,225 | 4 min 15 s | None |
+| `rewind_running` | | all | (stops at 2,713) | 0 s | `NoFalseAlarm` (RW3) |
+| `rewind_running` | `RunVerifiers = FALSE` | all | (stops at 5,605) | 0 s | `SiemForkAtRewind` (RW4) |
+| `rewind_running` | | all but `NoFalseAlarm` and the SIEM properties, with `NoQueryFalseAlarm` and `NoScanFalseAlarm` | 4,609,579 | 2 min 1 s | None |
+| `rewind_undetected` | | all | (stops at 45,822) | 1 s | `SiemForkAtRewind` (RW5) |
+| `rewind_undetected` | | all but the SIEM properties | 1,193,712 | 28 s | None |
+| `rewind_app` | | all | (stops at 5,083,050) | 1 min 12 s | `NoErasedContentReappears` (RW6) |
+| `rewind_app` | | all but `NoErasedContentReappears` | 8,028,117 | 2 min 3 s | None |
+| `rewind_erasure` | | all | 3,079,161 | 1 min 0 s | None |
+| `rewind_dba` | `NWriters = 1` | all, before the changes to `AnchoredByReceipt` | (stops at 61,116,261) | 7 min 11 s | `AnchoredByReceipt` (property definition, D1) |
+| `rewind_dba` | `NWriters = 1` | all, after the first change | (stops at 64,107,914) | 7 min 43 s | `AnchoredByReceipt` (property definition, D2) |
+| `rewind_dba` | `NWriters = 1` | all, after the second change | (stopped at one hour, 397,687,964) | 60 min | Not finished; none in the part explored |
+| `rewind_dba` | | all, after the second change | (stops at 112,521,628) | 15 min 5 s | `AnchoredByReceipt` (property definition, D3) |
+| `rewind_dba` | | all, after the third change | (stops at 114,485,504) | 15 min 25 s | `AnchoredByReceipt` (property definition, D4) |
+| `rewind_dba` | | all (`TypeOK`, `ForgedReceiptRefused`, `RedactionBoundToNewHash`) | 231,114,327 | 34 min 26 s | None |
+
+With the writers stopped, every honest chain after one or two rewinds passes the query verifier, the window check, and the receipt scan; the receipts the replay writes verify; no erased content reappears; phase 3 suppresses exactly the erasures a later hold covers; and the SIEM sees forks only at a `platform.rewind_detected` record with unique keys. Tampering by the application and erasure roles beside a rewind is detected as without one, and beside a superuser the receipts stay bound to their rows.
+
+### Restore counterexamples
+
+- **RW1. A restored epoch is incremented again (`EpochFrom = "db"`, `SiemKeyUnique`).** A restore point is taken in epoch 0. A rewind to it is caught up into epoch 1, whose `platform.rewind_detected` the SIEM receives as (1, 3). A second rewind to the same restore point restores epoch 0, the catch-up increments it to 1 again, and the SIEM receives another (1, 3) with other content. The epoch lives in `journal_state`, which the rewind restores, so "increments in `journal_state`" repeats any epoch the lost lineage used. Options: (a) take the new epoch as one above the restored epoch and the epochs of the missing entries, which the catch-up's own outbox row carries into the journal (the model's `"journal"`, which holds); (b) a random epoch identifier, as the catch-up generation is, which loses the order the replay and the consumers key on; (c) keep the increment and accept repeated keys. Recommended: (a), with the rule that the outbox row carrying the new epoch reaches the journal before any row of that epoch is exported, which the model does not check because its entries publish at once.
+- **RW2. Phase 3 reads the database's hold during an in-order replay (`SuppressFrom = "ledger"`, `ReplayHonorsLaterHold`).** A restore point is taken; the erasure completes (entry t1), a hold on the user is set (t2), and a rewind loses both. The replay applies entries in order of epoch and sequence number, so the erasure replays before the hold, the database holds no hold yet, and the erasure is replayed although the hold was set after it completed. The old reconciler read a live ledger; under (c) the hold is itself among the missing entries. Options: (a) phase 3 also reads the missing hold entries of the subject (the model's `"journal"`, which holds); (b) replay every hold entry before any erasure; (c) replay in order and drop phase 3, which reproduces the pre-rewind state but contradicts §12.8. Recommended: (a).
+- **RW3. The window check straddles a rewind under a running Lenny (`rewind_running`, `NoFalseAlarm`).** The erasure job redacts row 2 after the restore point; the window check reads the rows (row 2 redacted), the database is rewound with the DSN kept, and the check then reads the receipts of the restored database, which lack row 2's receipt, so it raises a false alarm. The query verifier reads both in one snapshot and holds. Options: (a) the window check reads its rows and receipts in one snapshot, as decision 4 of change 0180 made the query verifier do; (b) accept an alarm during a rewind under a running Lenny and document it. Recommended: (a).
+- **RW4. Writers append to the rewound database before the catch-up (`rewind_running`, `SiemForkAtRewind`).** A replica writes row 3 in epoch 0 after the restore point, and after a rewind that keeps the DSN it appends again in epoch 0, linking to row 2 before the running check stops it. The SIEM holds two epoch-0 records that link to row 2, and no `platform.rewind_detected` marks the fork; with a restored sequence the two records can also share a key. Options: (a) accept and document that rows written between such a rewind and the running check repeat the old epoch, with the fork marked only by the later `platform.rewind_detected`; (b) the audit append compares the tenant's tail with the highest sequence number the replica wrote and refuses an append below it; (c) make step 1 mandatory where the DSN is kept. Recommended: (a) with (b) as a defence.
+- **RW5. A rewind that loses no entry is not detected (`rewind_undetected`, `SiemForkAtRewind`).** The restore point is taken after the last heartbeat and decision; a replica commits row 3, the rewind removes it, and the startup check finds no missing entry. The replica then writes row 4 in epoch 0, linked to row 2, and the SIEM sees an unmarked fork. The heartbeat bounds the window to `journal.heartbeatIntervalSeconds`, but audit rows inside it are lost without an epoch change. Options: (a) accept, document the window, and keep the heartbeat interval short; (b) journal the audit tails in the heartbeat and compare them at startup; (c) a heartbeat at every startup and shutdown of the leader. Recommended: (a) with (c), since step 1 stops the leader and a shutdown heartbeat closes the window for a stopped restore.
+- **RW6. The replay redacts only the rows dead-lettered in the restored database (`rewind_app`, `NoErasedContentReappears`).** After the restore point the application role marks row 1 dead-lettered (limit L7) and the erasure job redacts it; the rewind restores row 1 undead-lettered, and the replay's `DeleteByUser` selects the dead-lettered rows only, so row 1's content returns. The same holds for a row the translator dead-lettered after the restore point: the restored row is not dead-lettered, the replay skips it, and the translator may dead-letter it again after the replay. Options: (a) the erasure's entry lists the positions it redacted (tenant, epoch, and sequence number, which are identifiers) and the replay redacts those rows whatever their translation state; (b) the translator redacts a row it dead-letters for a subject whose erasure completed; (c) accept. Recommended: (a), with (b) for rows dead-lettered after any erasure, which is a gap without a rewind too.
+- **The definition of `AnchoredByReceipt` (`rewind_dba` before the changes).** `rewind_dba` is the first superuser configuration in which an erasure job redacts, so the property met four cases its definition did not foresee; none is a defect of the restore, which takes part only as the appender of the row that becomes the anchor. D1: the superuser inserts a linked row and marks it dead-lettered, and the job redacts it with a valid receipt. D2: the superuser rewrites the newest row's payload and its `row_hash` before the job selects it, and the job's receipt binds the rewritten content. D3: the superuser appends a row linked to the tail (L1), the catch-up's `platform.rewind_detected` links to it, the superuser marks that row dead-lettered, and the job redacts it, so the anchor stands over the superuser's earlier row; an honest append after the linked row does the same. D4: before the restore point the superuser deletes the newest row (L2), the catch-up's `platform.rewind_detected` links over the gap, and the superuser marks that row dead-lettered for the job to redact. D1 and D2 are limit L5, since an honest erasure job signs whatever content the superuser left, which only the SIEM copy exposes, D3 is limit L1, and D4 is limit L2. `Anchors` now requires a row a legitimate process wrote whose receipt binds the `row_hash` that process wrote, and the rows an anchor pins leave out a row the adversary appended linked to the tail. The configurations without a rewind reach the same distinct states with the changed property and hold. D4 remains: the property states tampering after the anchor row was written, and its definition reads only the final tables. A definition that records, for each anchor, the effects present when its row was written would state the intent; until then `rewind_dba` checks the receipt properties only.
+
+### Questions the design leaves open
+
+- Whether the restore epoch is a hashed column of §11.7 item 3; the model hashes it, so a row moved to another epoch breaks the chain.
+- The `RedactionReceipt` schema carries no epoch, and verifiers locate a receipt by (`tenant_id`, `sequence_number`), which a lost lineage and the new one share. An external verifier holding a receipt of the lost lineage binds it to the new row at that position, where it does not verify. The receipt, or the key verifiers locate it by, needs the epoch.
+- Which database holds `audit_log` and the receipts when `postgres.billingAuditDSN` names a second database, whose startup check considers heartbeats only, and whether the catch-up writes `platform.rewind_detected` when only that database is rewound.
+- The payload of `gdpr.backup_reconcile_completed` names `restore_id`, `backup_id`, and `backupTakenAt`, which option (c) no longer has.
 
 ## Running it
 
