@@ -2,13 +2,7 @@
 
 ## Open decisions
 
-The second adversarial review, of revision 3 (reviewers G, S, and A; `review-history.md`, revision 4), found that parts of decisions 9, 10, 12, 13, and 15 do not hold as written. Each question names the decision it would amend. The owner answered O16, O18, and O19 on 2026-12-02 (decisions 16 to 18); O17 stays open, and `change.md` is written on its recommended option.
-
-- **O17. Where the token-model rebuild lands (amends decision 13; A-M5, G-M5, G-M4).** The 0167 copy of `tests/formal/tokens` was never committed and the 0168 fixes were never modelled, so the rebuild that 0196.S1 owns under decision 13 is new modelling that can produce counterexamples. "Formal models first" wants the runs before the design is decided, review 1 Q8 placed the rebuild after review 3, and about 22 base runs in series take several hours under the workstation lock.
-  - (a) Move the rebuild to a change of its own, the pre-existing token-model debt, linked from review 1 Q8, 0142, and 0149. Record the owner's exception that 0196 is decided before those runs, because removing an operation only removes behaviors; a counterexample in a rule 0196 touches reopens 0196. 0196.S1 keeps the playground's removal from the rebuilt Alloy model and from the TLA+ model.
-  - (b) Keep the rebuild in 0196.S1 and return 0196 to `Draft` until 0196.S1 reports.
-
-  Under either option the rerun list is completed as "WP-8" of `change.md` states. **Recommendation: (a).** The debt does not come from the playground, and one place owns it. Blocks: 0196.S1 and the staged "Validation owed" items of 0142 and 0149.
+The second adversarial review, of revision 3 (reviewers G, S, and A; `review-history.md`, revision 4), found that parts of decisions 9, 10, 12, 13, and 15 do not hold as written. Each question names the decision it would amend. The owner answered O16 to O19 on 2026-12-02 (decisions 16 to 19). No decision is open.
 
 ## Decisions
 
@@ -30,6 +24,7 @@ The second adversarial review, of revision 3 (reviewers G, S, and A; `review-his
 16. **v1 states only the removal for browser clients (O16, 2026-12-02; amends decisions 9, 10, and 15).** Option (a), in the owner's words "O16: ok": 0196.S3 is cut back to the removal. §15.1 **Browser clients.** states only what holds in v1: Lenny offers no browser client and no server-side cap for one; a browser application holds an identity provider's token with the user's authority; the deployer does not register a browser application under the REST client `auth.oidc.clientId`. The design of decisions 9, 10, and 15 moves into design notes of the post-v1 backlog item, with every defect the second review found, so the change that takes it up starts from them. Rejected: keeping the statements with staged 0138 edits (b), and keeping them with the limits stated (c).
 17. **A removed-section stub for §27 (O18, 2026-12-02; amends decision 12).** Option (a), in the owner's words "O18: ok": 0196.S3 adds a removed-section form to "Successor stubs" in `spec/conventions.md` and to `specshift ref stub`, which names the change that removed the content and lists no successor, and writes it at §27.1, §27.2, and §27.4 to §27.10; §27, §27.3, and §27.3.1 become moved stubs naming `BROWSER`. Rejected: a removal record with no stub text (b).
 18. **v1 onboarding through the CLI waits for a working `lenny up` (O19, 2026-12-02).** Option (a), in the owner's words "O19: ok": the onboarding pages of 0196.S2 depend on the change that fixes the `lenny up` defects (review 6 question S1, not yet framed), recorded as a stated condition until that change exists; 0196.S2 adds `lenny runtime describe <name>`, which prints the options schema; and the TypeScript and Python client SDK gaps are listed under "Issues to file". Rejected: keeping 0196.S2 as revision 3 stated it with the gap under "Limits" (b).
+19. **The token-model rebuild is a change of its own (O17, 2026-12-02; amends decision 13).** Option (a), in the owner's words "O17: ok", after the owner asked to "elaborate": the rebuild of `tests/formal/tokens` to the token rules as built moves to [0198](../0198-token-model-rebuild/change.md), which review 1's question Q8, 0142, 0149, 0195, and this change link to; each adds or removes its own rules on top of the rebuilt model. The owner's exception to "Formal models first": this change is decided before those runs, because removing an operation only removes behaviors; a counterexample in a rule this change touches reopens it. 0196.S1 depends on 0198.S1 and removes the playground from the rebuilt Alloy model and from `tests/formal/tokenconcurrency`. Rejected: keeping the rebuild in 0196.S1 and returning this change to `Draft` until it reports (b).
 
 ### Settled open decisions O1 to O15
 
@@ -150,4 +145,8 @@ Recommendation: (a). The gap does not come from the removal, and its fix touches
   - (b) Keep 0196.S2 as revision 3 states it and record the gap under "Limits".
 
   **Recommendation: (a).** The quickstart is the onboarding path that replaces the playground, so it is written against a `lenny up` that works. Blocks: 0196.S2.
+- **O17. Where the token-model rebuild lands (amends decision 13; A-M5, G-M5, G-M4).** The 0167 copy of `tests/formal/tokens` was never committed and the 0168 fixes were never modelled, so the rebuild that 0196.S1 owns under decision 13 is new modelling that can produce counterexamples. "Formal models first" wants the runs before the design is decided, review 1 Q8 placed the rebuild after review 3, and about 22 base runs in series take several hours under the workstation lock.
+  - (a) Move the rebuild to a change of its own, the pre-existing token-model debt, linked from review 1 Q8, 0142, and 0149. Record the owner's exception that 0196 is decided before those runs, because removing an operation only removes behaviors; a counterexample in a rule 0196 touches reopens 0196. 0196.S1 keeps the playground's removal from the rebuilt Alloy model and from the TLA+ model.
+  - (b) Keep the rebuild in 0196.S1 and return 0196 to `Draft` until 0196.S1 reports.
 
+  Under either option the rerun list is completed as "WP-8" of `change.md` states. **Recommendation: (a).** The debt does not come from the playground, and one place owns it. Blocks: 0196.S1 and the staged "Validation owed" items of 0142 and 0149.
