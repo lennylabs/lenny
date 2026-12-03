@@ -1664,3 +1664,17 @@ The round-2 reviews of revision 3 found edits in Parts 1 to 4 that still assume 
    Reason: LR-6 (O25 (c)), sub-choice B1 (i).
 
 12. **Validation owed.** Under O25 (c), the runs of `auditchain`, `tokens`, `tokenconcurrency`, `erasuretombstones`, and the new `restorecatchup` that "Validation owed" in `steps.md` lists are owed before O25 is recorded as decided, and each model's README gains the source rows of revision 6.
+
+# Part 7: the edits of the owner's answers of 2026-12-02
+
+These entries stage the edits that decisions 25 to 29 and the answer to O29 need in other changes. Under the owner's instruction of 2026-12-02, "don't make edits to changes other than 0195 yet. Just stage them in 0195 itself", they are applied to no other file. The new change [0197](../../0197-deployer-operations-guide/change.md) is created, which the owner allowed the same day. Each entry names the file, the place by heading and quoted text, and the edit.
+
+1. **0138 REST-only client API.** `change.md`, the paragraph that begins `**Eligibility and capability tags [design].**`, after its sentence that ends `from which a registration's \`scopesSupported\` is checked.`, insert:
+   `Under [\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) LR-11 (O29), every authenticated client operation carries \`x-lenny-scope\`, whether or not it is eligible, and the gateway's scope check covers the client routes; eligibility stays the separate tag \`x-lenny-adapter-eligible\`.`
+   Reason: O29 as answered on 2026-12-02. The scope values of the operations R1 to R19 add follow the client scope catalogue that 0195.S1 writes.
+2. **0149 Tenant scoping and identity.** `change.md`, the table row that begins `| Platform-managed role row | A user's role, which overrides the token's roles. |`, replace that cell's text with:
+   `A user's role, which overrides the token's roles, and an optional \`scopeCeiling\` that bounds every token the user presents ([\`0195-retire-lenny-ops\`](../0195-retire-lenny-ops/change.md) LR-11).`
+   Reason: O29 as answered on 2026-12-02; the ceiling is a field of the row this change defines.
+3. **0194 Single-region deployments.** Under decision 26, SR-5's artifact-replication half leaves with 0195.S7. In the 0194 entries of Part 4 and Part 5, every replacement text that keeps the artifact replication ("the artifact replication half stands", "the step keeps the artifact replication", "and the artifact-store replication target", "the artifact-store replication writes to the target the operator configures", "the posture reports the artifact replication acknowledgement alone", and the row that keeps **ArtifactStore Backup**, **Runtime residency preflight**, and **Cross-region replication audit**) reads instead that the deployer's artifact-store replicas are copies declared under `platform.backupCopies.region` (0195 decision 25), that SR-5 holds no runtime residency preflight and no replication audit events, and that 0194.S4 keeps no artifact replication. Reason: decisions 25 and 26.
+4. **The v1 program.** `changes/programs/v1.md`, `members`: add `0197-deployer-operations-guide` beside 0195 when the records step that applies "Edits to other changes" adds 0195. Reason: decision 27.
+

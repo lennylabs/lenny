@@ -9,10 +9,10 @@ A step is ready when every step it depends on has landed and its change is not `
 | State | Steps |
 | :-- | --: |
 | Ready | 6 |
-| Waiting on decisions | 61 |
+| Waiting on decisions | 60 |
 | Blocked | 193 |
 | Landed | 42 |
-| Cancelled | 6 |
+| Cancelled | 8 |
 
 ## Program v1
 
@@ -111,7 +111,6 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0194.S3](0194-single-region-deployments/steps.md#0194s3-platform-tenant-audit-events-without-region-routing) | Platform-tenant audit events without region routing | Waiting on decisions | 0194 is `Draft` |
 | [0195.S10](0195-retire-lenny-ops/steps.md#0195s10-drift-in-lenny-ctl) | Drift in lenny-ctl | Waiting on decisions | 0195 is `Draft` |
 | [0195.S11](0195-retire-lenny-ops/steps.md#0195s11-the-mcp-management-server-leaves-the-core) | The MCP management server leaves the core | Waiting on decisions | 0195 is `Draft` |
-| [0195.S13](0195-retire-lenny-ops/steps.md#0195s13-stop-gap-for-backups-and-restore) | Stop-gap for backups and restore | Waiting on decisions | 0195 is `Draft` |
 | [0195.S2](0195-retire-lenny-ops/steps.md#0195s2-operability-reads-on-the-gateway) | Operability reads on the gateway | Waiting on decisions | 0195 is `Draft` |
 | [0195.S3](0195-retire-lenny-ops/steps.md#0195s3-operational-events-on-the-gateway) | Operational events on the gateway | Waiting on decisions | 0195 is `Draft` |
 | [0195.S4](0195-retire-lenny-ops/steps.md#0195s4-remediation-locks-and-escalations-on-the-gateway) | Remediation locks and escalations on the gateway | Waiting on decisions | 0195 is `Draft` |
@@ -308,10 +307,10 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0194.S6](0194-single-region-deployments/steps.md#0194s6-zones-and-tenant-moves) | Zones and tenant moves | Blocked | 0194.S1 |
 | [0195.S1](0195-retire-lenny-ops/steps.md#0195s1-agent-callers-are-service-accounts) | Agent callers are service accounts | Blocked | 0143.S1, 0149.S2 |
 | [0195.S12](0195-retire-lenny-ops/steps.md#0195s12-retire-the-lenny-ops-deployment) | Retire the lenny-ops Deployment | Blocked | 0195.S2, 0195.S3, 0195.S4, 0195.S5, 0195.S7, 0195.S8, 0195.S9, 0195.S10, 0195.S11 |
-| [0195.S14](0195-retire-lenny-ops/steps.md#0195s14-deployer-operations-guide-and-templates) | Deployer operations guide and templates | Blocked | 0195.S7, 0195.S8, 0195.S9 |
 | [0195.S5](0195-retire-lenny-ops/steps.md#0195s5-operational-webhooks-on-one-engine) | Operational webhooks on one engine | Blocked | 0138.S3, 0195.S3 |
 | [0195.S7](0195-retire-lenny-ops/steps.md#0195s7-lennys-backup-pipeline-leaves) | Lenny's backup pipeline leaves | Blocked | 0195.S8 |
 | [0196.S3](0196-playground-out-of-core/steps.md#0196s3-removal-of-the-playground) | Removal of the playground | Blocked | 0196.S1, 0196.S2 |
+| [0197.S1](0197-deployer-operations-guide/steps.md#0197s1-deployer-operations-guide-and-templates) | Deployer operations guide and templates | Blocked | 0195.S7, 0195.S8, 0195.S9 |
 | [0117.S14](0117-gateway-package-layout/steps.md#0117s14-session-row-package) | Session row package | Landed |  |
 | [0175.S1](0175-session-lifecycle-model/steps.md#0175s1-review-and-model-of-the-session-lifecycle) | Review and model of the session lifecycle | Landed |  |
 | [0175.S2](0175-session-lifecycle-model/steps.md#0175s2-the-paused-subtree-redesign-in-the-records-and-the-model) | The paused-subtree redesign in the records and the model | Landed |  |
@@ -347,6 +346,8 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0177.S5](0177-shared-upload-token-keys/steps.md#0177s5-a-horizon-on-the-forced-rotation-refusal) | A horizon on the forced-rotation refusal | Cancelled |  |
 | [0178.S5](0178-idempotency-keys-by-principal/steps.md#0178s5-self-rotation-in-the-client-sdk-and-cli) | Self-rotation in the client SDK and CLI | Cancelled |  |
 | [0178.S6](0178-idempotency-keys-by-principal/steps.md#0178s6-the-lenny-ops-idempotency-records) | The `lenny-ops` idempotency records | Cancelled |  |
+| [0195.S13](0195-retire-lenny-ops/steps.md#0195s13-stop-gap-for-backups-and-restore) | Stop-gap for backups and restore | Cancelled |  |
+| [0195.S14](0195-retire-lenny-ops/steps.md#0195s14-deployer-operations-guide-and-templates) | Deployer operations guide and templates | Cancelled |  |
 
 ## Changes
 
@@ -412,5 +413,6 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0192](0192-postgres-through-the-transaction-pooler/change.md) | Postgres through the transaction-mode pooler | `Draft` | 0 of 3 | 5 |
 | [0193](0193-wiring-reachability-gates/change.md) | Wiring reachability gates | `Draft` | 0 of 4 | 5 |
 | [0194](0194-single-region-deployments/change.md) | Single-region deployments | `Draft` | 0 of 6 | 0 |
-| [0195](0195-retire-lenny-ops/change.md) | Retire lenny-ops | `Draft` | 0 of 14 | 11 |
+| [0195](0195-retire-lenny-ops/change.md) | Retire lenny-ops | `Draft` | 0 of 14 | 2 |
 | [0196](0196-playground-out-of-core/change.md) | Move the web playground out of Lenny | `Draft` | 0 of 3 | 4 |
+| [0197](0197-deployer-operations-guide/change.md) | Deployer operations guide and templates | `Draft` | 0 of 1 | 0 |
