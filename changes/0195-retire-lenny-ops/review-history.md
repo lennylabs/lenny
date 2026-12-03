@@ -96,3 +96,36 @@
 - 2026-12-02, revision 10, the owner's answers of 2026-12-02 to O22 to O24, O26 to O31, and B17. Decisions 22 to 29 record O22, O23, O24 (b), O26, O27 (b), O28, O30, and O31. Under decision 27, LR-16's guide and templates and step 0195.S14 move to the new change 0197, and LR-16 keeps the list of the deployer's jobs. Under decision 26, §25.11 **ArtifactStore Backup** and Lenny's artifact replication leave with 0195.S7; the check of 2026-12-02 filed BACKUP-I2 and ERASE-I39. Under decision 28, LR-9 names the placement audit's status ConfigMap. Under decision 29, 0195.S13 is cancelled. B17: user erasures wait for the sweep. O29 is answered in a generic form (scopes on every route and minted token, an optional ceiling on any account, no escalation through account management), recorded as decided after the `tokens` run; an adversarial review of option (a) preceded it. Part 7 stages the edits to 0138, 0149, 0194, and the v1 program.
 - 2026-12-02, revision 10 (same revision). Under 0196 decision 19, the `tokens` runs owed for O25 and O29 start on the model that the new change 0198 rebuilds.
 - 2026-12-02, revision 10 (same revision). The owner scrapped change 0198 ("i don't want to model the current model. scrap 0198 and let's move on to the next step"): "Validation owed" now rewrites `tests/formal/tokens` to the end state of the decided designs, without the playground and with O25's and O29's rules, in place of a rebuild to the rules as built.
+- 2026-12-03, revision 11, formal model runs. The runs of "Validation owed" for O25 (c) and O29 ran on 2026-12-02 and 2026-12-03 under the workstation rules: `restorecatchup` (new) found 6 counterexamples (D1 to D6) and 6 design gaps; `auditchain` found 6 counterexamples (RW1 to RW6), 4 open questions, and 4 cases of the definition of `AnchoredByReceipt` (D1 to D4), which are no restore defect; `erasuretombstones`, through the new module `ErasureCatchup.tla` against change 0170 as written, found 8 counterexamples (K1 to K8) and 5 ambiguities; `tokenconcurrency` found 4 counterexamples (T1 to T4) and the acceptance window; and `tokens`, rewritten to the end state of the decided designs, found 3 counterexamples (U1, S1, and S2) and 2 open readings, and applied 2 defaults. "Validation owed" in `steps.md` records the runs and the configurations owed on the owner's other machine. No design text changes and no decision is settled; the counterexamples are open sub-choices in `decisions.md`, each with its recommendation first:
+  - B18: step 8 waits for the processes running at step 1 and lists the journal again (D1).
+  - B19: step 5 skips by time written, with the outbox insert after the subject's lock and the replay's lock before its skip check (D2 and D6).
+  - B20: step 2 records the bootstrap credential's identifier before the mint and patches the Secret with a precondition (D3).
+  - B21: every decision transaction reads `catchup_in_progress` (D4).
+  - B22: the running check remembers the identifiers at H (D5).
+  - B23: the readings of the catch-up that the model took are written into the design.
+  - B24: the new epoch is one above the restored epoch and the missing entries' epochs (RW1).
+  - B25: phase 3 also reads the missing hold entries (RW2).
+  - B26: the window check reads rows and receipts in one snapshot (RW3).
+  - B27: document appends before the running check, and refuse an append below the replica's last written sequence number (RW4).
+  - B28: document the heartbeat window, and write a heartbeat at the leader's startup and shutdown (RW5).
+  - B29: the erasure entry lists the redacted positions, and the replay redacts them (RW6); ERASE-I40 filed for the gap without a rewind.
+  - B30: the epoch is hashed, and receipts carry and are located by the epoch.
+  - B31: a rewind of the audit database alone runs the whole catch-up.
+  - B32: the payload of `gdpr.backup_reconcile_completed` carries the catch-up's identifiers.
+  - B33: step 4 leaves out the partitions of users with a missing erasure, restriction, or tenant deletion, and step 8 rebuilds them (K1, K2, and K8).
+  - B34: `WAIT` with retry after the replay's Redis deletion (K3).
+  - B35: keep the replay's Redis deletion and document the returning user's lost spend (K4 and K5).
+  - B36: the larger-of rule runs inside the Redis script (K6 and K7).
+  - B37: the readings of the budget replay are written into the design.
+  - B38: state the acceptance window of a verifier as a limit.
+  - B39: step (1a) of every mint reads `tokens_not_before` (T1).
+  - B40: the startup check loads `tokens_not_before` in the read that finds no catch-up, and a verifier keeps the larger value (T2 and T3).
+  - B41: the allowance covers the largest drift of any minting clock, and §13.3 bounds every component (T4).
+  - B42: `tokens_not_before` covers upstream ID tokens (U1).
+  - B43: the two defaults the `tokens` model applied.
+  - C1: the gateway also intersects an impersonation bearer with the impersonator's current ceiling (S1).
+  - C2: the no-escalation rule covers row deletion (S2).
+  - C3: a row may carry a ceiling without a role.
+  - C4: the Token Service issues the intersection with the ceiling.
+  - C5: the issued token's account's ceiling applies on an exchange.
+  Issues filed: AUDIT-I35 (the definition of `AnchoredByReceipt`) and ERASE-I40 (rows dead-lettered after an erasure keep their personal data). RW3 is not filed, because the window check's separate reads give a false break only under a rewind with a running Lenny, which B26 owns.

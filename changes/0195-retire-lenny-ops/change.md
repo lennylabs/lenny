@@ -1,6 +1,6 @@
 # Retire lenny-ops
 
-Status: `Draft`, revision 10, 2026-12-02.
+Status: `Draft`, revision 11, 2026-12-03.
 
 ## Problem
 
@@ -398,7 +398,7 @@ A decision route does not depend on the journal bucket; only the write of its en
 
 #### Formal models
 
-The `auditchain` model treats a restore as a database-administrator action. Before O25 is recorded as decided, the models gain the rules this design changes and run their configurations under the workstation rules, as "Validation owed" in `steps.md` lists: `auditchain` the rewind, `platform.rewind_detected`, the epoch, and the erasure replay; `tokens` and `tokenconcurrency` `tokens_not_before`; and `erasuretombstones` the Redis handling of step 4 and the replayed erasure. A new model, `restorecatchup` **[design]**, checks the catch-up itself: two replicas taking over the Lease while one pauses, a catch-up killed at each step, replicas publishing during it, and a running check that fires during it. Its invariants are that no entry is applied twice or skipped, that no replayed entry overrides a newer decision on the same subject, that no component serves while `catchup_in_progress` is set, that a stale owner's write never commits, and that one bootstrap credential is valid when the catch-up finishes.
+The `auditchain` model treats a restore as a database-administrator action. Before O25 is recorded as decided, the models gain the rules this design changes and run their configurations under the workstation rules, as "Validation owed" in `steps.md` lists: `auditchain` the rewind, `platform.rewind_detected`, the epoch, and the erasure replay; `tokens` and `tokenconcurrency` `tokens_not_before`; and `erasuretombstones` the Redis handling of step 4 and the replayed erasure. A new model, `restorecatchup` **[design]**, checks the catch-up itself: two replicas taking over the Lease while one pauses, a catch-up killed at each step, replicas publishing during it, and a running check that fires during it. Its invariants are that no entry is applied twice or skipped, that no replayed entry overrides a newer decision on the same subject, that no component serves while `catchup_in_progress` is set, that a stale owner's write never commits, and that one bootstrap credential is valid when the catch-up finishes. The runs of 2026-12-02 and 2026-12-03, which "Validation owed" in `steps.md` records, found counterexamples that are open as sub-choices B18 to B43 of O25 and C1 to C5 of O29 in `decisions.md`; the design above stays as revision 10 wrote it until the owner answers them.
 
 #### Compared with O25 (a)
 
