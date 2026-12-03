@@ -2,7 +2,7 @@
 
 ## Validation owed
 
-- **The token models.** "Formal models first" in `.claude/rules/working-practices.md` requires the models that describe the rules this change edits to match the design before its code is written. Under decision 19, which amends decision 13, the rebuild of `tests/formal/tokens` to the token rules as built moves to [0198](../0198-token-model-rebuild/change.md), and 0196.S1 removes the playground from the rebuilt model and from `tests/formal/tokenconcurrency`, as "WP-8" in `change.md` states. Owed runs of 0196.S1, each under the workstation lock with the defaults of the model's `run.sh` (8 workers, 12 GB of heap for TLC) and stopped at one hour:
+- **The token models.** "Formal models first" in `.claude/rules/working-practices.md` requires the models that describe the rules this change edits to match the design before its code is written. Under decision 19 as amended, `tests/formal/tokens` is rewritten to the end state of the decided designs, without the playground, in 0195's "Validation owed", where the Alloy checks of "WP-8" run; 0196.S1 removes the playground from `tests/formal/tokenconcurrency`, as "WP-8" in `change.md` states. Owed runs of 0196.S1, each under the workstation lock with the defaults of the model's `run.sh` (8 workers, 12 GB of heap for TLC) and stopped at one hour:
   - `tests/formal/tokens`, on the rebuilt model without the playground: the checks, scenarios, and witnesses that "WP-8" lists, with the reason it gives for each it leaves out. The large-scope `L_` commands are listed for the owner's other machine.
   - `tests/formal/tokenconcurrency`: `cascade_issuance`, `fullrevoke`, and `free` under the variant `TF`, with every invariant and property each configuration lists except `ImpersonationEndedOrInWindow`, whose counterexample decision 10 of change 0168 settled.
   - The step's digest names each run with its command or configuration, its scope or distinct states, its time, and its verdict. Removing an operation removes behaviors, so these runs confirm properties; a counterexample in a rule this change touches reopens this change with an open decision.
@@ -15,9 +15,9 @@
 - status: Planned
 - aliases: [WP-8]
 - lanes: [code]
-- depends-on: [0198.S1]
+- depends-on: []
 
-"WP-8" of `change.md`. Under decision 19, which amends decision 13, the step starts once 0198.S1 has landed the model rebuilt to the token rules as built. On the rebuilt model the playground's kind, operation, predicate, ceiling, edge, clauses, properties, commands, and witness leave the model and its README, and the step writes any `_edge` command of "WP-8" that the rebuild did not. In `tests/formal/tokenconcurrency`, `Pg(s)`, the `"pg"` kind, and the playground choices of `cascade_issuance`, `fullrevoke`, and `FreeOps` leave the PlusCal algorithm, the translation is regenerated and committed, and the README and the comments of `cascade_issuance.cfg` and `fullrevoke.cfg` drop the playground mint; this part needs no rebuild, because the model describes the built rules under `TF`. The runs of "Validation owed" follow. The step changes no product code and no specification text.
+"WP-8" of `change.md`. Under decision 19 as amended, the end-state rewrite of `tests/formal/tokens` in 0195's "Validation owed" leaves the playground's kind, operation, predicate, ceiling, edge, clauses, properties, commands, and witness out of the model and its README; this step confirms their absence. In `tests/formal/tokenconcurrency`, `Pg(s)`, the `"pg"` kind, and the playground choices of `cascade_issuance`, `fullrevoke`, and `FreeOps` leave the PlusCal algorithm, the translation is regenerated and committed, and the README and the comments of `cascade_issuance.cfg` and `fullrevoke.cfg` drop the playground mint; this part needs no rebuild, because the model describes the built rules under `TF`. The runs of "Validation owed" follow. The step changes no product code and no specification text.
 
 ### 0196.S2 Onboarding through the CLI
 - status: Planned

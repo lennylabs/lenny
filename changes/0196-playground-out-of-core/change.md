@@ -1,6 +1,6 @@
 # Move the web playground out of Lenny
 
-Status: `Decided`, revision 6, 2026-12-02. Program: [v1](../programs/v1.md), proposed.
+Status: `Decided`, revision 7, 2026-12-02. Program: [v1](../programs/v1.md), proposed.
 
 ## Problem
 
@@ -28,7 +28,7 @@ It leaves out:
 - The browser login of 0149 TS-6, which stays in 0149 for the sign-in proof of an identity source and the account-link start page of [`0151-user-credential-delivery`](../0151-user-credential-delivery/change.md) UC-2 and [`0123-connector-authorization-and-external-memory`](../0123-connector-authorization-and-external-memory/change.md) CA-0.
 - `lenny-ops`. [`0195-retire-lenny-ops`](../0195-retire-lenny-ops/change.md) proposes to retire it. Rule 7 of §25.4 **Authentication** (`lenny-ops` refuses every playground token) is removed by this change, and 0195 removes that part of §25.4; whichever change lands second has nothing of rule 7 left to remove.
 - The spelling disagreement between the scope domains of §25.1 and §15.1 (AUTHZ-I1), which stays with AZ-3 of review 3 (decision 14). This change removes only the domains `runtimes` and `pools`.
-- The rebuild of `tests/formal/tokens` to the token rules as built, which decision 19 moves to [0198](../0198-token-model-rebuild/change.md).
+- The rewrite of `tests/formal/tokens`, which decision 19 as amended places in 0195's "Validation owed": the model is written to the end state of the decided designs, without the playground.
 - The defects of `lenny up` that the review 6 spike found, on which the onboarding pages of 0196.S2 depend (O19).
 - The meaning of `exchange_type: lease_issue` in `token.exchanged`, which the Token Service keys on the `session_capability` type today. This change removes the branch keyed on the removed type, and "Issues to file" records the question.
 
@@ -216,7 +216,7 @@ Decisions 9, 10, and 15 designed a capped browser client for v1. The second revi
 
 Under decision 7, this is a new change of the v1 program. Its steps run in this order, each on its own branch, and the system works after each:
 
-1. **0196.S1** removes the playground from the formal models and reruns them ("WP-8"), once 0198.S1 has landed the rebuilt `tests/formal/tokens` (decision 19).
+1. **0196.S1** removes the playground from the formal models and reruns them ("WP-8"), and confirms the playground's absence from the end-state token model that 0195's "Validation owed" writes (decision 19 as amended).
 2. **0196.S2** adds `lenny runtime describe` and `--options` to the CLI and moves the quickstart and the tutorials to the CLI while the playground still exists, so no page points at a removed route and no purpose of §27.1 that the CLI can serve is left without a path. Under O19 (a) its onboarding pages wait for the change that fixes the `lenny up` defects of the review 6 spike, whose question S1 is not yet framed; until that change exists, the dependency is a stated condition of 0196.S2 with no `depends-on` edge.
 3. **0196.S3** removes the playground with the token rules that existed to contain its bearer: the specification first, then the gateway, chart, preflight, and token code with their tests, then the operator page, the tour, and the pages that name the playground bearer. One step carries both, so that the specification never names a bearer whose mint it has removed, or the reverse. A split into a removal of the UI, routes, and chart and a removal of the token rules was weighed and declined for that reason (A-M7).
 
@@ -232,9 +232,9 @@ Rule 7 of §25.4 **Authentication** and `cmd/lenny-ops/revocation.go` `playgroun
 
 "Formal models first" in `.claude/rules/working-practices.md` applies, because the removal edits rules that `tests/formal/tokens` and `tests/formal/tokenconcurrency` describe. Removing an operation removes behaviors, so a safety property that held before holds after, and the playground's removal from a model that matches the rules is a confirmation.
 
-**The rebuild is a change of its own (decision 19, amending decision 13).** The committed Alloy model still holds the rules of change 0164, as its README states. The rules as built are those of change 0167 with the rotation edge of 0164 decision 10, and of archived change 0168 ([`changes/archive/2026-11-24-0168-token-fixes/`](../archive/2026-11-24-0168-token-fixes/change.md)): F1 (TOKX-I22), TOKX-I20, F2 (TOKX-I19), and FM-16, landed in the specification commits `f0dcf5b8a` and `268d73131`. The 0167 copy of the model was never committed and the 0168 fixes were never modelled, so the rebuild is new modelling that can find counterexamples, and about 22 base runs in series take several hours under the workstation lock. The rebuild is a debt that exists without this change: review 1's question Q8 (a) asks for it before 0142 and 0149, after review 3. Under decision 19 it moves to [0198](../0198-token-model-rebuild/change.md), to which review 1 Q8, 0142, and 0149 link, with upstream ID-token roots and Lenny-issued roots as separate kinds. The owner's exception recorded by decision 19 lets this change be decided before those runs, because removing an operation only removes behaviors; a counterexample the rebuild finds in a rule this change touches reopens this change.
+**The token model is rewritten to the end state (decision 19 as amended on 2026-12-02, amending decision 13).** The owner rejected a rebuild to the rules as built and cancelled change 0198; 0195's "Validation owed" rewrites the model to the end state of the decided designs, without the playground, and runs the Alloy checks below there. The paragraphs that follow record the analysis of the rules as built that preceded that answer. The committed Alloy model still holds the rules of change 0164, as its README states. The rules as built are those of change 0167 with the rotation edge of 0164 decision 10, and of archived change 0168 ([`changes/archive/2026-11-24-0168-token-fixes/`](../archive/2026-11-24-0168-token-fixes/change.md)): F1 (TOKX-I22), TOKX-I20, F2 (TOKX-I19), and FM-16, landed in the specification commits `f0dcf5b8a` and `268d73131`. The 0167 copy of the model was never committed and the 0168 fixes were never modelled, so the rebuild is new modelling that can find counterexamples, and about 22 base runs in series take several hours under the workstation lock. The rebuild is a debt that exists without this change: review 1's question Q8 (a) asks for it before 0142 and 0149, after review 3. Under decision 19 it moves to [0198](../archive/2026-12-02-0198-token-model-rebuild/change.md), to which review 1 Q8, 0142, and 0149 link, with upstream ID-token roots and Lenny-issued roots as separate kinds. The owner's exception recorded by decision 19 lets this change be decided before those runs, because removing an operation only removes behaviors; a counterexample the rebuild finds in a rule this change touches reopens this change.
 
-**What 0196.S1 does to `tests/formal/tokens` (Alloy)**, on the rebuilt model, once that change's step has landed. The model loses:
+**What leaves `tests/formal/tokens` (Alloy).** The end-state model that 0195's "Validation owed" writes has none of the following, which the committed model holds:
 
 - the kind `PgMint`, the function `PG`, the operation `OpPg` and its line in the step relation, the predicate `pgMint`, the ceiling `Allowed`, and the intersection helper that only `pgMint` uses;
 - the playground clauses of the other predicates: the caller checks `c not in PG` in `exchange`, `childMint`, `revokeReq`, `impersonate`, and `fullRevoke`, the `s not in PG + IMP` and `no (s + a) & (PG + IMP)` source checks, and the `PgMint` exclusions of the depth properties;
@@ -621,8 +621,8 @@ Item 8 edits the "Verifier registry" paragraph whose list of check sites 0195 al
 
 28. `steps.md`, "Validation owed", a new last item.
    - Current: none.
-   - Replacement: "- **The token model before the rules this change edits (review 1 Q8).** The change that rebuilds `tests/formal/tokens` to the token rules as built, [0198](../0198-token-model-rebuild/change.md), lands its model before 0149.S3 (groups on Lenny-issued tokens) and 0149.S6 (`tokens_not_before`) edit rules the model describes; each of those steps starts from that model, under \"Formal models first\" in `.claude/rules/working-practices.md`."
-   - Reason: O17 (a) of 0196, which amends decision 13, moves the rebuild to a change of its own and records it in one place, which review 1 Q8 (a) also asks for before 0142 and 0149. The change is 0198, created on 2026-12-02.
+   - Replacement: "- **The token model before the rules this change edits (review 1 Q8).** The rewrite of `tests/formal/tokens` to the end state of the decided designs (0195 \"Validation owed\", 0196 decision 19) lands its model before 0149.S3 (groups on Lenny-issued tokens) and 0149.S6 (`tokens_not_before`) edit rules the model describes; each of those steps starts from that model, under \"Formal models first\" in `.claude/rules/working-practices.md`."
+   - Reason: O17 (a) of 0196, which amends decision 13, moves the rebuild to a change of its own and records it in one place, which review 1 Q8 (a) also asks for before 0142 and 0149. The rewrite to the end state takes the place of change 0198, which the owner cancelled on 2026-12-02.
 
 No edit, with reason: "Current state" row "The playground login uses the verifier chain" describes the tree before the program; "Terms" row on PKCE, nonce, and `state` defines terms the shared login uses; "Residual risks" **Unproven.** and "Security properties" name the browser login path, which stays; `review-history.md` records past revisions.
 

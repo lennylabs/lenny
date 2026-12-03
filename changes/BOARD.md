@@ -8,9 +8,9 @@ A step is ready when every step it depends on has landed and its change is not `
 
 | State | Steps |
 | :-- | --: |
-| Ready | 6 |
-| Waiting on decisions | 60 |
-| Blocked | 194 |
+| Ready | 7 |
+| Waiting on decisions | 59 |
+| Blocked | 193 |
 | Landed | 42 |
 | Cancelled | 8 |
 
@@ -57,6 +57,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0137.S4](0137-pod-lifecycle-controller/steps.md#0137s4-pool-and-runtime-name-rule) | Pool and runtime name rule | Ready |  |
 | [0156.S1](0156-store-conformance-and-router-contracts/steps.md#0156s1-conformance-suite-pattern-and-router-contracts) | Conformance suite pattern and router contracts | Ready |  |
 | [0180.S4](0180-audit-chain-model/steps.md#0180s4-the-stored-hash-on-the-ocsf-wire-and-in-the-raw-canonical-output) | The stored hash on the OCSF wire and in the raw-canonical output | Ready |  |
+| [0196.S1](0196-playground-out-of-core/steps.md#0196s1-token-models-without-the-playground) | Token models without the playground | Ready |  |
 | [0196.S2](0196-playground-out-of-core/steps.md#0196s2-onboarding-through-the-cli) | Onboarding through the CLI | Ready |  |
 | [0119.S1](0119-agent-runtimes-only/steps.md#0119s1-removal-of-type-mcp) | Removal of type: mcp | Waiting on decisions | 0119 is `Draft` |
 | [0120.S1](0120-anthropic-messages-api/steps.md#0120s1-conversation-input) | Conversation input | Waiting on decisions | 0120 is `Draft` |
@@ -117,7 +118,6 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0195.S6](0195-retire-lenny-ops/steps.md#0195s6-the-billing-sinks-signature) | The billing sink's signature | Waiting on decisions | 0195 is `Draft` |
 | [0195.S8](0195-retire-lenny-ops/steps.md#0195s8-restore-as-a-lenny-ctl-procedure) | Restore as a lenny-ctl procedure | Waiting on decisions | 0195 is `Draft` |
 | [0195.S9](0195-retire-lenny-ops/steps.md#0195s9-upgrades-with-helm-or-a-gitops-tool) | Upgrades with Helm or a GitOps tool | Waiting on decisions | 0195 is `Draft` |
-| [0198.S1](0198-token-model-rebuild/steps.md#0198s1-rebuild-the-token-rules-model) | Rebuild the token rules model | Waiting on decisions | 0198 is `Draft` |
 | [0118.S1](0118-agent-pod-layout/steps.md#0118s1-removal-of-the-embedded-deployment-model) | Removal of the embedded deployment model | Blocked | 0119.S1, 0119.S2, 0131.S9 |
 | [0118.S2](0118-agent-pod-layout/steps.md#0118s2-removal-of-pre-launched-runtimes) | Removal of pre-launched runtimes | Blocked | 0118.S1 |
 | [0118.S3](0118-agent-pod-layout/steps.md#0118s3-renames-and-acknowledgesharedpod) | Renames and acknowledgeSharedPod | Blocked | 0119.S2 |
@@ -309,7 +309,6 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0195.S12](0195-retire-lenny-ops/steps.md#0195s12-retire-the-lenny-ops-deployment) | Retire the lenny-ops Deployment | Blocked | 0195.S2, 0195.S3, 0195.S4, 0195.S5, 0195.S7, 0195.S8, 0195.S9, 0195.S10, 0195.S11 |
 | [0195.S5](0195-retire-lenny-ops/steps.md#0195s5-operational-webhooks-on-one-engine) | Operational webhooks on one engine | Blocked | 0138.S3, 0195.S3 |
 | [0195.S7](0195-retire-lenny-ops/steps.md#0195s7-lennys-backup-pipeline-leaves) | Lenny's backup pipeline leaves | Blocked | 0195.S8 |
-| [0196.S1](0196-playground-out-of-core/steps.md#0196s1-token-models-without-the-playground) | Token models without the playground | Blocked | 0198.S1 |
 | [0196.S3](0196-playground-out-of-core/steps.md#0196s3-removal-of-the-playground) | Removal of the playground | Blocked | 0196.S1, 0196.S2 |
 | [0197.S1](0197-deployer-operations-guide/steps.md#0197s1-deployer-operations-guide-and-templates) | Deployer operations guide and templates | Blocked | 0195.S7, 0195.S8, 0195.S9 |
 | [0117.S14](0117-gateway-package-layout/steps.md#0117s14-session-row-package) | Session row package | Landed |  |
@@ -417,4 +416,3 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0195](0195-retire-lenny-ops/change.md) | Retire lenny-ops | `Draft` | 0 of 14 | 2 |
 | [0196](0196-playground-out-of-core/change.md) | Move the web playground out of Lenny | `Decided` | 0 of 3 | 0 |
 | [0197](0197-deployer-operations-guide/change.md) | Deployer operations guide and templates | `Draft` | 0 of 1 | 0 |
-| [0198](0198-token-model-rebuild/change.md) | Rebuild of the token rules model | `Draft` | 0 of 1 | 0 |

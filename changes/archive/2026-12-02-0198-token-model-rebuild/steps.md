@@ -7,7 +7,7 @@
 ## Steps
 
 ### 0198.S1 Rebuild the token rules model
-- status: Planned
+- status: Cancelled
 - aliases: [TM-1, TM-2]
 - lanes: [code]
 - depends-on: []
