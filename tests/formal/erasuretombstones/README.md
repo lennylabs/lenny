@@ -2,6 +2,8 @@
 
 `ErasureTombstones.tla` is a TLA+ model of candidate B of the proposal "Erasure of quota and budget data: tombstones and one cleanup pass", which answers EW-20 (`issues/ERASE/ERASE-I27-writers-recreate-session-budget-after-erasure-step-16.md`) and EW-23 (`issues/ERASE/ERASE-I23-restore-row-lock-released-with-the-postgres-session.md`). The owner asked for the model before deciding the design. The model checks the guarantee that the proposal states under "Guarantee and bound" for user erasure, and the same mechanism for budget deletion and tenant deletion. Its constants select revision 2, 3, 4, or 4.1 of the proposal, and the variants that the review of revision 2, the section "For the model" of revision 3, and the review of revision 4 ask about.
 
+`ErasureCatchup.tla`, in the same directory, models the budget data of an erased user across the restore catch-up of change 0195, option (c) of O25, against change 0170 as written, which holds no Redis tombstone. "Restore catch-up (`ErasureCatchup.tla`)" at the end of this README states why it is a separate module, and its configurations are the files named `cu_*.cfg`.
+
 The model is a design check. No tier of `lenny-test` runs it, and no Go test reads it. A change that adopts the design, or edits a rule the model describes, updates the model and reruns it, as "Formal models first" in `.claude/rules/working-practices.md` states.
 
 ## Sources the model was read against
@@ -353,3 +355,121 @@ The following configurations were not run to completion on the owner's workstati
 | `r3_budget_small` | Its counterexample, F5, was found on 2026-11-30 by a run of an earlier version of this module whose orphan scan deleted the orphan key alone, on a configuration with a last instant of 9, a Redis loss, and a retention of 5 ticks (171,064,332 distinct states when it stopped at the violation, 16 min 55 s). The final module's scan does not reach the hash that the flush after the retirement writes until its next run, so the counterexample stands, and the run was not repeated (`.claude/rules/working-practices.md`, "The owner's workstation"). |
 
 Before the runs above, a version of the module with a `Drop` action and two replicas in every configuration reached 42,758,943 distinct states with 17,973,088 on the queue in 16 minutes on `r2_h1` without finishing, and a version of `r3_tenant_small` with a last instant of 8 and a Redis loss reached 266,561,944 distinct states in 38 minutes; both were stopped, and the committed configurations are smaller. A first liveness run (`r3_live_user_small`) failed because the clock bound ended the behavior while revision 3's wait for the replicas' lists was still running; `JobCompletes` now names that case, as "Properties" states.
+
+## Restore catch-up (`ErasureCatchup.tla`)
+
+### Why a separate module
+
+"Validation owed" in `changes/0195-retire-lenny-ops/steps.md` asks this model to gain the counter rebuild of the restore catch-up of O25 (c) and the replayed erasure, and to rerun the configurations that check the write filter and the cleanup pass. `ErasureTombstones.tla` models candidate B, which change 0170 adopts only when the owner settles BE-1 as (b). On 2026-12-02 BE-1 is open on the M3 readiness decision page, no change records it, and `changes/0170-budgets/decisions.md` holds no tombstone, filter, or cleanup pass. 0170 as written fences each writer instead: the fences of "BG-9" **User erasure.** (BGR-15 to BGR-18) read the user's `processing_restricted` flag and completed erasure jobs on the Postgres primary, and the rebuild of **A Redis loss.** takes the larger of the checkpoint and the durable records. The revision-6 entry of `changes/0195-retire-lenny-ops/review-history.md` ("Found while revising") records the same.
+
+`ErasureTombstones.tla` cannot represent that design. Its writers are filtered by a list of tombstones and bounded by a write deadline, its cleanup pass waits for a horizon, and it has no user row, no restriction flag, no job row, and no row lock. `ErasureCatchup.tla` therefore models the catch-up against 0170 as written. The configurations of `ErasureTombstones.tla` were not rerun, because that module is unchanged. `run.sh` checks a configuration whose name starts with `cu_` against `ErasureCatchup.tla`, and every other configuration against `ErasureTombstones.tla`.
+
+If BE-1 is settled as (b), the catch-up maps onto behaviors `ErasureTombstones.tla` already checks. The restored checkpoint is the committed row that `Init` holds (`pg = TRUE`). Step 4's rebuild is a writer that reads that row and writes the user's key before the replayed tombstone commits (`Read` and `SendRedis` before `BeginTombstone`), and its write carries the write deadline as every budget write does. The replayed erasure is the job from `"pre"`. The writers wait during the catch-up, which removes behaviors and adds none. The one new case is spend of the returning user that Redis already holds when the replay starts, which the replayed cleanup pass deletes. That is the cost that `cu_fresh` below finds under 0170 as written.
+
+### Sources
+
+| Source | Revision |
+| :-- | :-- |
+| `changes/0195-retire-lenny-ops/change.md`, "LR-6 proposed revision (O25 (c)): catch-up at startup": "Who waits", "Catch-up" (fencing and steps 1 to 8), the table "Redis after a rewind", and "Formal models" | Revision 9, 2026-12-02 |
+| `changes/0195-retire-lenny-ops/steps.md`, "Validation owed" | 2026-12-02 |
+| `changes/0170-budgets/change.md`, "BG-9": **User erasure.** (the periodic checkpoint, the rebuild, the fail-open flush, the recovery sweep, and order), **A Redis loss.**, and BGR-10 and BGR-15 to BGR-18 | `main`, 2026-12-02 |
+| `spec/12_storage-architecture.md`, §12.4 **Quota counter reconciliation after fail-open:** and §12.8 **Lifecycle fence and drain.** (*Periodic writers.*) | `main`, 2026-12-02 |
+
+### What the module covers
+
+Postgres has been restored to a time T before the erasure of user u completed, and the journal holds the erasure's entry that the restored database lacks. Redis was not restored. It holds what it held when the deployer stopped Lenny, after the original erasure deleted u's counters. Two partitions are modelled: `"u"`, a partition that names u, whose content is a set of tags (`"old"`, data from before the erasure, and `"fresh"`, spend of the returning user after the erasure), and `"v"`, a partition of a user who is not erased, whose counter is a number. The restored database holds u's checkpoint (`pgu = {"old"}`) and v's checkpoint at T (1). Redis holds v's counter at the stop (2), one unit having been spent after T.
+
+| Action | Source | What it does |
+| :-- | :-- | :-- |
+| `Step4(p)` | Step 4 and "Redis after a rewind" | Sends the rebuild of partition `p` as the larger of the Redis value and the restored checkpoint, unless the fence of BGR-15, read on the restored database, holds for u. Under `SkipErased` it leaves u out. |
+| `Replay` | Steps 5 and 6 | Deletes u's budget rows (BGR-16), clears the flag, leaves a completed job row under `ReplayJobRow`, and deletes u's Redis counters on the primary under `ReplayRedis`. |
+| `WaitDone` | (option) | Under `CatchupWait`, returns once the replica has applied the deletion. A Redis loss or failover while it waits sends the catch-up back to the replay. |
+| `Finish` | Step 8 | Sends the rebuild of u's counter under the fence, and finishes the catch-up. |
+| `Deliver`, `Replicate`, `RedisLoss`, `RedisFailover` | Redis | A command runs on the primary, which replicates its effect. A loss empties every copy. A failover promotes the replica with what it has applied. |
+| `ChargeV` | Writers | A charge to v, after the catch-up, or during it from a writer that a skipped step 1 left running (`OldPods`, sub-choice B13). |
+| `CheckpointU` | **The periodic checkpoint.** | Copies u's counter into Postgres after the catch-up unless the flag is set. Its job read compares the completion with the pass start minus the margin, so a replayed completion fences no later pass. |
+| `RebuildU` | **The rebuild.** | Rebuilds u's counter after the catch-up, after a Redis loss or on a reconcile, unless the flag is set or a completed job row exists. The period in which the erasure completed stays open in every behavior. |
+
+The constants select the design as written and the options below.
+
+| Constant | Design as written | Option |
+| :-- | :-- | :-- |
+| `SkipErased` | `FALSE` | `TRUE`: step 4 leaves out every partition that names a user whose erasure entry step 1 recorded as missing. |
+| `ReplayRedis` | `TRUE` ("the partitions of an erased user are deleted by the replay (step 6)") | `FALSE`: the replay deletes no Redis counter. |
+| `ReplayJobRow` | `FALSE` (the design does not say) | `TRUE`: the replay leaves a completed erasure job row. |
+| `CatchupWait` | `FALSE` (the design names no `WAIT`) | `TRUE`: `WAIT` after the replay's deletion. |
+| `Atomic` | `FALSE` (§12.4 writes `MAX(...)` as a value) | `TRUE`: the script that writes the counter takes the larger of the counter and the value it carries. |
+| `LateDelivery` | `TRUE` (0170 "Order": a command that reaches Redis after the client's timeout) | `FALSE`: every step waits for its replies. |
+| `OldPods` | `FALSE` (step 1 is done) | `TRUE`: a skipped step 1. |
+| `Leftover`, `Fresh`, `RestoredRestricted` | `FALSE` | Redis holds a leftover of u, or the returning user's spend, when Lenny stops; the restored database holds u's row with the flag set (T fell inside the erasure job). |
+
+### Abstractions
+
+- **Values.** u's data is a set of tags and v's counter a number up to `MaxSpend` (4). The larger of two tag sets is their union.
+- **A catch-up restart and a stale owner.** Each step is keyed to the rewind and idempotent, so a restart repeats an unfinished step, which the model's steps already allow. The fencing generation stops a stale owner's Postgres transactions, and its Redis commands are the commands in flight, which `LateDelivery` lets land at any later instant.
+- **Time.** The model has no clock. The fence's comparison with the pipeline wait margin is reduced to two cases: a completed job row fences the rebuild for the period, and it fences no periodic checkpoint after the catch-up.
+- **Writers of u after the catch-up** are the periodic checkpoint and the rebuild. The returning user's charges after the catch-up are left out, because nothing deletes them after the catch-up.
+- **Bounds.** `MaxNet` = 2, `MaxLog` = 3 (`LogBound`, a state constraint, as in `ErasureTombstones.tla`), and at most one Redis loss and one Redis failover.
+
+### Properties
+
+| Name | Property |
+| :-- | :-- |
+| C1 `CatchupClean` | When the catch-up finishes, no datum of u from before the erasure is on the Redis primary, on the Redis replica, or in Postgres. |
+| C2 `CleanAfterCatchup` | After the catch-up, no such datum is in any store or in a Redis command in flight. |
+| C3 `FenceHolds` | No periodic checkpoint and no rebuild after the catch-up writes u's data from before the erasure: the fences of BGR-15 still refuse it. |
+| C4 `NoSpendLost` | Unless a Redis fault lost spend, v's counter is at least the spend Lenny accepted: the larger-of rule keeps the spend after T. |
+| C5 `FreshKept` | (cost) No step of the catch-up deletes or overwrites the returning user's spend. |
+| L1 `CatchupFinishes` | The catch-up finishes, under weak fairness of its steps, `Deliver`, and `Replicate`. |
+
+### Results of 2026-12-02
+
+TLC `v1.7.4` (SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`), Java 21 (Temurin 21.0.13.1), 8 workers, a 12 GB heap, and `TLC_NODEADLOCK=1`, one configuration at a time under the workstation lock. The time is the wall time of the run, the JVM's start included. A run that found a violation stopped there, and its state count is the count at that point. Every configuration has at most one Redis loss and one Redis failover unless its row says "no fault", and the design as written has late commands and no `WAIT`.
+
+| Configuration | Constants changed from the design as written | Distinct states | Time | Verdict |
+| :-- | :-- | --: | --: | :-- |
+| `cu_design_wait` | `WAIT`, no late command | 1,305 | 2 s | Holds C1 to C4 |
+| `cu_live` | as `cu_design_wait`, `LiveSpec` | 1,305 | 1 s | Holds L1 |
+| `cu_design_nowait` | no late command | 213 | 1 s | Fails C1 (K1) |
+| `cu_design_late` | `WAIT`; no fault | 94 | 1 s | Fails C2 (K2) |
+| `cu_skip_nowait` | `SkipErased`, `Atomic` | 1,980 | 1 s | Holds C1 to C4 |
+| `cu_skip_leftover_nowait` | as `cu_skip_nowait`, `Leftover` | 79 | 1 s | Fails C1 (K3) |
+| `cu_skip_leftover_wait` | as `cu_skip_leftover_nowait`, `WAIT` | 1,968 | 1 s | Holds C1 to C4 |
+| `cu_fresh` | as `cu_design_wait`, `Fresh` | 121 | 1 s | Fails C5 (K4) |
+| `cu_fresh`, C1 to C4 only | as `cu_design_wait`, `Fresh` | 2,149 | 1 s | Holds C1 to C4 |
+| `cu_fresh_keep` | `Fresh`, `SkipErased`, no Redis deletion in the replay, `Atomic` | 10,780 | 2 s | Holds C1 to C5 |
+| `cu_keep_leftover` | as `cu_fresh_keep`, `Leftover` and no `Fresh` | 90 | 1 s | Fails C1 (K5) |
+| `cu_oldpods` | as `cu_design_wait`, `OldPods`; no fault | 96 | 0 s | Fails C4 (K6) |
+| `cu_oldpods_atomic` | as `cu_oldpods`, `Atomic` | 290 | 1 s | Holds C1 to C4 |
+| `cu_late_v` | `SkipErased`, `WAIT`; no fault | 122 | 1 s | Fails C4 (K7) |
+| `cu_restricted` | `RestoredRestricted`, no late command | 1,230 | 1 s | Holds C1 to C4 |
+| `cu_jobrow_nowait` | `ReplayJobRow`, no late command; C3 only | 339 | 1 s | Fails C3 (K8) |
+
+### Counterexamples
+
+- **K1. The replica keeps the counter that step 4 rebuilt** (`cu_design_nowait`). Step 4 reads u's checkpoint in the restored database, whose fence finds neither the flag nor a completed job, and writes u's counter, which the replica applies. The replay deletes the counter on the primary, and the catch-up finishes before the replica applies the deletion. A failover then promotes the replica, and u's pre-erasure counter is back after the catch-up. 0170 has no orphan scan for a partition of a budget that still exists, so the counter stays until its period closes, or for the budget's life when the budget has no schedule.
+- **K2. A late command of step 4** (`cu_design_late`). Step 4's write of u's counter reaches Redis after the replay deleted it, as 0170 "Order" allows for a command past the client's timeout. `WAIT` does not prevent it.
+- **K3. A leftover and no `WAIT`** (`cu_skip_leftover_nowait`). With step 4 leaving u out, Redis can still hold a leftover of u that the original erasure's stated limits allow. The replay deletes it on the primary, and a failover restores it from the replica.
+- **K4. The returning user's spend** (`cu_fresh`). Redis holds spend of the returning user, recorded after the erasure and after T. The replay deletes u's counter and the spend with it, and the Postgres records of that spend were lost with the rewind. The user's per-user limits then count from zero in that period. 0170 "Cost" accepts a cost of this kind for a returning user after a Redis loss; every restore that replays the erasure makes it certain.
+- **K5. A replay that deletes nothing in Redis** (`cu_keep_leftover`). Keeping the returning user's spend (C5) leaves a leftover of the original erasure in place. No option of this model keeps both, because a counter does not tell data from before the erasure from data after it.
+- **K6. A skipped step 1 and the larger-of written as a value** (`cu_oldpods`). Step 4 reads v's counter (2) and sends the larger of it and the checkpoint as a value. A writer left running charges v (3), and the write then lands and sets 2. One unit of spend after T is lost.
+- **K7. A late write of v** (`cu_late_v`). The same write lands after the catch-up and after a new charge, and lowers the counter.
+- **K8. A completed job row does not fence the periodic checkpoint** (`cu_jobrow_nowait`). After K1's failover, the periodic checkpoint copies the restored counter into `budget_checkpoints`, because its job read compares the completion with the pass start minus the margin. The rebuild's fence holds through the period.
+
+### Options
+
+The recommendation is first in each list.
+
+- **K1 and K2 (step 4 writes an erased user's counter).** (a) Step 4 leaves out every partition that names a user whose erasure, restriction, or tenant deletion is among the missing entries, and step 8 rebuilds those partitions after the replay under the fence (`cu_skip_nowait` holds with late commands and no `WAIT`). (b) Keep step 4, add `WAIT` after the replay's Redis deletion, and state K2 as a limit beside 0170's limit for a late command (`cu_design_wait` holds without late commands). (c) Run the replay before step 4, which conflicts with the table's rule that the billing stream drains before any other step writes.
+- **K3 (a leftover restored by a failover).** (a) `WAIT` after the replay's Redis deletion, with the step repeated when `WAIT` fails (`cu_skip_leftover_wait` holds). On a backend without `WAIT` the leftover stays until a later deletion, as issue ERASE-I34 records for erasure itself. (b) State it as a limit.
+- **K4 and K5 (the returning user's spend against a leftover).** (a) Keep the replay's Redis deletion, and state the loss of the returning user's spend in the documentation and in 0170 "Cost", because 0170's verification states that no counter of the user remains. (b) Make the replay leave Redis alone and rely on the original erasure's Redis deletion, which Redis kept through the rewind. A leftover of the original erasure then stays (K5). (c) Tag each counter with its creation time, as BE-14 (d) of the erasure redesign does.
+- **K6 and K7 (the larger-of rule).** (a) Compute the larger-of inside the script that writes the counter, for step 4, step 8, and the §12.4 restore (`cu_oldpods_atomic` and `cu_skip_nowait` hold). (b) Keep the value write, and state that a skipped step 1 and a late command can lower a counter.
+- **K8.** Option (a) of K1 removes it, because no failover can restore a counter that step 4 never wrote. With option (b) of K1, the replay could leave the completed job row with the catch-up's time as its completion, so the periodic checkpoint's fence holds for one margin after it, which does not cover a later failover.
+
+### Ambiguities in the sources
+
+- Whether step 4's larger-of is computed in Redis or written as a value. §12.4 writes `MAX(postgres_checkpoint, in_memory_counter)` as the authoritative value, and the model's design default follows it.
+- Whether the replay of a completed erasure leaves a completed job row, and with which completion time. 0195 says only that it is "replayed with the idempotent `DeleteByUser`".
+- Whether the replayed erasure runs 0170's verification. A verification at the replay would not find K1, which happens after it.
+- Step 8 rebuilds "the counters of step 4 that depend on the replay" without naming them. The model rebuilds u's.
+- A reset or an adjustment of a counter after T. The larger-of keeps the larger value from before the reset, so the restore undoes the reset and over-counts. Over-counting loses no spend, and the model leaves it out.

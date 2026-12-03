@@ -7,7 +7,8 @@
 # Usage: tests/formal/erasuretombstones/run.sh <path-to-tla2tools.jar> <output-dir> <configuration|all> [property ...]
 #
 # <configuration> names a configuration file <configuration>.cfg in this
-# directory; "all" runs every configuration in this directory in turn. With
+# directory. A configuration whose name starts with cu_ checks
+# ErasureCatchup.tla; every other configuration checks ErasureTombstones.tla; "all" runs every configuration in this directory in turn. With
 # no property named, TLC checks the invariants and properties the
 # configuration lists; with properties named, it checks only those. TLC also
 # reports a deadlock, a state before the last instant in which no step is
@@ -97,7 +98,7 @@ fi
 # The temporal properties of the module; every other name is an invariant.
 is_property() {
   case $1 in
-    JobCompletes) return 0 ;;
+    JobCompletes | CatchupFinishes) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -111,6 +112,10 @@ run_one() {
     exit 2
   fi
   cfg="$out/$name.cfg"
+  case $name in
+    cu_*) module=ErasureCatchup ;;
+    *) module=ErasureTombstones ;;
+  esac
 
   # The effective configuration: the configuration's constants, and either
   # the listed checks or the ones named on the command line.
@@ -129,6 +134,7 @@ run_one() {
     echo "tlc_release=v1.7.4"
     echo "jar_sha256=$sum"
     echo "configuration=$name"
+    echo "module=$module"
     echo "checks=${*:-all listed in $name.cfg}"
     echo "workers=${TLC_WORKERS:-8}"
     echo "lncheck=${TLC_LNCHECK:-default}"
@@ -146,12 +152,12 @@ run_one() {
 
   script="set -eu
 mkdir -p /tmp/run
-cp /model/ErasureTombstones.tla /tmp/run/
+cp /model/$module.tla /tmp/run/
 cp /out/$name.cfg /tmp/run/$name.cfg
 cd /tmp/run
 java -XX:+UseParallelGC -Xmx${TLC_HEAP:-12g} -cp /tla/tla2tools.jar tlc2.TLC \
   -workers ${TLC_WORKERS:-8} -cleanup $deadlock $lncheck \
-  -metadir /tmp/run/states -config $name.cfg ErasureTombstones.tla \
+  -metadir /tmp/run/states -config $name.cfg $module.tla \
   > /out/$name.log 2>&1 || true
 tail -n 3 /out/$name.log"
 
@@ -164,11 +170,11 @@ tail -n 3 /out/$name.log"
     trap 'rm -rf "$work"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    cp "$here/ErasureTombstones.tla" "$work/"
+    cp "$here/$module.tla" "$work/"
     cp "$out/$name.cfg" "$work/$name.cfg"
     (cd "$work" && "$java" -XX:+UseParallelGC -Xmx${TLC_HEAP:-12g} -cp "$jar_dir/$jar_name" tlc2.TLC \
       -workers ${TLC_WORKERS:-8} -cleanup $deadlock $lncheck \
-      -metadir "$work/states" -config "$name.cfg" ErasureTombstones.tla > "$out/$name.log" 2>&1) || true
+      -metadir "$work/states" -config "$name.cfg" "$module.tla" > "$out/$name.log" 2>&1) || true
     rm -rf "$work"
     tail -n 3 "$out/$name.log"
     echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$out/$name.receipt"
