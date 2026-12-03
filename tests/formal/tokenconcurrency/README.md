@@ -28,7 +28,8 @@ The constant `Variant` selects the rule set:
 | Impersonation end | `EBegin` to `ECommit` | `EndImpersonation` | None. |
 | Full revoke | `FLevel` to `FActCommit` | The invalidation level's `UPDATE users`, committed first; then step 5, `RevokeBySubject` and `RevokeImpersonationsByActor` (`userTokenRevoker` in `cmd/lenny-gateway/user_revocation.go`) | The walk also starts from the child rows whose `act_sub` is the user (TF-3); `FSubAdv` takes the advisory lock before the snapshot (TF-6). |
 | Deadlock detector and failures | `Det` | Postgres | None. |
-| Event bus and replicas | `Bus` | `revocationPublisher` in `cmd/lenny-token-service/server.go`, the `Cache` of `pkg/credential/revocation`, and the 30-second rehydration in `cmd/lenny-gateway/billing_security_workers.go` | None. |
+| Event bus and replicas | `Bus` | `revocationPublisher` in `cmd/lenny-token-service/server.go`, the `Cache` of `pkg/credential/revocation`, and the 30-second rehydration in `cmd/lenny-gateway/billing_security_workers.go` | None. In the scenarios with a catch-up (below), a rehydration also reads `tokens_not_before`, the startup check loads it before a replica reports ready, and the running check takes a ready replica down while `catchup_in_progress` is set. |
+| Catch-up leader | `CURecord` to `CUFinish` | None: the design of change 0195, "LR-6 proposed revision (O25 (c)): catch-up at startup", which no code builds yet | Not variant-specific. See "tokens_not_before" below. |
 
 A request starts only when its client holds every token it presents: a token of the initial state, or a token an earlier request in the behavior was issued. A request whose tokens span tenants is refused, as tenant-scope enforcement refuses it, and the model does not check the role a revocation request needs, because each scenario presents only callers that the authorization accepts.
 
@@ -46,7 +47,18 @@ A request starts only when its client holds every token it presents: a token of 
 - **Time.** The model has no clock. Expiry, the trailing hour of the rehydration read, the propagation latency target, the 5-second `statement_timeout` under which `auditstore.AcquireLockInTx` takes the advisory lock (`audit.lock.acquireTimeoutMs`), the statement timeout of the cascade and the full revoke's walk (TF-8), and timeouts are left out, so a wait that only a timeout ends is reported as a wait that does not end. A cascade that reaches its statement timeout revokes nothing, which the model's failure of a transaction covers.
 - **Depth.** `issued_tokens` carries no depth in the model, and no exchange is refused for its depth (TF-8). The scenarios' chains are at most three links long.
 - **Audit rows other than `token.exchanged`.** The rejection audit row, `token.revoked`, `admin.impersonation_started`, and `cross_tenant_read` are written outside the transactions the model describes, and are left out.
-- **Revocation cache.** A replica's cache holds `jti` values. A rehydration is a read of every committed revoked row, then a swap that keeps the events delivered during the read, as `Cache.Rehydrate` does. It runs whenever the cache lacks a committed revocation, which stands for the 30-second ticker. A restart empties the cache, and the replica validates nothing until its first rehydration.
+- **Revocation cache.** A replica's cache holds `jti` values. A rehydration is a read of every committed revoked row, then a swap that keeps the events delivered during the read, as `Cache.Rehydrate` does. It runs whenever the cache lacks a committed revocation, or, with a catch-up, whenever the replica's `tokens_not_before` differs from the committed one, which stands for the 30-second ticker. A restart empties the cache, and the replica validates nothing until its first rehydration.
+
+### tokens_not_before
+
+Change 0195, "LR-6 proposed revision (O25 (c)): catch-up at startup", catch-up step 2 and the **Fencing.** paragraph, defines a deployment-wide `tokens_not_before`, stored in Postgres, whose new value is the larger of the old and the new. Every verifier loads it before it reports ready and at every rehydration of its revocation cache (§13.3 **Authoritative durability for revocation.**), and refuses a token whose `iat` is at or before `tokens_not_before` plus the clock-skew allowance, and a token without `iat`. The catch-up sets it, waits until it plus the allowance has passed, and mints a new bootstrap admin credential. `steps.md` of change 0195, "Validation owed", asks this model to check it across replicas.
+
+- **Scenarios.** `cache` runs a catch-up beside its cascade and rotation. The `tnb` scenarios have the same requests and replicas, a token `Z` without `iat`, and a request starts only after a ready replica, chosen freely, accepts every token it presents. A replica stands for any verifier: a gateway replica, the LLM Proxy subsystem, or a Token Service replica. `tnb_noload`, `tnb_fix`, and `tnb_skew` change one rule each, as the module's comment states.
+- **Catch-up.** One leader runs one catch-up: step 1 sets `catchup_in_progress`, step 2 sets `tokens_not_before` from the leader's clock, waits, and mints the bootstrap credential in process with the same clock (§10.2 **Signing topology**), and step 8 clears `catchup_in_progress`. Steps 3 to 7 write no token and are left out. The fencing generation, a takeover by another leader, and a catch-up killed at a step are left to the `restorecatchup` model of change 0195, so the larger-of rule is exercised by one write.
+- **Readiness.** A replica is ready once it has rehydrated and its startup check has found no catch-up in progress; the startup check loads `tokens_not_before` in the same read. While `catchup_in_progress` is set, a ready replica's running check may take it down at any step, and it restarts with an empty cache. The model does not bound the running check by time, so a replica may also stay ready through the whole catch-up, as one whose 30-second check does not fall inside a short catch-up does.
+- **Time.** `now` is the true time, from 1. In the `tnb` scenarios each clock reads `now` plus an offset in `-ClockDrift..ClockDrift` (1), so two clocks differ by at most 2; the allowance is 2. The leader's offset is fixed for the behavior, and each mint by a Token Service replica draws its own. In `cache` every clock reads `now`. The initial tokens carry `iat` 1, the largest a clock gives at time 0. True time advances only at the catch-up's wait, in one step to the first time the leader's clock is past `tokens_not_before` plus the allowance; a mint at a time inside the wait would carry a smaller `iat`, so leaving those times out hides no violation of the properties below. A Token Service mint takes `iat` when it commits, which stands for the signature after the commit.
+- **Bounds.** The `tnb` scenarios lose no event and restart no replica outside the running check; `cache` keeps its lost event and its restart.
+- **Properties.** "Withdrawn" names the tokens issued at or before the commit of `tokens_not_before` and every held token without `iat`. Acceptance by a replica is a state predicate: the replica is ready, its cache lacks the token, and the `tokens_not_before` it loaded does not refuse it.
 
 ## Differences between the code and the text
 
@@ -63,7 +75,11 @@ Each configuration races the operations of one ordering of the Scope of change 0
 | `cascade_rotation.cfg` | 2 | The worked example of change 0169: alice revokes L with C while bob rotates L. |
 | `cascade_issuance.cfg` | 3 | A cascade on L while bob rotates L, and a third request narrows L, mints a playground bearer from L, or mints a child with the rotated token as `actor_token`. |
 | `rotation.cfg` | 3 | Two rotations of L and a child mint with L as `actor_token`, with one abort. |
-| `cache.cfg` | 2 | A cascade and a rotation, with two replicas, one lost event, and one restart. |
+| `cache.cfg` | 2 | A cascade and a rotation, with two replicas, one lost event, one restart, and a catch-up that sets `tokens_not_before`. |
+| `tnb.cfg` | 2 | The requests and replicas of `cache`, each request verified at a ready replica, and a token without `iat`. |
+| `tnb_noload.cfg` | 2 | `tnb` with `tokens_not_before` loaded only at a rehydration. |
+| `tnb_fix.cfg` | 2 | `tnb` with step (1a) of a mint reading `tokens_not_before`, and the minted `iat` taken before that read. |
+| `tnb_skew.cfg` | 2 | `tnb` with an allowance of 1, half the largest pairwise drift. |
 | `mutual.cfg` | 3 | Two requests that revoke each other's caller token, and a self-revocation or a rotation of one caller. |
 | `impersonation.cfg` | 3 | alice revokes her bearer A with D while impersonations start from A in globex and in acme, or A rotates. |
 | `fullrevoke.cfg` | 3 | A full revoke of alice while bob narrows K, a child of alice's A, or mints a child with A as `actor_token`, and alice rotates A, mints a playground bearer from A, or starts an impersonation from A. |
@@ -72,7 +88,7 @@ Each configuration races the operations of one ordering of the Scope of change 0
 | `f1_i20.cfg` | 2 | A request whose caller I is an impersonation bearer that the lineage of its root B started, and a revocation of I. |
 | `free.cfg` | 2 | Each process chooses any operation over three initial tokens and the two the processes mint. |
 
-The bounds are those of decision 5: 2 tenants, 2 users per tenant, at most 3 request processes, at most 6 tokens, 1 abort per behavior, and 3 cascade attempts. `nested_step` and `f1_i20` let a client retry a request once after a `500`. `cache` has 2 replicas.
+The bounds are those of decision 5: 2 tenants, 2 users per tenant, at most 3 request processes, at most 6 tokens, 1 abort per behavior, and 3 cascade attempts. `nested_step` and `f1_i20` let a client retry a request once after a `500`. `cache` and the `tnb` scenarios have 2 replicas and one catch-up.
 
 ## Running it
 
@@ -106,6 +122,7 @@ Each property of change 0169 ("Properties" in its `change.md`) is one or more in
 | C8 | `NoUndetectedWait`, `NoSelfWait`, `RequestsTerminate` | The wait-for graph holds no cycle through an outer transaction's wait for its nested one, and no transaction waits for a lock its own outer or nested transaction holds. Under `TF` the impersonation start is the only request with a nested transaction. |
 | C9 | `CallerAcceptedOnlyFromOwnStep`, `NoSessionEndedByRevokedCaller`, `F1RootRevoked`, `RetryCompletesStep` | A revoked caller is accepted only when the same request revoked it; no transaction of a step that ends a session commits while another request's revocation of the caller is committed; a request whose own step revokes its caller revokes its root; a failed step leaves no revocation by the request in its tenant. |
 | C10 | `StepWithoutAll`, `NestedWritesOnlyNamedRows` | No transaction of a recursive-revocation request runs under `__all__`, and the step's updates under another tenant's context write only impersonation rows linked to the request's tenant and subtree in a tenant that a start record in the request's tenant names. |
+| C11 | `TnbEnforcedAfterLoad`, `WithdrawnAcceptedOnlyInWindow`, `NoReadyDuringCatchup`, `BootstrapAccepted`, `NoWithdrawnLineage`, `WindowClosedAtFinish` | A replica that has loaded the committed `tokens_not_before` accepts no withdrawn token; a replica accepts a withdrawn token only while it has stayed ready since before `tokens_not_before` committed and has not installed a rehydration whose read followed the commit; no replica becomes ready while `catchup_in_progress` is set; `tokens_not_before` does not refuse the bootstrap credential; no token that `tokens_not_before` leaves valid was minted from a withdrawn token; once the catch-up finishes, no replica accepts a withdrawn token. Change 0195 states the first four; the last two are checks of what the design leaves open. |
 
 ## Results
 
