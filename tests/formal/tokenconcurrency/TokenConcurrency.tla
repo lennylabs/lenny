@@ -13,8 +13,14 @@
 (* and "TF" is the locking design of revision 4 of change 0168, in which   *)
 (* the cascade and the full revoke's walk take the per-tenant advisory     *)
 (* lock.  "I13Lock" names the same rules as "TF" at revision 4.            *)
+(*                                                                         *)
+(* The scenarios "cache" and "tnb*" add the deployment-wide                *)
+(* tokens_not_before of the catch-up at startup (change 0195, "LR-6        *)
+(* proposed revision (O25 (c))", catch-up step 2): a catch-up process sets *)
+(* it while the replicas serve and rehydrate, and each replica loads it at *)
+(* every rehydration and at its startup check.                             *)
 (***************************************************************************)
-EXTENDS Naturals, FiniteSets, Sequences, TLC
+EXTENDS Integers, FiniteSets, Sequences, TLC
 
 CONSTANTS
   Variant,           \* "Main", "TF", or "I13Lock"
@@ -77,16 +83,53 @@ NProcs ==
   CASE Scenario \in {"cascade_issuance", "rotation", "mutual", "impersonation",
                      "fullrevoke", "nested_start"} -> 3
     [] Scenario \in {"cascade_rotation", "cache", "nested_step", "free"} -> 2
+    [] Scenario \in {"tnb", "tnb_noload", "tnb_fix", "tnb_skew"} -> 1
     [] Scenario = "f1_i20" -> 2
 
 Procs == 1..NProcs
 NewJ(p) == CASE p = 1 -> "N1" [] p = 2 -> "N2" [] p = 3 -> "N3"
 NewJtis == {NewJ(p) : p \in Procs}
 
+(***************************************************************************)
+(* tokens_not_before (change 0195, O25 (c), catch-up step 2).  "cache"     *)
+(* runs the catch-up beside its cascade and rotation.  The "tnb"           *)
+(* scenarios also verify each presented token at a replica before a        *)
+(* request starts, and hold a token without iat:                          *)
+(*   tnb         the rule as change 0195 states it;                        *)
+(*   tnb_noload  a replica loads tokens_not_before only at a rehydration,  *)
+(*               not at the startup check that lets it report ready;       *)
+(*   tnb_fix     step (1a) of a mint also reads tokens_not_before and      *)
+(*               refuses a withdrawn source, and the minted token's iat is *)
+(*               taken before that read; and a replica keeps the larger of *)
+(*               its value and the one a rehydration read (README,         *)
+(*               "tokens_not_before");                                     *)
+(*   tnb_skew    the allowance is half the largest pairwise clock drift.   *)
+(* Time: now is the true time.  In the tnb scenarios each clock reads now  *)
+(* plus an offset in -ClockDrift..ClockDrift, so two clocks differ by at   *)
+(* most 2*ClockDrift; in "cache" every clock reads now.  The catch-up      *)
+(* leader's offset oL is fixed; each mint by a Token Service replica draws *)
+(* its own.  Time advances only while the catch-up waits.                  *)
+(***************************************************************************)
+IsTnbScen == Scenario \in {"tnb", "tnb_noload", "tnb_fix", "tnb_skew"}
+Catchup == Scenario = "cache" \/ IsTnbScen
+VerifyAtStart == IsTnbScen
+LoadAtReady == Scenario /= "tnb_noload"
+MintReadsTnb == Scenario = "tnb_fix"
+MonotoneTnb == Scenario = "tnb_fix"
+ClockDrift == 1
+Allowance == IF Scenario = "tnb_skew" THEN 1 ELSE 2 * ClockDrift
+Offs == IF IsTnbScen THEN -ClockDrift..ClockDrift ELSE {0}
+BootJ == "BC"     \* the bootstrap admin credential the catch-up mints
+NoIat == IF IsTnbScen THEN {"Z"} ELSE {}
+Max2(a, b) == IF a >= b THEN a ELSE b
+
 InitRows ==
   CASE Scenario \in {"cascade_issuance", "cascade_rotation", "cache"} ->
          ("C" :> Row("acme", "alice", "", "", "", "")) @@
          ("L" :> Row("acme", "alice", "", "", "", ""))
+    [] IsTnbScen ->
+         ("L" :> Row("acme", "alice", "", "", "", "")) @@
+         ("Z" :> Row("acme", "bob", "", "", "", ""))
     [] Scenario = "rotation" ->
          ("L" :> Row("acme", "alice", "", "", "", "")) @@
          ("S" :> Row("acme", "bob", "", "", "", ""))
@@ -118,7 +161,7 @@ InitRows ==
          ("Ig" :> Row("globex", "carol", "", "alice", "acme", "A"))
 
 InitJtis == DOMAIN InitRows
-Jtis == InitJtis \cup NewJtis
+Jtis == InitJtis \cup NewJtis \cup (IF Catchup THEN {BootJ} ELSE {})
 \* Lockable resources: token rows, user rows, and the advisory lock per tenant.
 Res == Jtis \cup Users \cup Tenants
 
@@ -150,6 +193,7 @@ OpsTable ==
          << {Exch("L", "L", "", TRUE)}, {Exch("L", "L", "", TRUE)}, {Exch("L", "S", "L", FALSE)} >>
     [] Scenario = "cache" ->
          << {Rev("C", "L")}, {Exch("L", "L", "", TRUE)} >>
+    [] IsTnbScen -> << {Exch("L", "L", "", TRUE)} >>
     [] Scenario = "mutual" ->
          << {Rev("C1", "C2")}, {Rev("C2", "C1")}, {Rev("C1", "C1"), Exch("C2", "C2", "", TRUE)} >>
     [] Scenario = "impersonation" ->
@@ -170,7 +214,7 @@ OpsTable ==
 
 Ops(p) == OpsTable[p]
 
-Reps == IF Scenario = "cache" THEN {1, 2} ELSE {}
+Reps == IF Catchup THEN {1, 2} ELSE {}
 
 \* Start records of the initial impersonation rows (TF writes them in rule 1 (c)).
 InitStarts ==
@@ -245,7 +289,20 @@ variables
   sinceRead = [r \in Reps |-> {}],
   seen = [r \in Reps |-> {}],
   nLoss = 0,
-  nRestart = 0;
+  nRestart = 0,
+  \* tokens_not_before (-1 while unset), the catch-up, readiness, and iat.
+  now = 1,
+  oL \in Offs,
+  iat = [j \in Jtis |-> IF j \in InitJtis THEN ClockDrift ELSE 0],
+  tnb = -1,
+  tnbSeen = [r \in Reps |-> -1],
+  readTnb = [r \in Reps |-> -1],
+  ready = [r \in Reps |-> TRUE],
+  cip = FALSE,
+  cuDone = FALSE,
+  preTnb = {},
+  readyAtRecord = [r \in Reps |-> FALSE],
+  readyAtSet = [r \in Reps |-> FALSE];
 
 define
   T(p) == <<p, lvl[p]>>
@@ -275,6 +332,14 @@ define
     ELSE ex[r] \in {NoTx, t} /\ sh[r] \subseteq {t}
   CommittedRevoked == {j \in Jtis : tok[j].ex /\ tok[j].rev}
   AllReqDone == \A p \in Procs : finished[p]
+  \* A verifier that loaded t refuses j: a token without iat, or one whose
+  \* iat is at or before t plus the allowance (issued_before_restore).
+  TnbRefuses(t, j) == t >= 0 /\ (j \in NoIat \/ iat[j] <= t + Allowance)
+  Presented(p) == {op[p].caller, op[p].subj, op[p].actor, op[p].root, op[p].cb} \ {""}
+  \* A replica accepts j: it is ready, its cache lacks j, and the
+  \* tokens_not_before it loaded does not refuse j.
+  Accepts(r, j) == ready[r] /\ j \notin cache[r] /\ ~TnbRefuses(tnbSeen[r], j)
+  AcceptsAll(r, p) == \A j \in Presented(p) : Accepts(r, j)
 
   (*************************************************************************)
   (* The wait-for graph.  A lock edge t -> u: t waits for a lock u holds.  *)
@@ -411,29 +476,86 @@ Bus:
       with r \in Reps do
         cache[r] := {};
         up[r] := FALSE;
+        ready[r] := FALSE;
+        readyAtRecord[r] := FALSE;
+        readyAtSet[r] := FALSE;
         reading[r] := FALSE;
         seen[r] := {};
         nRestart := nRestart + 1;
       end with;
     or
-      with r \in {q \in Reps : ~reading[q] /\ (~up[q] \/ ~(CommittedRevoked \subseteq cache[q]))} do
+      \* The running check: a ready replica that reads catchup_in_progress
+      \* drops readiness and exits, and Kubernetes restarts it.
+      with r \in {q \in Reps : ready[q] /\ cip} do
+        cache[r] := {};
+        up[r] := FALSE;
+        ready[r] := FALSE;
+        readyAtRecord[r] := FALSE;
+        readyAtSet[r] := FALSE;
+        reading[r] := FALSE;
+        seen[r] := {};
+      end with;
+    or
+      \* A rehydration reads the committed revoked rows and tokens_not_before.
+      with r \in {q \in Reps : ~reading[q] /\ (~up[q] \/ ~(CommittedRevoked \subseteq cache[q]) \/ tnbSeen[q] /= tnb)} do
         reading[r] := TRUE;
         sinceRead[r] := {};
         readSet[r] := CommittedRevoked;
+        readTnb[r] := tnb;
       end with;
     or
       with r \in {q \in Reps : reading[q]} do
         cache[r] := readSet[r] \cup sinceRead[r];
         seen[r] := readSet[r];
+        \* tnb_fix: the replica keeps the larger of its value and the one read.
+        tnbSeen[r] := IF MonotoneTnb THEN Max2(tnbSeen[r], readTnb[r]) ELSE readTnb[r];
         reading[r] := FALSE;
         up[r] := TRUE;
       end with;
     or
-      await AllReqDone /\ inflight = {}
-            /\ \A r \in Reps : ~reading[r] /\ up[r] /\ cache[r] = CommittedRevoked;
+      \* The startup check: a replica that has rehydrated reports ready once
+      \* no catch-up is in progress, and loads tokens_not_before in that read.
+      with r \in {q \in Reps : up[q] /\ ~ready[q] /\ ~cip} do
+        ready[r] := TRUE;
+        if LoadAtReady then tnbSeen[r] := tnb; end if;
+      end with;
+    or
+      await AllReqDone /\ inflight = {} /\ cuDone
+            /\ \A r \in Reps : ~reading[r] /\ up[r] /\ ready[r] /\ cache[r] = CommittedRevoked /\ tnbSeen[r] = tnb;
       goto Done;
     end either;
   end while;
+end process;
+
+(***************************************************************************)
+(* The catch-up leader (change 0195, O25 (c)).  Step 1 sets                *)
+(* catchup_in_progress.  Step 2 sets tokens_not_before to the larger of    *)
+(* the old value and the leader's clock, waits until that clock is past    *)
+(* the value plus the allowance, and mints the bootstrap admin credential  *)
+(* in process with the same clock.  Step 8 clears catchup_in_progress.     *)
+(* Steps 3 to 7 write no token and are left out.  True time advances only  *)
+(* at the wait, in one step to the first time the leader's clock is past  *)
+(* tokens_not_before plus the allowance; a time inside the wait would give *)
+(* a mint a smaller iat, which no property needs.                         *)
+(***************************************************************************)
+fair process cu \in (IF Catchup THEN {102} ELSE {})
+begin
+CURecord:
+  cip := TRUE;
+  readyAtRecord := [r \in Reps |-> ready[r]];
+CUWithdraw:
+  tnb := Max2(tnb, now + oL);
+  preTnb := InitJtis \cup issued;
+  readyAtSet := [r \in Reps |-> ready[r]];
+CUWait:
+  now := Max2(now, tnb + Allowance + 1 - oL);
+CUMint:
+  tok[BootJ] := Row("", "lenny-admin", "", "", "", "");
+  iat[BootJ] := now + oL;
+  issued := issued \cup {BootJ};
+CUFinish:
+  cip := FALSE;
+  cuDone := TRUE;
 end process;
 
 (***************************************************************************)
@@ -442,11 +564,12 @@ end process;
 fair process req \in Procs
 variables
   ten = "", phase = "", attempts = 0, retries = 0, sAtt = 0,
-  snap = {}, cur = "", tgts = {}, curT = "", uq = <<>>;
+  snap = {}, cur = "", tgts = {}, curT = "", uq = <<>>, vrep = 0, myIat = 0;
 begin
 Start:
   \* A client presents only tokens it was issued.
-  await (\A j \in {op[self].caller, op[self].subj, op[self].actor, op[self].root, op[self].cb} : Avail(j))
+  await (/\ \A j \in {op[self].caller, op[self].subj, op[self].actor, op[self].root, op[self].cb} : Avail(j)
+         /\ (VerifyAtStart => \E r \in Reps : ready[r]))
         \/ (\E j \in {op[self].caller, op[self].subj, op[self].actor, op[self].root, op[self].cb} : NeverAvail(j));
   if \E j \in {op[self].caller, op[self].subj, op[self].actor, op[self].root, op[self].cb} : NeverAvail(j) then
     res[self] := "no_token";
@@ -455,22 +578,29 @@ Start:
     \* Tenant-scope enforcement refuses a request whose tokens span tenants.
     res[self] := "refused_tenant";
     finished[self] := TRUE; goto Done;
-  elsif op[self].kind \in {"exch", "pg"} then
-    ten := tok[op[self].subj].ten;
-    goto XBegin;
-  elsif op[self].kind = "rev" then
-    ten := tok[op[self].root].ten;
-    callerOf[self] := op[self].caller;
-    rootOf[self] := op[self].root;
-    tenOf[self] := tok[op[self].root].ten;
-    if IsTF then goto TOuter; else goto MSub; end if;
-  elsif op[self].kind = "imp" then
-    goto IChk;
-  elsif op[self].kind = "full" then
-    ten := UTen[op[self].user];
-    goto FLevel;
   else
-    goto EBegin;
+    \* tnb scenarios: a ready replica verifies every presented token.
+    with r \in (IF VerifyAtStart THEN {q \in Reps : ready[q]} ELSE {0}) do vrep := r; end with;
+    if VerifyAtStart /\ ~AcceptsAll(vrep, self) then
+      res[self] := "refused_token";
+      finished[self] := TRUE; goto Done;
+    elsif op[self].kind \in {"exch", "pg"} then
+      ten := tok[op[self].subj].ten;
+      goto XBegin;
+    elsif op[self].kind = "rev" then
+      ten := tok[op[self].root].ten;
+      callerOf[self] := op[self].caller;
+      rootOf[self] := op[self].root;
+      tenOf[self] := tok[op[self].root].ten;
+      if IsTF then goto TOuter; else goto MSub; end if;
+    elsif op[self].kind = "imp" then
+      goto IChk;
+    elsif op[self].kind = "full" then
+      ten := UTen[op[self].user];
+      goto FLevel;
+    else
+      goto EBegin;
+    end if;
   end if;
 
 \* ---- An exchange (RecordWithAudit, RecordWithRotationAudit) or a playground
@@ -491,7 +621,12 @@ X1a:
     Rollback(T(self)); res[self] := "refused_revoked"; finished[self] := TRUE; goto Done;
   elsif \E s \in {op[self].subj, op[self].actor} \ {""} : IsImp(V(T(self), s)) then
     Rollback(T(self)); res[self] := "refused_impersonation"; finished[self] := TRUE; goto Done;
+  elsif MintReadsTnb /\ \E s \in {op[self].subj, op[self].actor, op[self].caller} \ {""} : TnbRefuses(tnb, s) then
+    \* tnb_fix: step (1a) reads tokens_not_before and refuses a withdrawn source.
+    Rollback(T(self)); res[self] := "refused_withdrawn"; finished[self] := TRUE; goto Done;
   else
+    \* tnb_fix: the minted token's iat is taken before the read above.
+    with o \in (IF MintReadsTnb THEN Offs ELSE {0}) do myIat := now + o; end with;
     srcRevAtRead[self] := {s \in {op[self].subj, op[self].actor, op[self].caller} \ {""} : tok[s].ex /\ tok[s].rev};
     if IsTF /\ op[self].kind = "exch" then
       \* TF-4: the user rows of the subject, the actor, and the caller.
@@ -547,6 +682,10 @@ XCommit:
   else
     if op[self].rot then rotated := rotated \cup {<<self, op[self].subj>>}; end if;
     Commit(T(self));
+    \* The Token Service signs after the commit; its clock gives iat.
+    if MintReadsTnb then iat[NewJ(self)] := myIat;
+    else with o \in Offs do iat[NewJ(self)] := now + o; end with;
+    end if;
     issued := issued \cup {NewJ(self)};
     res[self] := "issued";
     finished[self] := TRUE; goto Done;
@@ -837,6 +976,7 @@ IOuterCommit:
     \* TF: the start record commits.  The requests whose step has read the
     \* start records and whose cascade has not committed miss it.
     if IsTF then impAfter[self] := {r \in Procs : stepRead[r] /\ ~cascCommitted[r]}; end if;
+    with o \in Offs do iat[NewJ(self)] := now + o; end with;
     issued := issued \cup {NewJ(self)};
     res[self] := "issued";
     finished[self] := TRUE; goto Done;
@@ -965,7 +1105,9 @@ VARIABLES op, tok, aud, starts, inval, open, aborted, wtok, waud, wst, winv,
           tenOf, exchJ, rotated, srcRevAtRead, stepTree, stepRev, stepRead, 
           cascCommitted, cascDone, callerAtAccept, impChk, impAfter, fullDone, 
           badStep, badStepFail, badNested, revAll, inflight, lost, cache, up, 
-          reading, readSet, sinceRead, seen, nLoss, nRestart, pc
+          reading, readSet, sinceRead, seen, nLoss, nRestart, now, oL, iat, 
+          tnb, tnbSeen, readTnb, ready, cip, cuDone, preTnb, readyAtRecord, 
+          readyAtSet, pc
 
 (* define statement *)
 T(p) == <<p, lvl[p]>>
@@ -997,6 +1139,14 @@ CommittedRevoked == {j \in Jtis : tok[j].ex /\ tok[j].rev}
 AllReqDone == \A p \in Procs : finished[p]
 
 
+TnbRefuses(t, j) == t >= 0 /\ (j \in NoIat \/ iat[j] <= t + Allowance)
+Presented(p) == {op[p].caller, op[p].subj, op[p].actor, op[p].root, op[p].cb} \ {""}
+
+
+Accepts(r, j) == ready[r] /\ j \notin cache[r] /\ ~TnbRefuses(tnbSeen[r], j)
+AcceptsAll(r, p) == \A j \in Presented(p) : Accepts(r, j)
+
+
 
 
 
@@ -1017,7 +1167,8 @@ CycleMembers ==
   LET E == LockEdges
   IN  IF Cardinality(E) < 2 THEN {} ELSE {t \in TxIds : <<t, t>> \in TC(E)}
 
-VARIABLES ten, phase, attempts, retries, sAtt, snap, cur, tgts, curT, uq
+VARIABLES ten, phase, attempts, retries, sAtt, snap, cur, tgts, curT, uq, 
+          vrep, myIat
 
 vars == << op, tok, aud, starts, inval, open, aborted, wtok, waud, wst, winv, 
            lvl, sh, ex, want, nAborts, issued, finished, res, callerOf, 
@@ -1025,10 +1176,11 @@ vars == << op, tok, aud, starts, inval, open, aborted, wtok, waud, wst, winv,
            stepRead, cascCommitted, cascDone, callerAtAccept, impChk, 
            impAfter, fullDone, badStep, badStepFail, badNested, revAll, 
            inflight, lost, cache, up, reading, readSet, sinceRead, seen, 
-           nLoss, nRestart, pc, ten, phase, attempts, retries, sAtt, snap, 
-           cur, tgts, curT, uq >>
+           nLoss, nRestart, now, oL, iat, tnb, tnbSeen, readTnb, ready, cip, 
+           cuDone, preTnb, readyAtRecord, readyAtSet, pc, ten, phase, 
+           attempts, retries, sAtt, snap, cur, tgts, curT, uq, vrep, myIat >>
 
-ProcSet == {100} \cup ((IF Reps = {} THEN {} ELSE {101})) \cup (Procs)
+ProcSet == {100} \cup ((IF Reps = {} THEN {} ELSE {101})) \cup ((IF Catchup THEN {102} ELSE {})) \cup (Procs)
 
 Init == (* Global variables *)
         /\ op \in {f \in [Procs -> UNION {Ops(q) : q \in Procs}] : \A q \in Procs : f[q] \in Ops(q)}
@@ -1079,6 +1231,18 @@ Init == (* Global variables *)
         /\ seen = [r \in Reps |-> {}]
         /\ nLoss = 0
         /\ nRestart = 0
+        /\ now = 1
+        /\ oL \in Offs
+        /\ iat = [j \in Jtis |-> IF j \in InitJtis THEN ClockDrift ELSE 0]
+        /\ tnb = -1
+        /\ tnbSeen = [r \in Reps |-> -1]
+        /\ readTnb = [r \in Reps |-> -1]
+        /\ ready = [r \in Reps |-> TRUE]
+        /\ cip = FALSE
+        /\ cuDone = FALSE
+        /\ preTnb = {}
+        /\ readyAtRecord = [r \in Reps |-> FALSE]
+        /\ readyAtSet = [r \in Reps |-> FALSE]
         (* Process req *)
         /\ ten = [self \in Procs |-> ""]
         /\ phase = [self \in Procs |-> ""]
@@ -1090,8 +1254,11 @@ Init == (* Global variables *)
         /\ tgts = [self \in Procs |-> {}]
         /\ curT = [self \in Procs |-> ""]
         /\ uq = [self \in Procs |-> <<>>]
+        /\ vrep = [self \in Procs |-> 0]
+        /\ myIat = [self \in Procs |-> 0]
         /\ pc = [self \in ProcSet |-> CASE self = 100 -> "Det"
                                         [] self \in (IF Reps = {} THEN {} ELSE {101}) -> "Bus"
+                                        [] self \in (IF Catchup THEN {102} ELSE {}) -> "CURecord"
                                         [] self \in Procs -> "Start"]
 
 Det == /\ pc[100] = "Det"
@@ -1142,8 +1309,9 @@ Det == /\ pc[100] = "Det"
                        callerAtAccept, impChk, impAfter, fullDone, badStep, 
                        badStepFail, badNested, revAll, inflight, lost, cache, 
                        up, reading, readSet, sinceRead, seen, nLoss, nRestart, 
-                       ten, phase, attempts, retries, sAtt, snap, cur, tgts, 
-                       curT, uq >>
+                       now, oL, iat, tnb, tnbSeen, readTnb, ready, cip, cuDone, 
+                       preTnb, readyAtRecord, readyAtSet, ten, phase, attempts, 
+                       retries, sAtt, snap, cur, tgts, curT, uq, vrep, myIat >>
 
 det == Det
 
@@ -1153,90 +1321,220 @@ Bus(self) == /\ pc[self] = "Bus"
                         /\ sinceRead' = [sinceRead EXCEPT ![e[1]] = IF reading[e[1]] THEN sinceRead[e[1]] \cup {e[2]} ELSE sinceRead[e[1]]]
                         /\ inflight' = inflight \ {e}
                    /\ pc' = [pc EXCEPT ![self] = "Bus"]
-                   /\ UNCHANGED <<lost, up, reading, readSet, seen, nLoss, nRestart>>
+                   /\ UNCHANGED <<lost, up, reading, readSet, seen, nLoss, nRestart, tnbSeen, readTnb, ready, readyAtRecord, readyAtSet>>
                 \/ /\ nLoss < MaxLoss
                    /\ \E e \in inflight:
                         /\ lost' = (lost \cup {e})
                         /\ inflight' = inflight \ {e}
                         /\ nLoss' = nLoss + 1
                    /\ pc' = [pc EXCEPT ![self] = "Bus"]
-                   /\ UNCHANGED <<cache, up, reading, readSet, sinceRead, seen, nRestart>>
+                   /\ UNCHANGED <<cache, up, reading, readSet, sinceRead, seen, nRestart, tnbSeen, readTnb, ready, readyAtRecord, readyAtSet>>
                 \/ /\ nRestart < MaxRestarts
                    /\ \E r \in Reps:
                         /\ cache' = [cache EXCEPT ![r] = {}]
                         /\ up' = [up EXCEPT ![r] = FALSE]
+                        /\ ready' = [ready EXCEPT ![r] = FALSE]
+                        /\ readyAtRecord' = [readyAtRecord EXCEPT ![r] = FALSE]
+                        /\ readyAtSet' = [readyAtSet EXCEPT ![r] = FALSE]
                         /\ reading' = [reading EXCEPT ![r] = FALSE]
                         /\ seen' = [seen EXCEPT ![r] = {}]
                         /\ nRestart' = nRestart + 1
                    /\ pc' = [pc EXCEPT ![self] = "Bus"]
-                   /\ UNCHANGED <<inflight, lost, readSet, sinceRead, nLoss>>
-                \/ /\ \E r \in {q \in Reps : ~reading[q] /\ (~up[q] \/ ~(CommittedRevoked \subseteq cache[q]))}:
+                   /\ UNCHANGED <<inflight, lost, readSet, sinceRead, nLoss, tnbSeen, readTnb>>
+                \/ /\ \E r \in {q \in Reps : ready[q] /\ cip}:
+                        /\ cache' = [cache EXCEPT ![r] = {}]
+                        /\ up' = [up EXCEPT ![r] = FALSE]
+                        /\ ready' = [ready EXCEPT ![r] = FALSE]
+                        /\ readyAtRecord' = [readyAtRecord EXCEPT ![r] = FALSE]
+                        /\ readyAtSet' = [readyAtSet EXCEPT ![r] = FALSE]
+                        /\ reading' = [reading EXCEPT ![r] = FALSE]
+                        /\ seen' = [seen EXCEPT ![r] = {}]
+                   /\ pc' = [pc EXCEPT ![self] = "Bus"]
+                   /\ UNCHANGED <<inflight, lost, readSet, sinceRead, nLoss, nRestart, tnbSeen, readTnb>>
+                \/ /\ \E r \in {q \in Reps : ~reading[q] /\ (~up[q] \/ ~(CommittedRevoked \subseteq cache[q]) \/ tnbSeen[q] /= tnb)}:
                         /\ reading' = [reading EXCEPT ![r] = TRUE]
                         /\ sinceRead' = [sinceRead EXCEPT ![r] = {}]
                         /\ readSet' = [readSet EXCEPT ![r] = CommittedRevoked]
+                        /\ readTnb' = [readTnb EXCEPT ![r] = tnb]
                    /\ pc' = [pc EXCEPT ![self] = "Bus"]
-                   /\ UNCHANGED <<inflight, lost, cache, up, seen, nLoss, nRestart>>
+                   /\ UNCHANGED <<inflight, lost, cache, up, seen, nLoss, nRestart, tnbSeen, ready, readyAtRecord, readyAtSet>>
                 \/ /\ \E r \in {q \in Reps : reading[q]}:
                         /\ cache' = [cache EXCEPT ![r] = readSet[r] \cup sinceRead[r]]
                         /\ seen' = [seen EXCEPT ![r] = readSet[r]]
+                        /\ tnbSeen' = [tnbSeen EXCEPT ![r] = IF MonotoneTnb THEN Max2(tnbSeen[r], readTnb[r]) ELSE readTnb[r]]
                         /\ reading' = [reading EXCEPT ![r] = FALSE]
                         /\ up' = [up EXCEPT ![r] = TRUE]
                    /\ pc' = [pc EXCEPT ![self] = "Bus"]
-                   /\ UNCHANGED <<inflight, lost, readSet, sinceRead, nLoss, nRestart>>
-                \/ /\ AllReqDone /\ inflight = {}
-                      /\ \A r \in Reps : ~reading[r] /\ up[r] /\ cache[r] = CommittedRevoked
+                   /\ UNCHANGED <<inflight, lost, readSet, sinceRead, nLoss, nRestart, readTnb, ready, readyAtRecord, readyAtSet>>
+                \/ /\ \E r \in {q \in Reps : up[q] /\ ~ready[q] /\ ~cip}:
+                        /\ ready' = [ready EXCEPT ![r] = TRUE]
+                        /\ IF LoadAtReady
+                              THEN /\ tnbSeen' = [tnbSeen EXCEPT ![r] = tnb]
+                              ELSE /\ TRUE
+                                   /\ UNCHANGED tnbSeen
+                   /\ pc' = [pc EXCEPT ![self] = "Bus"]
+                   /\ UNCHANGED <<inflight, lost, cache, up, reading, readSet, sinceRead, seen, nLoss, nRestart, readTnb, readyAtRecord, readyAtSet>>
+                \/ /\ AllReqDone /\ inflight = {} /\ cuDone
+                      /\ \A r \in Reps : ~reading[r] /\ up[r] /\ ready[r] /\ cache[r] = CommittedRevoked /\ tnbSeen[r] = tnb
                    /\ pc' = [pc EXCEPT ![self] = "Done"]
-                   /\ UNCHANGED <<inflight, lost, cache, up, reading, readSet, sinceRead, seen, nLoss, nRestart>>
+                   /\ UNCHANGED <<inflight, lost, cache, up, reading, readSet, sinceRead, seen, nLoss, nRestart, tnbSeen, readTnb, ready, readyAtRecord, readyAtSet>>
              /\ UNCHANGED << op, tok, aud, starts, inval, open, aborted, wtok, 
                              waud, wst, winv, lvl, sh, ex, want, nAborts, 
                              issued, finished, res, callerOf, rootOf, tenOf, 
                              exchJ, rotated, srcRevAtRead, stepTree, stepRev, 
                              stepRead, cascCommitted, cascDone, callerAtAccept, 
                              impChk, impAfter, fullDone, badStep, badStepFail, 
-                             badNested, revAll, ten, phase, attempts, retries, 
-                             sAtt, snap, cur, tgts, curT, uq >>
+                             badNested, revAll, now, oL, iat, tnb, cip, cuDone, 
+                             preTnb, ten, phase, attempts, retries, sAtt, snap, 
+                             cur, tgts, curT, uq, vrep, myIat >>
 
 bus(self) == Bus(self)
 
+CURecord(self) == /\ pc[self] = "CURecord"
+                  /\ cip' = TRUE
+                  /\ readyAtRecord' = [r \in Reps |-> ready[r]]
+                  /\ pc' = [pc EXCEPT ![self] = "CUWithdraw"]
+                  /\ UNCHANGED << op, tok, aud, starts, inval, open, aborted, 
+                                  wtok, waud, wst, winv, lvl, sh, ex, want, 
+                                  nAborts, issued, finished, res, callerOf, 
+                                  rootOf, tenOf, exchJ, rotated, srcRevAtRead, 
+                                  stepTree, stepRev, stepRead, cascCommitted, 
+                                  cascDone, callerAtAccept, impChk, impAfter, 
+                                  fullDone, badStep, badStepFail, badNested, 
+                                  revAll, inflight, lost, cache, up, reading, 
+                                  readSet, sinceRead, seen, nLoss, nRestart, 
+                                  now, oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                  cuDone, preTnb, readyAtSet, ten, phase, 
+                                  attempts, retries, sAtt, snap, cur, tgts, 
+                                  curT, uq, vrep, myIat >>
+
+CUWithdraw(self) == /\ pc[self] = "CUWithdraw"
+                    /\ tnb' = Max2(tnb, now + oL)
+                    /\ preTnb' = (InitJtis \cup issued)
+                    /\ readyAtSet' = [r \in Reps |-> ready[r]]
+                    /\ pc' = [pc EXCEPT ![self] = "CUWait"]
+                    /\ UNCHANGED << op, tok, aud, starts, inval, open, aborted, 
+                                    wtok, waud, wst, winv, lvl, sh, ex, want, 
+                                    nAborts, issued, finished, res, callerOf, 
+                                    rootOf, tenOf, exchJ, rotated, 
+                                    srcRevAtRead, stepTree, stepRev, stepRead, 
+                                    cascCommitted, cascDone, callerAtAccept, 
+                                    impChk, impAfter, fullDone, badStep, 
+                                    badStepFail, badNested, revAll, inflight, 
+                                    lost, cache, up, reading, readSet, 
+                                    sinceRead, seen, nLoss, nRestart, now, oL, 
+                                    iat, tnbSeen, readTnb, ready, cip, cuDone, 
+                                    readyAtRecord, ten, phase, attempts, 
+                                    retries, sAtt, snap, cur, tgts, curT, uq, 
+                                    vrep, myIat >>
+
+CUWait(self) == /\ pc[self] = "CUWait"
+                /\ now' = Max2(now, tnb + Allowance + 1 - oL)
+                /\ pc' = [pc EXCEPT ![self] = "CUMint"]
+                /\ UNCHANGED << op, tok, aud, starts, inval, open, aborted, 
+                                wtok, waud, wst, winv, lvl, sh, ex, want, 
+                                nAborts, issued, finished, res, callerOf, 
+                                rootOf, tenOf, exchJ, rotated, srcRevAtRead, 
+                                stepTree, stepRev, stepRead, cascCommitted, 
+                                cascDone, callerAtAccept, impChk, impAfter, 
+                                fullDone, badStep, badStepFail, badNested, 
+                                revAll, inflight, lost, cache, up, reading, 
+                                readSet, sinceRead, seen, nLoss, nRestart, oL, 
+                                iat, tnb, tnbSeen, readTnb, ready, cip, cuDone, 
+                                preTnb, readyAtRecord, readyAtSet, ten, phase, 
+                                attempts, retries, sAtt, snap, cur, tgts, curT, 
+                                uq, vrep, myIat >>
+
+CUMint(self) == /\ pc[self] = "CUMint"
+                /\ tok' = [tok EXCEPT ![BootJ] = Row("", "lenny-admin", "", "", "", "")]
+                /\ iat' = [iat EXCEPT ![BootJ] = now + oL]
+                /\ issued' = (issued \cup {BootJ})
+                /\ pc' = [pc EXCEPT ![self] = "CUFinish"]
+                /\ UNCHANGED << op, aud, starts, inval, open, aborted, wtok, 
+                                waud, wst, winv, lvl, sh, ex, want, nAborts, 
+                                finished, res, callerOf, rootOf, tenOf, exchJ, 
+                                rotated, srcRevAtRead, stepTree, stepRev, 
+                                stepRead, cascCommitted, cascDone, 
+                                callerAtAccept, impChk, impAfter, fullDone, 
+                                badStep, badStepFail, badNested, revAll, 
+                                inflight, lost, cache, up, reading, readSet, 
+                                sinceRead, seen, nLoss, nRestart, now, oL, tnb, 
+                                tnbSeen, readTnb, ready, cip, cuDone, preTnb, 
+                                readyAtRecord, readyAtSet, ten, phase, 
+                                attempts, retries, sAtt, snap, cur, tgts, curT, 
+                                uq, vrep, myIat >>
+
+CUFinish(self) == /\ pc[self] = "CUFinish"
+                  /\ cip' = FALSE
+                  /\ cuDone' = TRUE
+                  /\ pc' = [pc EXCEPT ![self] = "Done"]
+                  /\ UNCHANGED << op, tok, aud, starts, inval, open, aborted, 
+                                  wtok, waud, wst, winv, lvl, sh, ex, want, 
+                                  nAborts, issued, finished, res, callerOf, 
+                                  rootOf, tenOf, exchJ, rotated, srcRevAtRead, 
+                                  stepTree, stepRev, stepRead, cascCommitted, 
+                                  cascDone, callerAtAccept, impChk, impAfter, 
+                                  fullDone, badStep, badStepFail, badNested, 
+                                  revAll, inflight, lost, cache, up, reading, 
+                                  readSet, sinceRead, seen, nLoss, nRestart, 
+                                  now, oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                  preTnb, readyAtRecord, readyAtSet, ten, 
+                                  phase, attempts, retries, sAtt, snap, cur, 
+                                  tgts, curT, uq, vrep, myIat >>
+
+cu(self) == CURecord(self) \/ CUWithdraw(self) \/ CUWait(self)
+               \/ CUMint(self) \/ CUFinish(self)
+
 Start(self) == /\ pc[self] = "Start"
-               /\ (\A j \in {op[self].caller, op[self].subj, op[self].actor, op[self].root, op[self].cb} : Avail(j))
+               /\ (/\ \A j \in {op[self].caller, op[self].subj, op[self].actor, op[self].root, op[self].cb} : Avail(j)
+                   /\ (VerifyAtStart => \E r \in Reps : ready[r]))
                   \/ (\E j \in {op[self].caller, op[self].subj, op[self].actor, op[self].root, op[self].cb} : NeverAvail(j))
                /\ IF \E j \in {op[self].caller, op[self].subj, op[self].actor, op[self].root, op[self].cb} : NeverAvail(j)
                      THEN /\ res' = [res EXCEPT ![self] = "no_token"]
                           /\ finished' = [finished EXCEPT ![self] = TRUE]
                           /\ pc' = [pc EXCEPT ![self] = "Done"]
-                          /\ UNCHANGED << callerOf, rootOf, tenOf, ten >>
+                          /\ UNCHANGED << callerOf, rootOf, tenOf, ten, vrep >>
                      ELSE /\ IF Cardinality({tok[j].ten : j \in {op[self].caller, op[self].subj, op[self].actor, op[self].root} \ {""}}) > 1
                                 THEN /\ res' = [res EXCEPT ![self] = "refused_tenant"]
                                      /\ finished' = [finished EXCEPT ![self] = TRUE]
                                      /\ pc' = [pc EXCEPT ![self] = "Done"]
                                      /\ UNCHANGED << callerOf, rootOf, tenOf, 
-                                                     ten >>
-                                ELSE /\ IF op[self].kind \in {"exch", "pg"}
-                                           THEN /\ ten' = [ten EXCEPT ![self] = tok[op[self].subj].ten]
-                                                /\ pc' = [pc EXCEPT ![self] = "XBegin"]
+                                                     ten, vrep >>
+                                ELSE /\ \E r \in (IF VerifyAtStart THEN {q \in Reps : ready[q]} ELSE {0}):
+                                          vrep' = [vrep EXCEPT ![self] = r]
+                                     /\ IF VerifyAtStart /\ ~AcceptsAll(vrep'[self], self)
+                                           THEN /\ res' = [res EXCEPT ![self] = "refused_token"]
+                                                /\ finished' = [finished EXCEPT ![self] = TRUE]
+                                                /\ pc' = [pc EXCEPT ![self] = "Done"]
                                                 /\ UNCHANGED << callerOf, 
-                                                                rootOf, tenOf >>
-                                           ELSE /\ IF op[self].kind = "rev"
-                                                      THEN /\ ten' = [ten EXCEPT ![self] = tok[op[self].root].ten]
-                                                           /\ callerOf' = [callerOf EXCEPT ![self] = op[self].caller]
-                                                           /\ rootOf' = [rootOf EXCEPT ![self] = op[self].root]
-                                                           /\ tenOf' = [tenOf EXCEPT ![self] = tok[op[self].root].ten]
-                                                           /\ IF IsTF
-                                                                 THEN /\ pc' = [pc EXCEPT ![self] = "TOuter"]
-                                                                 ELSE /\ pc' = [pc EXCEPT ![self] = "MSub"]
-                                                      ELSE /\ IF op[self].kind = "imp"
-                                                                 THEN /\ pc' = [pc EXCEPT ![self] = "IChk"]
-                                                                      /\ ten' = ten
-                                                                 ELSE /\ IF op[self].kind = "full"
-                                                                            THEN /\ ten' = [ten EXCEPT ![self] = UTen[op[self].user]]
-                                                                                 /\ pc' = [pc EXCEPT ![self] = "FLevel"]
-                                                                            ELSE /\ pc' = [pc EXCEPT ![self] = "EBegin"]
-                                                                                 /\ ten' = ten
+                                                                rootOf, tenOf, 
+                                                                ten >>
+                                           ELSE /\ IF op[self].kind \in {"exch", "pg"}
+                                                      THEN /\ ten' = [ten EXCEPT ![self] = tok[op[self].subj].ten]
+                                                           /\ pc' = [pc EXCEPT ![self] = "XBegin"]
                                                            /\ UNCHANGED << callerOf, 
                                                                            rootOf, 
                                                                            tenOf >>
-                                     /\ UNCHANGED << finished, res >>
+                                                      ELSE /\ IF op[self].kind = "rev"
+                                                                 THEN /\ ten' = [ten EXCEPT ![self] = tok[op[self].root].ten]
+                                                                      /\ callerOf' = [callerOf EXCEPT ![self] = op[self].caller]
+                                                                      /\ rootOf' = [rootOf EXCEPT ![self] = op[self].root]
+                                                                      /\ tenOf' = [tenOf EXCEPT ![self] = tok[op[self].root].ten]
+                                                                      /\ IF IsTF
+                                                                            THEN /\ pc' = [pc EXCEPT ![self] = "TOuter"]
+                                                                            ELSE /\ pc' = [pc EXCEPT ![self] = "MSub"]
+                                                                 ELSE /\ IF op[self].kind = "imp"
+                                                                            THEN /\ pc' = [pc EXCEPT ![self] = "IChk"]
+                                                                                 /\ ten' = ten
+                                                                            ELSE /\ IF op[self].kind = "full"
+                                                                                       THEN /\ ten' = [ten EXCEPT ![self] = UTen[op[self].user]]
+                                                                                            /\ pc' = [pc EXCEPT ![self] = "FLevel"]
+                                                                                       ELSE /\ pc' = [pc EXCEPT ![self] = "EBegin"]
+                                                                                            /\ ten' = ten
+                                                                      /\ UNCHANGED << callerOf, 
+                                                                                      rootOf, 
+                                                                                      tenOf >>
+                                                /\ UNCHANGED << finished, res >>
                /\ UNCHANGED << op, tok, aud, starts, inval, open, aborted, 
                                wtok, waud, wst, winv, lvl, sh, ex, want, 
                                nAborts, issued, exchJ, rotated, srcRevAtRead, 
@@ -1244,9 +1542,11 @@ Start(self) == /\ pc[self] = "Start"
                                cascDone, callerAtAccept, impChk, impAfter, 
                                fullDone, badStep, badStepFail, badNested, 
                                revAll, inflight, lost, cache, up, reading, 
-                               readSet, sinceRead, seen, nLoss, nRestart, 
+                               readSet, sinceRead, seen, nLoss, nRestart, now, 
+                               oL, iat, tnb, tnbSeen, readTnb, ready, cip, 
+                               cuDone, preTnb, readyAtRecord, readyAtSet, 
                                phase, attempts, retries, sAtt, snap, cur, tgts, 
-                               curT, uq >>
+                               curT, uq, myIat >>
 
 XBegin(self) == /\ pc[self] = "XBegin"
                 /\ lvl' = [lvl EXCEPT ![self] = 1]
@@ -1269,9 +1569,11 @@ XBegin(self) == /\ pc[self] = "XBegin"
                                 callerAtAccept, impChk, impAfter, fullDone, 
                                 badStep, badStepFail, badNested, revAll, 
                                 inflight, lost, cache, up, reading, readSet, 
-                                sinceRead, seen, nLoss, nRestart, ten, phase, 
+                                sinceRead, seen, nLoss, nRestart, now, oL, iat, 
+                                tnb, tnbSeen, readTnb, ready, cip, cuDone, 
+                                preTnb, readyAtRecord, readyAtSet, ten, phase, 
                                 attempts, retries, sAtt, snap, cur, tgts, curT, 
-                                uq >>
+                                uq, vrep, myIat >>
 
 XAdv(self) == /\ pc[self] = "XAdv"
               /\ CanLock(T(self), ten[self], "x") \/ Ab(self)
@@ -1293,14 +1595,17 @@ XAdv(self) == /\ pc[self] = "XAdv"
                               impAfter, fullDone, badStep, badStepFail, 
                               badNested, revAll, inflight, lost, cache, up, 
                               reading, readSet, sinceRead, seen, nLoss, 
-                              nRestart, ten, phase, attempts, retries, sAtt, 
-                              snap, cur, tgts, curT, uq >>
+                              nRestart, now, oL, iat, tnb, tnbSeen, readTnb, 
+                              ready, cip, cuDone, preTnb, readyAtRecord, 
+                              readyAtSet, ten, phase, attempts, retries, sAtt, 
+                              snap, cur, tgts, curT, uq, vrep, myIat >>
 
 X1a(self) == /\ pc[self] = "X1a"
              /\ IF Ab(self)
                    THEN /\ pc' = [pc EXCEPT ![self] = "Fail"]
                         /\ UNCHANGED << open, wtok, waud, wst, winv, sh, ex, 
-                                        want, finished, res, srcRevAtRead, uq >>
+                                        want, finished, res, srcRevAtRead, uq, 
+                                        myIat >>
                    ELSE /\ IF \E s \in {op[self].subj, op[self].actor, op[self].caller} \ {""} : V(T(self), s).ex /\ V(T(self), s).rev
                               THEN /\ sh' = [r \in Res |-> sh[r] \ {(T(self))}]
                                    /\ ex' = [r \in Res |-> IF ex[r] = (T(self)) THEN NoTx ELSE ex[r]]
@@ -1312,7 +1617,8 @@ X1a(self) == /\ pc[self] = "X1a"
                                    /\ res' = [res EXCEPT ![self] = "refused_revoked"]
                                    /\ finished' = [finished EXCEPT ![self] = TRUE]
                                    /\ pc' = [pc EXCEPT ![self] = "Done"]
-                                   /\ UNCHANGED << want, srcRevAtRead, uq >>
+                                   /\ UNCHANGED << want, srcRevAtRead, uq, 
+                                                   myIat >>
                               ELSE /\ IF \E s \in {op[self].subj, op[self].actor} \ {""} : IsImp(V(T(self), s))
                                          THEN /\ sh' = [r \in Res |-> sh[r] \ {(T(self))}]
                                               /\ ex' = [r \in Res |-> IF ex[r] = (T(self)) THEN NoTx ELSE ex[r]]
@@ -1325,23 +1631,46 @@ X1a(self) == /\ pc[self] = "X1a"
                                               /\ finished' = [finished EXCEPT ![self] = TRUE]
                                               /\ pc' = [pc EXCEPT ![self] = "Done"]
                                               /\ UNCHANGED << want, 
-                                                              srcRevAtRead, uq >>
-                                         ELSE /\ srcRevAtRead' = [srcRevAtRead EXCEPT ![self] = {s \in {op[self].subj, op[self].actor, op[self].caller} \ {""} : tok[s].ex /\ tok[s].rev}]
-                                              /\ IF IsTF /\ op[self].kind = "exch"
-                                                    THEN /\ uq' = [uq EXCEPT ![self] = LET s1 == <<tok[op[self].subj].sub>>
-                                                                                           s2 == IF op[self].actor /= "" /\ tok[op[self].actor].sub \notin {tok[op[self].subj].sub}
-                                                                                                 THEN s1 \o <<tok[op[self].actor].sub>> ELSE s1
-                                                                                           cs == tok[op[self].caller].sub
-                                                                                       IN  IF \E i \in 1..Len(s2) : s2[i] = cs THEN s2 ELSE s2 \o <<cs>>]
-                                                         /\ want' = [want EXCEPT ![T(self)] = <<Head(uq'[self]), "s">>]
-                                                         /\ pc' = [pc EXCEPT ![self] = "XUserLock"]
-                                                    ELSE /\ pc' = [pc EXCEPT ![self] = "XInsert"]
+                                                              srcRevAtRead, uq, 
+                                                              myIat >>
+                                         ELSE /\ IF MintReadsTnb /\ \E s \in {op[self].subj, op[self].actor, op[self].caller} \ {""} : TnbRefuses(tnb, s)
+                                                    THEN /\ sh' = [r \in Res |-> sh[r] \ {(T(self))}]
+                                                         /\ ex' = [r \in Res |-> IF ex[r] = (T(self)) THEN NoTx ELSE ex[r]]
+                                                         /\ open' = [open EXCEPT ![(T(self))] = FALSE]
+                                                         /\ wtok' = [wtok EXCEPT ![(T(self))] = EmptyW]
+                                                         /\ waud' = [waud EXCEPT ![(T(self))] = {}]
+                                                         /\ wst' = [wst EXCEPT ![(T(self))] = {}]
+                                                         /\ winv' = [winv EXCEPT ![(T(self))] = {}]
+                                                         /\ res' = [res EXCEPT ![self] = "refused_withdrawn"]
+                                                         /\ finished' = [finished EXCEPT ![self] = TRUE]
+                                                         /\ pc' = [pc EXCEPT ![self] = "Done"]
                                                          /\ UNCHANGED << want, 
-                                                                         uq >>
-                                              /\ UNCHANGED << open, wtok, waud, 
-                                                              wst, winv, sh, 
-                                                              ex, finished, 
-                                                              res >>
+                                                                         srcRevAtRead, 
+                                                                         uq, 
+                                                                         myIat >>
+                                                    ELSE /\ \E o \in (IF MintReadsTnb THEN Offs ELSE {0}):
+                                                              myIat' = [myIat EXCEPT ![self] = now + o]
+                                                         /\ srcRevAtRead' = [srcRevAtRead EXCEPT ![self] = {s \in {op[self].subj, op[self].actor, op[self].caller} \ {""} : tok[s].ex /\ tok[s].rev}]
+                                                         /\ IF IsTF /\ op[self].kind = "exch"
+                                                               THEN /\ uq' = [uq EXCEPT ![self] = LET s1 == <<tok[op[self].subj].sub>>
+                                                                                                      s2 == IF op[self].actor /= "" /\ tok[op[self].actor].sub \notin {tok[op[self].subj].sub}
+                                                                                                            THEN s1 \o <<tok[op[self].actor].sub>> ELSE s1
+                                                                                                      cs == tok[op[self].caller].sub
+                                                                                                  IN  IF \E i \in 1..Len(s2) : s2[i] = cs THEN s2 ELSE s2 \o <<cs>>]
+                                                                    /\ want' = [want EXCEPT ![T(self)] = <<Head(uq'[self]), "s">>]
+                                                                    /\ pc' = [pc EXCEPT ![self] = "XUserLock"]
+                                                               ELSE /\ pc' = [pc EXCEPT ![self] = "XInsert"]
+                                                                    /\ UNCHANGED << want, 
+                                                                                    uq >>
+                                                         /\ UNCHANGED << open, 
+                                                                         wtok, 
+                                                                         waud, 
+                                                                         wst, 
+                                                                         winv, 
+                                                                         sh, 
+                                                                         ex, 
+                                                                         finished, 
+                                                                         res >>
              /\ UNCHANGED << op, tok, aud, starts, inval, aborted, lvl, 
                              nAborts, issued, callerOf, rootOf, tenOf, exchJ, 
                              rotated, stepTree, stepRev, stepRead, 
@@ -1349,8 +1678,10 @@ X1a(self) == /\ pc[self] = "X1a"
                              impAfter, fullDone, badStep, badStepFail, 
                              badNested, revAll, inflight, lost, cache, up, 
                              reading, readSet, sinceRead, seen, nLoss, 
-                             nRestart, ten, phase, attempts, retries, sAtt, 
-                             snap, cur, tgts, curT >>
+                             nRestart, now, oL, iat, tnb, tnbSeen, readTnb, 
+                             ready, cip, cuDone, preTnb, readyAtRecord, 
+                             readyAtSet, ten, phase, attempts, retries, sAtt, 
+                             snap, cur, tgts, curT, vrep >>
 
 XUserLock(self) == /\ pc[self] = "XUserLock"
                    /\ CanLock(T(self), Head(uq[self]), "s") \/ Ab(self)
@@ -1392,9 +1723,11 @@ XUserLock(self) == /\ pc[self] = "XUserLock"
                                    callerAtAccept, impChk, impAfter, fullDone, 
                                    badStep, badStepFail, badNested, revAll, 
                                    inflight, lost, cache, up, reading, readSet, 
-                                   sinceRead, seen, nLoss, nRestart, ten, 
-                                   phase, attempts, retries, sAtt, snap, cur, 
-                                   tgts, curT >>
+                                   sinceRead, seen, nLoss, nRestart, now, oL, 
+                                   iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                   cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                   ten, phase, attempts, retries, sAtt, snap, 
+                                   cur, tgts, curT, vrep, myIat >>
 
 XInsert(self) == /\ pc[self] = "XInsert"
                  /\ IF Ab(self)
@@ -1421,9 +1754,11 @@ XInsert(self) == /\ pc[self] = "XInsert"
                                  callerAtAccept, impChk, impAfter, fullDone, 
                                  badStep, badStepFail, badNested, revAll, 
                                  inflight, lost, cache, up, reading, readSet, 
-                                 sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                 attempts, retries, sAtt, snap, cur, tgts, 
-                                 curT, uq >>
+                                 sinceRead, seen, nLoss, nRestart, now, oL, 
+                                 iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                 cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                 ten, phase, attempts, retries, sAtt, snap, 
+                                 cur, tgts, curT, uq, vrep, myIat >>
 
 XRotLock(self) == /\ pc[self] = "XRotLock"
                   /\ CanLock(T(self), op[self].subj, "x") \/ Ab(self)
@@ -1460,16 +1795,18 @@ XRotLock(self) == /\ pc[self] = "XRotLock"
                                   callerAtAccept, impChk, impAfter, fullDone, 
                                   badStep, badStepFail, badNested, revAll, 
                                   inflight, lost, cache, up, reading, readSet, 
-                                  sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                  attempts, retries, sAtt, snap, cur, tgts, 
-                                  curT, uq >>
+                                  sinceRead, seen, nLoss, nRestart, now, oL, 
+                                  iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                  cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                  ten, phase, attempts, retries, sAtt, snap, 
+                                  cur, tgts, curT, uq, vrep, myIat >>
 
 XCommit(self) == /\ pc[self] = "XCommit"
                  /\ IF Ab(self)
                        THEN /\ pc' = [pc EXCEPT ![self] = "Fail"]
                             /\ UNCHANGED << tok, aud, starts, inval, open, 
                                             wtok, sh, ex, issued, finished, 
-                                            res, rotated, inflight >>
+                                            res, rotated, inflight, iat >>
                        ELSE /\ IF op[self].rot
                                   THEN /\ rotated' = (rotated \cup {<<self, op[self].subj>>})
                                   ELSE /\ TRUE
@@ -1483,6 +1820,10 @@ XCommit(self) == /\ pc[self] = "XCommit"
                             /\ ex' = [r \in Res |-> IF ex[r] = (T(self)) THEN NoTx ELSE ex[r]]
                             /\ open' = [open EXCEPT ![(T(self))] = FALSE]
                             /\ wtok' = [wtok EXCEPT ![(T(self))] = EmptyW]
+                            /\ IF MintReadsTnb
+                                  THEN /\ iat' = [iat EXCEPT ![NewJ(self)] = myIat[self]]
+                                  ELSE /\ \E o \in Offs:
+                                            iat' = [iat EXCEPT ![NewJ(self)] = now + o]
                             /\ issued' = (issued \cup {NewJ(self)})
                             /\ res' = [res EXCEPT ![self] = "issued"]
                             /\ finished' = [finished EXCEPT ![self] = TRUE]
@@ -1494,8 +1835,10 @@ XCommit(self) == /\ pc[self] = "XCommit"
                                  impChk, impAfter, fullDone, badStep, 
                                  badStepFail, badNested, revAll, lost, cache, 
                                  up, reading, readSet, sinceRead, seen, nLoss, 
-                                 nRestart, ten, phase, attempts, retries, sAtt, 
-                                 snap, cur, tgts, curT, uq >>
+                                 nRestart, now, oL, tnb, tnbSeen, readTnb, 
+                                 ready, cip, cuDone, preTnb, readyAtRecord, 
+                                 readyAtSet, ten, phase, attempts, retries, 
+                                 sAtt, snap, cur, tgts, curT, uq, vrep, myIat >>
 
 MSub(self) == /\ pc[self] = "MSub"
               /\ phase' = [phase EXCEPT ![self] = "step"]
@@ -1517,8 +1860,10 @@ MSub(self) == /\ pc[self] = "MSub"
                               impAfter, fullDone, badStep, badStepFail, 
                               badNested, revAll, inflight, lost, cache, up, 
                               reading, readSet, sinceRead, seen, nLoss, 
-                              nRestart, ten, attempts, retries, sAtt, snap, 
-                              cur, tgts, curT, uq >>
+                              nRestart, now, oL, iat, tnb, tnbSeen, readTnb, 
+                              ready, cip, cuDone, preTnb, readyAtRecord, 
+                              readyAtSet, ten, attempts, retries, sAtt, snap, 
+                              cur, tgts, curT, uq, vrep, myIat >>
 
 MSubCaller(self) == /\ pc[self] = "MSubCaller"
                     /\ CanLock(T(self), op[self].caller, "s") \/ Ab(self)
@@ -1556,8 +1901,11 @@ MSubCaller(self) == /\ pc[self] = "MSubCaller"
                                     badStep, badStepFail, badNested, revAll, 
                                     inflight, lost, cache, up, reading, 
                                     readSet, sinceRead, seen, nLoss, nRestart, 
-                                    ten, phase, attempts, retries, sAtt, snap, 
-                                    cur, tgts, curT, uq >>
+                                    now, oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                    cip, cuDone, preTnb, readyAtRecord, 
+                                    readyAtSet, ten, phase, attempts, retries, 
+                                    sAtt, snap, cur, tgts, curT, uq, vrep, 
+                                    myIat >>
 
 MSubRead(self) == /\ pc[self] = "MSubRead"
                   /\ IF Ab(self)
@@ -1582,8 +1930,11 @@ MSubRead(self) == /\ pc[self] = "MSubRead"
                                   callerAtAccept, impChk, impAfter, fullDone, 
                                   badStep, badStepFail, badNested, revAll, 
                                   lost, cache, up, reading, readSet, sinceRead, 
-                                  seen, nLoss, nRestart, ten, phase, attempts, 
-                                  retries, sAtt, snap, cur, tgts, curT, uq >>
+                                  seen, nLoss, nRestart, now, oL, iat, tnb, 
+                                  tnbSeen, readTnb, ready, cip, cuDone, preTnb, 
+                                  readyAtRecord, readyAtSet, ten, phase, 
+                                  attempts, retries, sAtt, snap, cur, tgts, 
+                                  curT, uq, vrep, myIat >>
 
 MImp(self) == /\ pc[self] = "MImp"
               /\ lvl' = [lvl EXCEPT ![self] = 1]
@@ -1603,9 +1954,11 @@ MImp(self) == /\ pc[self] = "MImp"
                               stepRev, cascCommitted, cascDone, callerAtAccept, 
                               impChk, impAfter, fullDone, badStep, badStepFail, 
                               badNested, inflight, lost, cache, up, reading, 
-                              readSet, sinceRead, seen, nLoss, nRestart, ten, 
+                              readSet, sinceRead, seen, nLoss, nRestart, now, 
+                              oL, iat, tnb, tnbSeen, readTnb, ready, cip, 
+                              cuDone, preTnb, readyAtRecord, readyAtSet, ten, 
                               phase, attempts, retries, sAtt, cur, tgts, curT, 
-                              uq >>
+                              uq, vrep, myIat >>
 
 MImpRow(self) == /\ pc[self] = "MImpRow"
                  /\ IF Ab(self)
@@ -1626,8 +1979,11 @@ MImpRow(self) == /\ pc[self] = "MImpRow"
                                  callerAtAccept, impChk, impAfter, fullDone, 
                                  badStep, badStepFail, badNested, revAll, 
                                  inflight, lost, cache, up, reading, readSet, 
-                                 sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                 attempts, retries, sAtt, snap, tgts, curT, uq >>
+                                 sinceRead, seen, nLoss, nRestart, now, oL, 
+                                 iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                 cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                 ten, phase, attempts, retries, sAtt, snap, 
+                                 tgts, curT, uq, vrep, myIat >>
 
 MImpLock(self) == /\ pc[self] = "MImpLock"
                   /\ CanLock(T(self), cur[self], "x") \/ Ab(self)
@@ -1654,8 +2010,11 @@ MImpLock(self) == /\ pc[self] = "MImpLock"
                                   callerAtAccept, impChk, impAfter, fullDone, 
                                   badStep, badStepFail, badNested, revAll, 
                                   inflight, lost, cache, up, reading, readSet, 
-                                  sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                  attempts, retries, sAtt, cur, tgts, curT, uq >>
+                                  sinceRead, seen, nLoss, nRestart, now, oL, 
+                                  iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                  cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                  ten, phase, attempts, retries, sAtt, cur, 
+                                  tgts, curT, uq, vrep, myIat >>
 
 MImpCommit(self) == /\ pc[self] = "MImpCommit"
                     /\ IF Ab(self)
@@ -1686,8 +2045,11 @@ MImpCommit(self) == /\ pc[self] = "MImpCommit"
                                     impChk, impAfter, fullDone, badStepFail, 
                                     badNested, revAll, lost, cache, up, 
                                     reading, readSet, sinceRead, seen, nLoss, 
-                                    nRestart, ten, phase, attempts, retries, 
-                                    sAtt, snap, cur, tgts, curT, uq >>
+                                    nRestart, now, oL, iat, tnb, tnbSeen, 
+                                    readTnb, ready, cip, cuDone, preTnb, 
+                                    readyAtRecord, readyAtSet, ten, phase, 
+                                    attempts, retries, sAtt, snap, cur, tgts, 
+                                    curT, uq, vrep, myIat >>
 
 TOuter(self) == /\ pc[self] = "TOuter"
                 /\ phase' = [phase EXCEPT ![self] = "step"]
@@ -1710,8 +2072,11 @@ TOuter(self) == /\ pc[self] = "TOuter"
                                 impChk, impAfter, fullDone, badStep, 
                                 badStepFail, badNested, revAll, inflight, lost, 
                                 cache, up, reading, readSet, sinceRead, seen, 
-                                nLoss, nRestart, ten, attempts, retries, snap, 
-                                cur, tgts, curT, uq >>
+                                nLoss, nRestart, now, oL, iat, tnb, tnbSeen, 
+                                readTnb, ready, cip, cuDone, preTnb, 
+                                readyAtRecord, readyAtSet, ten, attempts, 
+                                retries, snap, cur, tgts, curT, uq, vrep, 
+                                myIat >>
 
 TOuterCaller(self) == /\ pc[self] = "TOuterCaller"
                       /\ CanLock(T(self), op[self].caller, "s") \/ Ab(self)
@@ -1749,9 +2114,12 @@ TOuterCaller(self) == /\ pc[self] = "TOuterCaller"
                                       impChk, impAfter, fullDone, badStep, 
                                       badStepFail, badNested, revAll, inflight, 
                                       lost, cache, up, reading, readSet, 
-                                      sinceRead, seen, nLoss, nRestart, ten, 
-                                      phase, attempts, retries, sAtt, snap, 
-                                      cur, tgts, curT, uq >>
+                                      sinceRead, seen, nLoss, nRestart, now, 
+                                      oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                      cip, cuDone, preTnb, readyAtRecord, 
+                                      readyAtSet, ten, phase, attempts, 
+                                      retries, sAtt, snap, cur, tgts, curT, uq, 
+                                      vrep, myIat >>
 
 TOuterUser(self) == /\ pc[self] = "TOuterUser"
                     /\ CanLock(T(self), tok[op[self].caller].sub, "s") \/ Ab(self)
@@ -1789,8 +2157,11 @@ TOuterUser(self) == /\ pc[self] = "TOuterUser"
                                     badStep, badStepFail, badNested, revAll, 
                                     inflight, lost, cache, up, reading, 
                                     readSet, sinceRead, seen, nLoss, nRestart, 
-                                    ten, phase, attempts, retries, sAtt, snap, 
-                                    cur, tgts, curT, uq >>
+                                    now, oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                    cip, cuDone, preTnb, readyAtRecord, 
+                                    readyAtSet, ten, phase, attempts, retries, 
+                                    sAtt, snap, cur, tgts, curT, uq, vrep, 
+                                    myIat >>
 
 TOuterTree(self) == /\ pc[self] = "TOuterTree"
                     /\ IF Ab(self)
@@ -1807,9 +2178,11 @@ TOuterTree(self) == /\ pc[self] = "TOuterTree"
                                     impChk, impAfter, fullDone, badStep, 
                                     badStepFail, badNested, revAll, inflight, 
                                     lost, cache, up, reading, readSet, 
-                                    sinceRead, seen, nLoss, nRestart, ten, 
-                                    phase, attempts, retries, sAtt, snap, cur, 
-                                    tgts, curT, uq >>
+                                    sinceRead, seen, nLoss, nRestart, now, oL, 
+                                    iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                    cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                    ten, phase, attempts, retries, sAtt, snap, 
+                                    cur, tgts, curT, uq, vrep, myIat >>
 
 TOuterStarts(self) == /\ pc[self] = "TOuterStarts"
                       /\ IF Ab(self)
@@ -1827,9 +2200,12 @@ TOuterStarts(self) == /\ pc[self] = "TOuterStarts"
                                       impChk, impAfter, fullDone, badStep, 
                                       badStepFail, badNested, revAll, inflight, 
                                       lost, cache, up, reading, readSet, 
-                                      sinceRead, seen, nLoss, nRestart, ten, 
-                                      phase, attempts, retries, sAtt, snap, 
-                                      cur, curT, uq >>
+                                      sinceRead, seen, nLoss, nRestart, now, 
+                                      oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                      cip, cuDone, preTnb, readyAtRecord, 
+                                      readyAtSet, ten, phase, attempts, 
+                                      retries, sAtt, snap, cur, curT, uq, vrep, 
+                                      myIat >>
 
 TOuterSnap(self) == /\ pc[self] = "TOuterSnap"
                     /\ IF Ab(self)
@@ -1847,9 +2223,11 @@ TOuterSnap(self) == /\ pc[self] = "TOuterSnap"
                                     impChk, impAfter, fullDone, badStep, 
                                     badStepFail, badNested, revAll, inflight, 
                                     lost, cache, up, reading, readSet, 
-                                    sinceRead, seen, nLoss, nRestart, ten, 
-                                    phase, attempts, retries, sAtt, cur, tgts, 
-                                    curT, uq >>
+                                    sinceRead, seen, nLoss, nRestart, now, oL, 
+                                    iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                    cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                    ten, phase, attempts, retries, sAtt, cur, 
+                                    tgts, curT, uq, vrep, myIat >>
 
 TOuterRow(self) == /\ pc[self] = "TOuterRow"
                    /\ IF Ab(self)
@@ -1871,8 +2249,10 @@ TOuterRow(self) == /\ pc[self] = "TOuterRow"
                                    fullDone, badStep, badStepFail, badNested, 
                                    revAll, inflight, lost, cache, up, reading, 
                                    readSet, sinceRead, seen, nLoss, nRestart, 
-                                   ten, phase, attempts, retries, sAtt, snap, 
-                                   tgts, curT, uq >>
+                                   now, oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                   cip, cuDone, preTnb, readyAtRecord, 
+                                   readyAtSet, ten, phase, attempts, retries, 
+                                   sAtt, snap, tgts, curT, uq, vrep, myIat >>
 
 TOuterLock(self) == /\ pc[self] = "TOuterLock"
                     /\ CanLock(T(self), cur[self], "x") \/ Ab(self)
@@ -1900,8 +2280,10 @@ TOuterLock(self) == /\ pc[self] = "TOuterLock"
                                     badStep, badStepFail, badNested, revAll, 
                                     inflight, lost, cache, up, reading, 
                                     readSet, sinceRead, seen, nLoss, nRestart, 
-                                    ten, phase, attempts, retries, sAtt, cur, 
-                                    tgts, curT, uq >>
+                                    now, oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                    cip, cuDone, preTnb, readyAtRecord, 
+                                    readyAtSet, ten, phase, attempts, retries, 
+                                    sAtt, cur, tgts, curT, uq, vrep, myIat >>
 
 TNext(self) == /\ pc[self] = "TNext"
                /\ IF Ab(self)
@@ -1922,8 +2304,11 @@ TNext(self) == /\ pc[self] = "TNext"
                                cascDone, callerAtAccept, impChk, impAfter, 
                                fullDone, badStep, badStepFail, badNested, 
                                revAll, inflight, lost, cache, up, reading, 
-                               readSet, sinceRead, seen, nLoss, nRestart, ten, 
-                               phase, attempts, retries, sAtt, snap, cur, uq >>
+                               readSet, sinceRead, seen, nLoss, nRestart, now, 
+                               oL, iat, tnb, tnbSeen, readTnb, ready, cip, 
+                               cuDone, preTnb, readyAtRecord, readyAtSet, ten, 
+                               phase, attempts, retries, sAtt, snap, cur, uq, 
+                               vrep, myIat >>
 
 TTarget(self) == /\ pc[self] = "TTarget"
                  /\ IF Ab(self)
@@ -1941,8 +2326,10 @@ TTarget(self) == /\ pc[self] = "TTarget"
                                  fullDone, badStep, badStepFail, badNested, 
                                  revAll, inflight, lost, cache, up, reading, 
                                  readSet, sinceRead, seen, nLoss, nRestart, 
-                                 ten, phase, attempts, retries, sAtt, cur, 
-                                 tgts, curT, uq >>
+                                 now, oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                 cip, cuDone, preTnb, readyAtRecord, 
+                                 readyAtSet, ten, phase, attempts, retries, 
+                                 sAtt, cur, tgts, curT, uq, vrep, myIat >>
 
 TTargetRow(self) == /\ pc[self] = "TTargetRow"
                     /\ IF Ab(self)
@@ -1964,9 +2351,11 @@ TTargetRow(self) == /\ pc[self] = "TTargetRow"
                                     impChk, impAfter, fullDone, badStep, 
                                     badStepFail, badNested, revAll, inflight, 
                                     lost, cache, up, reading, readSet, 
-                                    sinceRead, seen, nLoss, nRestart, ten, 
-                                    phase, attempts, retries, sAtt, snap, tgts, 
-                                    curT, uq >>
+                                    sinceRead, seen, nLoss, nRestart, now, oL, 
+                                    iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                    cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                    ten, phase, attempts, retries, sAtt, snap, 
+                                    tgts, curT, uq, vrep, myIat >>
 
 TTargetLock(self) == /\ pc[self] = "TTargetLock"
                      /\ CanLock(T(self), cur[self], "x") \/ Ab(self)
@@ -1994,9 +2383,11 @@ TTargetLock(self) == /\ pc[self] = "TTargetLock"
                                      impChk, impAfter, fullDone, badStep, 
                                      badStepFail, badNested, revAll, inflight, 
                                      lost, cache, up, reading, readSet, 
-                                     sinceRead, seen, nLoss, nRestart, ten, 
-                                     phase, attempts, retries, sAtt, cur, tgts, 
-                                     curT, uq >>
+                                     sinceRead, seen, nLoss, nRestart, now, oL, 
+                                     iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                     cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                     ten, phase, attempts, retries, sAtt, cur, 
+                                     tgts, curT, uq, vrep, myIat >>
 
 TOuterCommit(self) == /\ pc[self] = "TOuterCommit"
                       /\ IF Ab(self)
@@ -2035,8 +2426,11 @@ TOuterCommit(self) == /\ pc[self] = "TOuterCommit"
                                       impChk, impAfter, fullDone, badStepFail, 
                                       revAll, lost, cache, up, reading, 
                                       readSet, sinceRead, seen, nLoss, 
-                                      nRestart, ten, phase, attempts, retries, 
-                                      sAtt, snap, cur, tgts, curT, uq >>
+                                      nRestart, now, oL, iat, tnb, tnbSeen, 
+                                      readTnb, ready, cip, cuDone, preTnb, 
+                                      readyAtRecord, readyAtSet, ten, phase, 
+                                      attempts, retries, sAtt, snap, cur, tgts, 
+                                      curT, uq, vrep, myIat >>
 
 Casc(self) == /\ pc[self] = "Casc"
               /\ phase' = [phase EXCEPT ![self] = "casc"]
@@ -2060,8 +2454,10 @@ Casc(self) == /\ pc[self] = "Casc"
                               callerAtAccept, impChk, impAfter, fullDone, 
                               badStep, badStepFail, badNested, revAll, 
                               inflight, lost, cache, up, reading, readSet, 
-                              sinceRead, seen, nLoss, nRestart, ten, retries, 
-                              sAtt, snap, cur, tgts, curT, uq >>
+                              sinceRead, seen, nLoss, nRestart, now, oL, iat, 
+                              tnb, tnbSeen, readTnb, ready, cip, cuDone, 
+                              preTnb, readyAtRecord, readyAtSet, ten, retries, 
+                              sAtt, snap, cur, tgts, curT, uq, vrep, myIat >>
 
 CascAdv(self) == /\ pc[self] = "CascAdv"
                  /\ CanLock(T(self), ten[self], "x") \/ Ab(self)
@@ -2083,9 +2479,11 @@ CascAdv(self) == /\ pc[self] = "CascAdv"
                                  callerAtAccept, impChk, impAfter, fullDone, 
                                  badStep, badStepFail, badNested, revAll, 
                                  inflight, lost, cache, up, reading, readSet, 
-                                 sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                 attempts, retries, sAtt, snap, cur, tgts, 
-                                 curT, uq >>
+                                 sinceRead, seen, nLoss, nRestart, now, oL, 
+                                 iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                 cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                 ten, phase, attempts, retries, sAtt, snap, 
+                                 cur, tgts, curT, uq, vrep, myIat >>
 
 CascCaller(self) == /\ pc[self] = "CascCaller"
                     /\ CanLock(T(self), op[self].caller, "s") \/ Ab(self)
@@ -2126,8 +2524,11 @@ CascCaller(self) == /\ pc[self] = "CascCaller"
                                     badStep, badStepFail, badNested, revAll, 
                                     inflight, lost, cache, up, reading, 
                                     readSet, sinceRead, seen, nLoss, nRestart, 
-                                    ten, phase, attempts, retries, sAtt, snap, 
-                                    cur, tgts, curT, uq >>
+                                    now, oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                    cip, cuDone, preTnb, readyAtRecord, 
+                                    readyAtSet, ten, phase, attempts, retries, 
+                                    sAtt, snap, cur, tgts, curT, uq, vrep, 
+                                    myIat >>
 
 CascUser(self) == /\ pc[self] = "CascUser"
                   /\ CanLock(T(self), tok[op[self].caller].sub, "s") \/ Ab(self)
@@ -2163,9 +2564,11 @@ CascUser(self) == /\ pc[self] = "CascUser"
                                   callerAtAccept, impChk, impAfter, fullDone, 
                                   badStep, badStepFail, badNested, revAll, 
                                   inflight, lost, cache, up, reading, readSet, 
-                                  sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                  attempts, retries, sAtt, snap, cur, tgts, 
-                                  curT, uq >>
+                                  sinceRead, seen, nLoss, nRestart, now, oL, 
+                                  iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                  cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                  ten, phase, attempts, retries, sAtt, snap, 
+                                  cur, tgts, curT, uq, vrep, myIat >>
 
 CascSnap(self) == /\ pc[self] = "CascSnap"
                   /\ IF Ab(self)
@@ -2182,8 +2585,10 @@ CascSnap(self) == /\ pc[self] = "CascSnap"
                                   fullDone, badStep, badStepFail, badNested, 
                                   revAll, inflight, lost, cache, up, reading, 
                                   readSet, sinceRead, seen, nLoss, nRestart, 
-                                  ten, phase, attempts, retries, sAtt, cur, 
-                                  tgts, curT, uq >>
+                                  now, oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                  cip, cuDone, preTnb, readyAtRecord, 
+                                  readyAtSet, ten, phase, attempts, retries, 
+                                  sAtt, cur, tgts, curT, uq, vrep, myIat >>
 
 CascRow(self) == /\ pc[self] = "CascRow"
                  /\ IF Ab(self)
@@ -2204,8 +2609,11 @@ CascRow(self) == /\ pc[self] = "CascRow"
                                  callerAtAccept, impChk, impAfter, fullDone, 
                                  badStep, badStepFail, badNested, revAll, 
                                  inflight, lost, cache, up, reading, readSet, 
-                                 sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                 attempts, retries, sAtt, snap, tgts, curT, uq >>
+                                 sinceRead, seen, nLoss, nRestart, now, oL, 
+                                 iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                 cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                 ten, phase, attempts, retries, sAtt, snap, 
+                                 tgts, curT, uq, vrep, myIat >>
 
 CascLock(self) == /\ pc[self] = "CascLock"
                   /\ CanLock(T(self), cur[self], "x") \/ Ab(self)
@@ -2232,8 +2640,11 @@ CascLock(self) == /\ pc[self] = "CascLock"
                                   callerAtAccept, impChk, impAfter, fullDone, 
                                   badStep, badStepFail, badNested, revAll, 
                                   inflight, lost, cache, up, reading, readSet, 
-                                  sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                  attempts, retries, sAtt, cur, tgts, curT, uq >>
+                                  sinceRead, seen, nLoss, nRestart, now, oL, 
+                                  iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                  cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                  ten, phase, attempts, retries, sAtt, cur, 
+                                  tgts, curT, uq, vrep, myIat >>
 
 CascCommit(self) == /\ pc[self] = "CascCommit"
                     /\ IF Ab(self)
@@ -2265,9 +2676,11 @@ CascCommit(self) == /\ pc[self] = "CascCommit"
                                     stepRev, stepRead, impChk, impAfter, 
                                     fullDone, badStep, badStepFail, badNested, 
                                     revAll, lost, cache, up, reading, readSet, 
-                                    sinceRead, seen, nLoss, nRestart, ten, 
-                                    phase, attempts, retries, sAtt, snap, cur, 
-                                    tgts, curT, uq >>
+                                    sinceRead, seen, nLoss, nRestart, now, oL, 
+                                    iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                    cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                    ten, phase, attempts, retries, sAtt, snap, 
+                                    cur, tgts, curT, uq, vrep, myIat >>
 
 IChk(self) == /\ pc[self] = "IChk"
               /\ ten' = [ten EXCEPT ![self] = tok[op[self].cb].ten]
@@ -2290,9 +2703,11 @@ IChk(self) == /\ pc[self] = "IChk"
                               cascDone, callerAtAccept, impAfter, fullDone, 
                               badStep, badStepFail, badNested, revAll, 
                               inflight, lost, cache, up, reading, readSet, 
-                              sinceRead, seen, nLoss, nRestart, phase, 
+                              sinceRead, seen, nLoss, nRestart, now, oL, iat, 
+                              tnb, tnbSeen, readTnb, ready, cip, cuDone, 
+                              preTnb, readyAtRecord, readyAtSet, phase, 
                               attempts, retries, sAtt, snap, cur, tgts, curT, 
-                              uq >>
+                              uq, vrep, myIat >>
 
 IOuter(self) == /\ pc[self] = "IOuter"
                 /\ phase' = [phase EXCEPT ![self] = "imp"]
@@ -2315,9 +2730,11 @@ IOuter(self) == /\ pc[self] = "IOuter"
                                 callerAtAccept, impChk, impAfter, fullDone, 
                                 badStep, badStepFail, badNested, revAll, 
                                 inflight, lost, cache, up, reading, readSet, 
-                                sinceRead, seen, nLoss, nRestart, ten, 
+                                sinceRead, seen, nLoss, nRestart, now, oL, iat, 
+                                tnb, tnbSeen, readTnb, ready, cip, cuDone, 
+                                preTnb, readyAtRecord, readyAtSet, ten, 
                                 attempts, retries, sAtt, snap, cur, tgts, curT, 
-                                uq >>
+                                uq, vrep, myIat >>
 
 IOuterCb(self) == /\ pc[self] = "IOuterCb"
                   /\ CanLock(T(self), op[self].cb, "s") \/ Ab(self)
@@ -2357,8 +2774,11 @@ IOuterCb(self) == /\ pc[self] = "IOuterCb"
                                   impAfter, fullDone, badStep, badStepFail, 
                                   badNested, revAll, inflight, lost, cache, up, 
                                   reading, readSet, sinceRead, seen, nLoss, 
-                                  nRestart, ten, phase, attempts, retries, 
-                                  sAtt, snap, cur, tgts, curT, uq >>
+                                  nRestart, now, oL, iat, tnb, tnbSeen, 
+                                  readTnb, ready, cip, cuDone, preTnb, 
+                                  readyAtRecord, readyAtSet, ten, phase, 
+                                  attempts, retries, sAtt, snap, cur, tgts, 
+                                  curT, uq, vrep, myIat >>
 
 IOuterUser(self) == /\ pc[self] = "IOuterUser"
                     /\ CanLock(T(self), tok[op[self].cb].sub, "s") \/ Ab(self)
@@ -2399,8 +2819,11 @@ IOuterUser(self) == /\ pc[self] = "IOuterUser"
                                     badStep, badStepFail, badNested, revAll, 
                                     inflight, lost, cache, up, reading, 
                                     readSet, sinceRead, seen, nLoss, nRestart, 
-                                    ten, phase, attempts, retries, sAtt, snap, 
-                                    cur, tgts, curT, uq >>
+                                    now, oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                    cip, cuDone, preTnb, readyAtRecord, 
+                                    readyAtSet, ten, phase, attempts, retries, 
+                                    sAtt, snap, cur, tgts, curT, uq, vrep, 
+                                    myIat >>
 
 INested(self) == /\ pc[self] = "INested"
                  /\ IF Ab(self)
@@ -2423,9 +2846,11 @@ INested(self) == /\ pc[self] = "INested"
                                  callerAtAccept, impChk, impAfter, fullDone, 
                                  badStep, badStepFail, badNested, revAll, 
                                  inflight, lost, cache, up, reading, readSet, 
-                                 sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                 attempts, retries, sAtt, snap, cur, tgts, 
-                                 curT, uq >>
+                                 sinceRead, seen, nLoss, nRestart, now, oL, 
+                                 iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                 cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                 ten, phase, attempts, retries, sAtt, snap, 
+                                 cur, tgts, curT, uq, vrep, myIat >>
 
 INestedUser(self) == /\ pc[self] = "INestedUser"
                      /\ CanLock(T(self), op[self].tu, "s") \/ Ab(self)
@@ -2462,9 +2887,11 @@ INestedUser(self) == /\ pc[self] = "INestedUser"
                                      impChk, impAfter, fullDone, badStep, 
                                      badStepFail, badNested, revAll, inflight, 
                                      lost, cache, up, reading, readSet, 
-                                     sinceRead, seen, nLoss, nRestart, ten, 
-                                     phase, attempts, retries, sAtt, snap, cur, 
-                                     tgts, curT, uq >>
+                                     sinceRead, seen, nLoss, nRestart, now, oL, 
+                                     iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                     cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                     ten, phase, attempts, retries, sAtt, snap, 
+                                     cur, tgts, curT, uq, vrep, myIat >>
 
 INestedCommit(self) == /\ pc[self] = "INestedCommit"
                        /\ IF Ab(self)
@@ -2495,9 +2922,12 @@ INestedCommit(self) == /\ pc[self] = "INestedCommit"
                                        callerAtAccept, impChk, fullDone, 
                                        badStep, badStepFail, badNested, revAll, 
                                        lost, cache, up, reading, readSet, 
-                                       sinceRead, seen, nLoss, nRestart, ten, 
-                                       phase, attempts, retries, sAtt, snap, 
-                                       cur, tgts, curT, uq >>
+                                       sinceRead, seen, nLoss, nRestart, now, 
+                                       oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                       cip, cuDone, preTnb, readyAtRecord, 
+                                       readyAtSet, ten, phase, attempts, 
+                                       retries, sAtt, snap, cur, tgts, curT, 
+                                       uq, vrep, myIat >>
 
 IOuterCommit(self) == /\ pc[self] = "IOuterCommit"
                       /\ IF Ab(self)
@@ -2505,7 +2935,7 @@ IOuterCommit(self) == /\ pc[self] = "IOuterCommit"
                                  /\ UNCHANGED << tok, aud, starts, inval, open, 
                                                  wtok, sh, ex, issued, 
                                                  finished, res, impAfter, 
-                                                 inflight >>
+                                                 inflight, iat >>
                             ELSE /\ inflight' = (inflight \cup (Reps \X NewRevs((T(self)))))
                                  /\ tok' = Apply((T(self)))
                                  /\ aud' = (aud \cup waud[(T(self))])
@@ -2519,6 +2949,8 @@ IOuterCommit(self) == /\ pc[self] = "IOuterCommit"
                                        THEN /\ impAfter' = [impAfter EXCEPT ![self] = {r \in Procs : stepRead[r] /\ ~cascCommitted[r]}]
                                        ELSE /\ TRUE
                                             /\ UNCHANGED impAfter
+                                 /\ \E o \in Offs:
+                                      iat' = [iat EXCEPT ![NewJ(self)] = now + o]
                                  /\ issued' = (issued \cup {NewJ(self)})
                                  /\ res' = [res EXCEPT ![self] = "issued"]
                                  /\ finished' = [finished EXCEPT ![self] = TRUE]
@@ -2530,9 +2962,12 @@ IOuterCommit(self) == /\ pc[self] = "IOuterCommit"
                                       callerAtAccept, impChk, fullDone, 
                                       badStep, badStepFail, badNested, revAll, 
                                       lost, cache, up, reading, readSet, 
-                                      sinceRead, seen, nLoss, nRestart, ten, 
-                                      phase, attempts, retries, sAtt, snap, 
-                                      cur, tgts, curT, uq >>
+                                      sinceRead, seen, nLoss, nRestart, now, 
+                                      oL, tnb, tnbSeen, readTnb, ready, cip, 
+                                      cuDone, preTnb, readyAtRecord, 
+                                      readyAtSet, ten, phase, attempts, 
+                                      retries, sAtt, snap, cur, tgts, curT, uq, 
+                                      vrep, myIat >>
 
 FLevel(self) == /\ pc[self] = "FLevel"
                 /\ phase' = [phase EXCEPT ![self] = "full"]
@@ -2552,9 +2987,11 @@ FLevel(self) == /\ pc[self] = "FLevel"
                                 callerAtAccept, impChk, impAfter, fullDone, 
                                 badStep, badStepFail, badNested, revAll, 
                                 inflight, lost, cache, up, reading, readSet, 
-                                sinceRead, seen, nLoss, nRestart, ten, 
+                                sinceRead, seen, nLoss, nRestart, now, oL, iat, 
+                                tnb, tnbSeen, readTnb, ready, cip, cuDone, 
+                                preTnb, readyAtRecord, readyAtSet, ten, 
                                 attempts, retries, sAtt, snap, cur, tgts, curT, 
-                                uq >>
+                                uq, vrep, myIat >>
 
 FLevelLock(self) == /\ pc[self] = "FLevelLock"
                     /\ CanLock(T(self), op[self].user, "x") \/ Ab(self)
@@ -2578,8 +3015,11 @@ FLevelLock(self) == /\ pc[self] = "FLevelLock"
                                     badStep, badStepFail, badNested, revAll, 
                                     inflight, lost, cache, up, reading, 
                                     readSet, sinceRead, seen, nLoss, nRestart, 
-                                    ten, phase, attempts, retries, sAtt, snap, 
-                                    cur, tgts, curT, uq >>
+                                    now, oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                    cip, cuDone, preTnb, readyAtRecord, 
+                                    readyAtSet, ten, phase, attempts, retries, 
+                                    sAtt, snap, cur, tgts, curT, uq, vrep, 
+                                    myIat >>
 
 FLevelCommit(self) == /\ pc[self] = "FLevelCommit"
                       /\ IF Ab(self)
@@ -2605,8 +3045,11 @@ FLevelCommit(self) == /\ pc[self] = "FLevelCommit"
                                       fullDone, badStep, badStepFail, 
                                       badNested, revAll, lost, cache, up, 
                                       reading, readSet, sinceRead, seen, nLoss, 
-                                      nRestart, ten, phase, attempts, retries, 
-                                      sAtt, snap, cur, tgts, curT, uq >>
+                                      nRestart, now, oL, iat, tnb, tnbSeen, 
+                                      readTnb, ready, cip, cuDone, preTnb, 
+                                      readyAtRecord, readyAtSet, ten, phase, 
+                                      attempts, retries, sAtt, snap, cur, tgts, 
+                                      curT, uq, vrep, myIat >>
 
 FSub(self) == /\ pc[self] = "FSub"
               /\ lvl' = [lvl EXCEPT ![self] = 1]
@@ -2628,9 +3071,11 @@ FSub(self) == /\ pc[self] = "FSub"
                               callerAtAccept, impChk, impAfter, fullDone, 
                               badStep, badStepFail, badNested, revAll, 
                               inflight, lost, cache, up, reading, readSet, 
-                              sinceRead, seen, nLoss, nRestart, ten, phase, 
+                              sinceRead, seen, nLoss, nRestart, now, oL, iat, 
+                              tnb, tnbSeen, readTnb, ready, cip, cuDone, 
+                              preTnb, readyAtRecord, readyAtSet, ten, phase, 
                               attempts, retries, sAtt, snap, cur, tgts, curT, 
-                              uq >>
+                              uq, vrep, myIat >>
 
 FSubAdv(self) == /\ pc[self] = "FSubAdv"
                  /\ CanLock(T(self), ten[self], "x") \/ Ab(self)
@@ -2652,9 +3097,11 @@ FSubAdv(self) == /\ pc[self] = "FSubAdv"
                                  callerAtAccept, impChk, impAfter, fullDone, 
                                  badStep, badStepFail, badNested, revAll, 
                                  inflight, lost, cache, up, reading, readSet, 
-                                 sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                 attempts, retries, sAtt, snap, cur, tgts, 
-                                 curT, uq >>
+                                 sinceRead, seen, nLoss, nRestart, now, oL, 
+                                 iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                 cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                 ten, phase, attempts, retries, sAtt, snap, 
+                                 cur, tgts, curT, uq, vrep, myIat >>
 
 FSubSnap(self) == /\ pc[self] = "FSubSnap"
                   /\ IF Ab(self)
@@ -2671,8 +3118,10 @@ FSubSnap(self) == /\ pc[self] = "FSubSnap"
                                   fullDone, badStep, badStepFail, badNested, 
                                   revAll, inflight, lost, cache, up, reading, 
                                   readSet, sinceRead, seen, nLoss, nRestart, 
-                                  ten, phase, attempts, retries, sAtt, cur, 
-                                  tgts, curT, uq >>
+                                  now, oL, iat, tnb, tnbSeen, readTnb, ready, 
+                                  cip, cuDone, preTnb, readyAtRecord, 
+                                  readyAtSet, ten, phase, attempts, retries, 
+                                  sAtt, cur, tgts, curT, uq, vrep, myIat >>
 
 FSubRow(self) == /\ pc[self] = "FSubRow"
                  /\ IF Ab(self)
@@ -2693,8 +3142,11 @@ FSubRow(self) == /\ pc[self] = "FSubRow"
                                  callerAtAccept, impChk, impAfter, fullDone, 
                                  badStep, badStepFail, badNested, revAll, 
                                  inflight, lost, cache, up, reading, readSet, 
-                                 sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                 attempts, retries, sAtt, snap, tgts, curT, uq >>
+                                 sinceRead, seen, nLoss, nRestart, now, oL, 
+                                 iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                 cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                 ten, phase, attempts, retries, sAtt, snap, 
+                                 tgts, curT, uq, vrep, myIat >>
 
 FSubLock(self) == /\ pc[self] = "FSubLock"
                   /\ CanLock(T(self), cur[self], "x") \/ Ab(self)
@@ -2721,8 +3173,11 @@ FSubLock(self) == /\ pc[self] = "FSubLock"
                                   callerAtAccept, impChk, impAfter, fullDone, 
                                   badStep, badStepFail, badNested, revAll, 
                                   inflight, lost, cache, up, reading, readSet, 
-                                  sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                  attempts, retries, sAtt, cur, tgts, curT, uq >>
+                                  sinceRead, seen, nLoss, nRestart, now, oL, 
+                                  iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                  cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                  ten, phase, attempts, retries, sAtt, cur, 
+                                  tgts, curT, uq, vrep, myIat >>
 
 FSubCommit(self) == /\ pc[self] = "FSubCommit"
                     /\ IF Ab(self)
@@ -2747,9 +3202,11 @@ FSubCommit(self) == /\ pc[self] = "FSubCommit"
                                     impChk, impAfter, fullDone, badStep, 
                                     badStepFail, badNested, revAll, lost, 
                                     cache, up, reading, readSet, sinceRead, 
-                                    seen, nLoss, nRestart, ten, phase, 
-                                    attempts, retries, sAtt, snap, cur, tgts, 
-                                    curT, uq >>
+                                    seen, nLoss, nRestart, now, oL, iat, tnb, 
+                                    tnbSeen, readTnb, ready, cip, cuDone, 
+                                    preTnb, readyAtRecord, readyAtSet, ten, 
+                                    phase, attempts, retries, sAtt, snap, cur, 
+                                    tgts, curT, uq, vrep, myIat >>
 
 FAct(self) == /\ pc[self] = "FAct"
               /\ lvl' = [lvl EXCEPT ![self] = 1]
@@ -2768,8 +3225,11 @@ FAct(self) == /\ pc[self] = "FAct"
                               callerAtAccept, impChk, impAfter, fullDone, 
                               badStep, badStepFail, badNested, revAll, 
                               inflight, lost, cache, up, reading, readSet, 
-                              sinceRead, seen, nLoss, nRestart, ten, phase, 
-                              attempts, retries, sAtt, cur, tgts, curT, uq >>
+                              sinceRead, seen, nLoss, nRestart, now, oL, iat, 
+                              tnb, tnbSeen, readTnb, ready, cip, cuDone, 
+                              preTnb, readyAtRecord, readyAtSet, ten, phase, 
+                              attempts, retries, sAtt, cur, tgts, curT, uq, 
+                              vrep, myIat >>
 
 FActRow(self) == /\ pc[self] = "FActRow"
                  /\ IF Ab(self)
@@ -2790,8 +3250,11 @@ FActRow(self) == /\ pc[self] = "FActRow"
                                  callerAtAccept, impChk, impAfter, fullDone, 
                                  badStep, badStepFail, badNested, revAll, 
                                  inflight, lost, cache, up, reading, readSet, 
-                                 sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                 attempts, retries, sAtt, snap, tgts, curT, uq >>
+                                 sinceRead, seen, nLoss, nRestart, now, oL, 
+                                 iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                 cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                 ten, phase, attempts, retries, sAtt, snap, 
+                                 tgts, curT, uq, vrep, myIat >>
 
 FActLock(self) == /\ pc[self] = "FActLock"
                   /\ CanLock(T(self), cur[self], "x") \/ Ab(self)
@@ -2818,8 +3281,11 @@ FActLock(self) == /\ pc[self] = "FActLock"
                                   callerAtAccept, impChk, impAfter, fullDone, 
                                   badStep, badStepFail, badNested, revAll, 
                                   inflight, lost, cache, up, reading, readSet, 
-                                  sinceRead, seen, nLoss, nRestart, ten, phase, 
-                                  attempts, retries, sAtt, cur, tgts, curT, uq >>
+                                  sinceRead, seen, nLoss, nRestart, now, oL, 
+                                  iat, tnb, tnbSeen, readTnb, ready, cip, 
+                                  cuDone, preTnb, readyAtRecord, readyAtSet, 
+                                  ten, phase, attempts, retries, sAtt, cur, 
+                                  tgts, curT, uq, vrep, myIat >>
 
 FActCommit(self) == /\ pc[self] = "FActCommit"
                     /\ IF Ab(self)
@@ -2847,9 +3313,11 @@ FActCommit(self) == /\ pc[self] = "FActCommit"
                                     callerAtAccept, impChk, impAfter, badStep, 
                                     badStepFail, badNested, revAll, lost, 
                                     cache, up, reading, readSet, sinceRead, 
-                                    seen, nLoss, nRestart, ten, phase, 
-                                    attempts, retries, sAtt, snap, cur, tgts, 
-                                    curT, uq >>
+                                    seen, nLoss, nRestart, now, oL, iat, tnb, 
+                                    tnbSeen, readTnb, ready, cip, cuDone, 
+                                    preTnb, readyAtRecord, readyAtSet, ten, 
+                                    phase, attempts, retries, sAtt, snap, cur, 
+                                    tgts, curT, uq, vrep, myIat >>
 
 EBegin(self) == /\ pc[self] = "EBegin"
                 /\ phase' = [phase EXCEPT ![self] = "end"]
@@ -2869,9 +3337,11 @@ EBegin(self) == /\ pc[self] = "EBegin"
                                 callerAtAccept, impChk, impAfter, fullDone, 
                                 badStep, badStepFail, badNested, revAll, 
                                 inflight, lost, cache, up, reading, readSet, 
-                                sinceRead, seen, nLoss, nRestart, ten, 
+                                sinceRead, seen, nLoss, nRestart, now, oL, iat, 
+                                tnb, tnbSeen, readTnb, ready, cip, cuDone, 
+                                preTnb, readyAtRecord, readyAtSet, ten, 
                                 attempts, retries, sAtt, snap, cur, tgts, curT, 
-                                uq >>
+                                uq, vrep, myIat >>
 
 ELock(self) == /\ pc[self] = "ELock"
                /\ CanLock(T(self), op[self].root, "x") \/ Ab(self)
@@ -2897,8 +3367,10 @@ ELock(self) == /\ pc[self] = "ELock"
                                impAfter, fullDone, badStep, badStepFail, 
                                badNested, revAll, inflight, lost, cache, up, 
                                reading, readSet, sinceRead, seen, nLoss, 
-                               nRestart, ten, phase, attempts, retries, sAtt, 
-                               snap, cur, tgts, curT, uq >>
+                               nRestart, now, oL, iat, tnb, tnbSeen, readTnb, 
+                               ready, cip, cuDone, preTnb, readyAtRecord, 
+                               readyAtSet, ten, phase, attempts, retries, sAtt, 
+                               snap, cur, tgts, curT, uq, vrep, myIat >>
 
 ECommit(self) == /\ pc[self] = "ECommit"
                  /\ IF Ab(self)
@@ -2925,8 +3397,11 @@ ECommit(self) == /\ pc[self] = "ECommit"
                                  callerAtAccept, impChk, impAfter, fullDone, 
                                  badStep, badStepFail, badNested, revAll, lost, 
                                  cache, up, reading, readSet, sinceRead, seen, 
-                                 nLoss, nRestart, ten, phase, attempts, 
-                                 retries, sAtt, snap, cur, tgts, curT, uq >>
+                                 nLoss, nRestart, now, oL, iat, tnb, tnbSeen, 
+                                 readTnb, ready, cip, cuDone, preTnb, 
+                                 readyAtRecord, readyAtSet, ten, phase, 
+                                 attempts, retries, sAtt, snap, cur, tgts, 
+                                 curT, uq, vrep, myIat >>
 
 Fail(self) == /\ pc[self] = "Fail"
               /\ IF open[<<self, 1>>]
@@ -2953,8 +3428,11 @@ Fail(self) == /\ pc[self] = "Fail"
                               callerAtAccept, impChk, impAfter, fullDone, 
                               badStep, badNested, revAll, inflight, lost, 
                               cache, up, reading, readSet, sinceRead, seen, 
-                              nLoss, nRestart, ten, phase, attempts, retries, 
-                              sAtt, snap, cur, tgts, curT, uq >>
+                              nLoss, nRestart, now, oL, iat, tnb, tnbSeen, 
+                              readTnb, ready, cip, cuDone, preTnb, 
+                              readyAtRecord, readyAtSet, ten, phase, attempts, 
+                              retries, sAtt, snap, cur, tgts, curT, uq, vrep, 
+                              myIat >>
 
 Fail2(self) == /\ pc[self] = "Fail2"
                /\ IF op[self].kind = "rev" /\ phase[self] = "casc" /\ aborted[<<self, 1>>] = "deadlock" /\ attempts[self] < CascadeAttempts
@@ -2983,8 +3461,11 @@ Fail2(self) == /\ pc[self] = "Fail2"
                                callerAtAccept, impChk, impAfter, fullDone, 
                                badStep, badStepFail, badNested, revAll, 
                                inflight, lost, cache, up, reading, readSet, 
-                               sinceRead, seen, nLoss, nRestart, ten, phase, 
-                               attempts, snap, cur, tgts, curT, uq >>
+                               sinceRead, seen, nLoss, nRestart, now, oL, iat, 
+                               tnb, tnbSeen, readTnb, ready, cip, cuDone, 
+                               preTnb, readyAtRecord, readyAtSet, ten, phase, 
+                               attempts, snap, cur, tgts, curT, uq, vrep, 
+                               myIat >>
 
 Quit(self) == /\ pc[self] = "Quit"
               /\ IF open[<<self, 1>>]
@@ -3007,9 +3488,11 @@ Quit(self) == /\ pc[self] = "Quit"
                               callerAtAccept, impChk, impAfter, fullDone, 
                               badStep, badStepFail, badNested, revAll, 
                               inflight, lost, cache, up, reading, readSet, 
-                              sinceRead, seen, nLoss, nRestart, ten, phase, 
+                              sinceRead, seen, nLoss, nRestart, now, oL, iat, 
+                              tnb, tnbSeen, readTnb, ready, cip, cuDone, 
+                              preTnb, readyAtRecord, readyAtSet, ten, phase, 
                               attempts, retries, sAtt, snap, cur, tgts, curT, 
-                              uq >>
+                              uq, vrep, myIat >>
 
 req(self) == Start(self) \/ XBegin(self) \/ XAdv(self) \/ X1a(self)
                 \/ XUserLock(self) \/ XInsert(self) \/ XRotLock(self)
@@ -3040,12 +3523,14 @@ Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
 
 Next == det
            \/ (\E self \in (IF Reps = {} THEN {} ELSE {101}): bus(self))
+           \/ (\E self \in (IF Catchup THEN {102} ELSE {}): cu(self))
            \/ (\E self \in Procs: req(self))
            \/ Terminating
 
 Spec == /\ Init /\ [][Next]_vars
         /\ WF_vars(det)
         /\ \A self \in (IF Reps = {} THEN {} ELSE {101}) : WF_vars(bus(self))
+        /\ \A self \in (IF Catchup THEN {102} ELSE {}) : WF_vars(cu(self))
         /\ \A self \in Procs : WF_vars(req(self))
 
 Termination == <>(\A self \in ProcSet: pc[self] = "Done")
@@ -3145,4 +3630,30 @@ RetryCompletesStep == ~badStepFail
 \* the second names the step's updates under a target tenant's context.
 StepWithoutAll == IsTF => ~revAll
 NestedWritesOnlyNamedRows == ~badNested
+
+\* C11 [TnbEnforcedAfterLoad, WithdrawnAcceptedOnlyInWindow,
+\*      NoReadyDuringCatchup, BootstrapAccepted, NoWithdrawnLineage,
+\*      WindowClosedAtFinish], for the catch-up of change 0195 (O25 (c)).
+\* Withdrawn: the tokens issued at or before the commit of tokens_not_before,
+\* and every held token without iat.
+Withdrawn == preTnb \cup (NoIat \cap (InitJtis \cup issued))
+\* A replica that loaded the current value accepts no withdrawn token.
+TnbEnforcedAfterLoad ==
+  tnb >= 0 => \A r \in Reps : tnbSeen[r] = tnb => \A j \in Withdrawn : ~Accepts(r, j)
+\* The window: a replica accepts a withdrawn token only while it has stayed
+\* ready since before tokens_not_before committed and has not yet installed
+\* a rehydration whose read followed that commit.
+WithdrawnAcceptedOnlyInWindow ==
+  tnb >= 0 => \A r \in Reps : \A j \in Withdrawn :
+    Accepts(r, j) => (readyAtSet[r] /\ tnbSeen[r] < tnb)
+\* No replica becomes ready while catchup_in_progress is set.
+NoReadyDuringCatchup == \A r \in Reps : (cip /\ ready[r]) => readyAtRecord[r]
+\* The bootstrap credential is not refused by tokens_not_before.
+BootstrapAccepted == BootJ \in issued => ~TnbRefuses(tnb, BootJ)
+\* No token that tokens_not_before leaves valid was minted from a withdrawn one.
+NoWithdrawnLineage ==
+  tnb >= 0 => \A p \in Procs :
+    (res[p] = "issued" /\ ~TnbRefuses(tnb, NewJ(p))) => \A s \in Presented(p) : ~TnbRefuses(tnb, s)
+\* Once the catch-up has finished, no replica accepts a withdrawn token.
+WindowClosedAtFinish == cuDone => \A r \in Reps : \A j \in Withdrawn : ~Accepts(r, j)
 =============================================================================
