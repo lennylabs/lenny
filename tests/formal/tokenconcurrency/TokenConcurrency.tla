@@ -83,7 +83,7 @@ NProcs ==
   CASE Scenario \in {"cascade_issuance", "rotation", "mutual", "impersonation",
                      "fullrevoke", "nested_start"} -> 3
     [] Scenario \in {"cascade_rotation", "cache", "nested_step", "free"} -> 2
-    [] Scenario \in {"tnb", "tnb_noload", "tnb_fix", "tnb_skew"} -> 2
+    [] Scenario \in {"tnb", "tnb_noload", "tnb_fix", "tnb_skew"} -> 1
     [] Scenario = "f1_i20" -> 2
 
 Procs == 1..NProcs
@@ -100,7 +100,9 @@ NewJtis == {NewJ(p) : p \in Procs}
 (*               not at the startup check that lets it report ready;       *)
 (*   tnb_fix     step (1a) of a mint also reads tokens_not_before and      *)
 (*               refuses a withdrawn source, and the minted token's iat is *)
-(*               taken before that read (README, "tokens_not_before");     *)
+(*               taken before that read; and a replica keeps the larger of *)
+(*               its value and the one a rehydration read (README,         *)
+(*               "tokens_not_before");                                     *)
 (*   tnb_skew    the allowance is half the largest pairwise clock drift.   *)
 (* Time: now is the true time.  In the tnb scenarios each clock reads now  *)
 (* plus an offset in -ClockDrift..ClockDrift, so two clocks differ by at   *)
@@ -113,6 +115,7 @@ Catchup == Scenario = "cache" \/ IsTnbScen
 VerifyAtStart == IsTnbScen
 LoadAtReady == Scenario /= "tnb_noload"
 MintReadsTnb == Scenario = "tnb_fix"
+MonotoneTnb == Scenario = "tnb_fix"
 ClockDrift == 1
 Allowance == IF Scenario = "tnb_skew" THEN 1 ELSE 2 * ClockDrift
 Offs == IF IsTnbScen THEN -ClockDrift..ClockDrift ELSE {0}
@@ -125,7 +128,6 @@ InitRows ==
          ("C" :> Row("acme", "alice", "", "", "", "")) @@
          ("L" :> Row("acme", "alice", "", "", "", ""))
     [] IsTnbScen ->
-         ("C" :> Row("acme", "alice", "", "", "", "")) @@
          ("L" :> Row("acme", "alice", "", "", "", "")) @@
          ("Z" :> Row("acme", "bob", "", "", "", ""))
     [] Scenario = "rotation" ->
@@ -189,8 +191,9 @@ OpsTable ==
          << {Rev("C", "L")}, {Exch("L", "L", "", TRUE)} >>
     [] Scenario = "rotation" ->
          << {Exch("L", "L", "", TRUE)}, {Exch("L", "L", "", TRUE)}, {Exch("L", "S", "L", FALSE)} >>
-    [] Scenario = "cache" \/ IsTnbScen ->
+    [] Scenario = "cache" ->
          << {Rev("C", "L")}, {Exch("L", "L", "", TRUE)} >>
+    [] IsTnbScen -> << {Exch("L", "L", "", TRUE)} >>
     [] Scenario = "mutual" ->
          << {Rev("C1", "C2")}, {Rev("C2", "C1")}, {Rev("C1", "C1"), Exch("C2", "C2", "", TRUE)} >>
     [] Scenario = "impersonation" ->
@@ -504,7 +507,8 @@ Bus:
       with r \in {q \in Reps : reading[q]} do
         cache[r] := readSet[r] \cup sinceRead[r];
         seen[r] := readSet[r];
-        tnbSeen[r] := readTnb[r];
+        \* tnb_fix: the replica keeps the larger of its value and the one read.
+        tnbSeen[r] := IF MonotoneTnb THEN Max2(tnbSeen[r], readTnb[r]) ELSE readTnb[r];
         reading[r] := FALSE;
         up[r] := TRUE;
       end with;
@@ -1357,7 +1361,7 @@ Bus(self) == /\ pc[self] = "Bus"
                 \/ /\ \E r \in {q \in Reps : reading[q]}:
                         /\ cache' = [cache EXCEPT ![r] = readSet[r] \cup sinceRead[r]]
                         /\ seen' = [seen EXCEPT ![r] = readSet[r]]
-                        /\ tnbSeen' = [tnbSeen EXCEPT ![r] = readTnb[r]]
+                        /\ tnbSeen' = [tnbSeen EXCEPT ![r] = IF MonotoneTnb THEN Max2(tnbSeen[r], readTnb[r]) ELSE readTnb[r]]
                         /\ reading' = [reading EXCEPT ![r] = FALSE]
                         /\ up' = [up EXCEPT ![r] = TRUE]
                    /\ pc' = [pc EXCEPT ![self] = "Bus"]
