@@ -13,6 +13,8 @@
 # ALLOY_SOLVER selects the SAT solver (default sat4j). The native solvers,
 # such as glucose and minisat, ship for linux/amd64 only; on another host set
 # ALLOY_PLATFORM=linux/amd64 to run the container under emulation.
+# ALLOY_NAME names the container, so that a run can be stopped with
+# `docker kill`.
 set -eu
 
 jar=${1:?path to org.alloytools.alloy.dist.jar}
@@ -28,7 +30,7 @@ jar_name=$(basename "$jar")
 solver=${ALLOY_SOLVER:-sat4j}
 platform=${ALLOY_PLATFORM:-}
 
-exec docker run --rm --network none ${platform:+--platform "$platform"} \
+exec docker run --rm --network none ${platform:+--platform "$platform"} ${ALLOY_NAME:+--name "$ALLOY_NAME"} \
   -v "$jar_dir/$jar_name:/alloy/alloy.jar:ro" \
   -v "$here:/model:ro" \
   -v "$out:/out" \
