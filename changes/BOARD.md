@@ -414,5 +414,5 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0193](0193-wiring-reachability-gates/change.md) | Wiring reachability gates | `Draft` | 0 of 4 | 5 |
 | [0194](0194-single-region-deployments/change.md) | Single-region deployments | `Draft` | 0 of 6 | 0 |
 | [0195](0195-retire-lenny-ops/change.md) | Retire lenny-ops | `Draft` | 0 of 14 | 2 |
-| [0196](0196-playground-out-of-core/change.md) | Move the web playground out of Lenny | `Draft` | 0 of 3 | 4 |
+| [0196](0196-playground-out-of-core/change.md) | Move the web playground out of Lenny | `Draft` | 0 of 3 | 1 |
 | [0197](0197-deployer-operations-guide/change.md) | Deployer operations guide and templates | `Draft` | 0 of 1 | 0 |

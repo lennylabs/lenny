@@ -1,6 +1,6 @@
 # Move the web playground out of Lenny
 
-Status: `Draft`, revision 4, 2026-12-01. Program: [v1](../programs/v1.md), proposed.
+Status: `Draft`, revision 5, 2026-12-02. Program: [v1](../programs/v1.md), proposed.
 
 ## Problem
 
@@ -372,7 +372,7 @@ This change has edited no `spec/` file yet. The build steps edit these statement
 
 The owner settled this change's decisions on 2026-12-01, and the edits below wait for the owner's go-ahead to apply them, an exception the owner set to the rule of "Decisions, planned changes, and the specification in step" in `.claude/rules/working-practices.md` that a decision is written into the unfinished changes it alters in the same records merge.
 
-`changes/README.md` states that a change does not stage edits. The owner set aside that rule for this change on 2026-12-01: "Do not modify any other changes yet -just stage those edits in the new draft designs." The edits below match decisions 1 to 15 as open decisions O16 to O19 would amend them, on the recommended option of each, and a records step applies them once the owner has answered O16 to O19 and given the go-ahead. Each entry names the file, the location by heading and quoted text, the current text, the replacement, and the reason.
+`changes/README.md` states that a change does not stage edits. The owner set aside that rule for this change on 2026-12-01: "Do not modify any other changes yet -just stage those edits in the new draft designs." The edits below match decisions 1 to 18, with O17 on its recommended option, and a records step applies them once the owner has answered O17 and given the go-ahead. Each entry names the file, the location by heading and quoted text, the current text, the replacement, and the reason.
 
 The search behind this section ran `git grep -i` over every file under `changes/` outside `archive/`, this change, and 0195, for `playground`, `session_capability`, `OriginPlayground`, `origin: "playground"`, `origin=playground`, `playground_allowed_scope`, `pg:revoked`, `pg:sess`, `lenny_playground`, `/v1/playground`, `devTenantId`, `authMode`, `PLAY`, and `BROWSER`, on 2026-12-01.
 
