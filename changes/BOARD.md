@@ -114,7 +114,7 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0195.S11](0195-retire-lenny-ops/steps.md#0195s11-the-mcp-management-server-leaves-the-core) | The MCP management server leaves the core | Waiting on decisions | 0195 is `Draft` |
 | [0195.S2](0195-retire-lenny-ops/steps.md#0195s2-operability-reads-on-the-gateway) | Operability reads on the gateway | Waiting on decisions | 0195 is `Draft` |
 | [0195.S3](0195-retire-lenny-ops/steps.md#0195s3-operational-events-on-the-gateway) | Operational events on the gateway | Waiting on decisions | 0195 is `Draft` |
-| [0195.S4](0195-retire-lenny-ops/steps.md#0195s4-remediation-locks-and-escalations-on-the-gateway) | Remediation locks and escalations on the gateway | Waiting on decisions | 0195 is `Draft` |
+| [0195.S4](0195-retire-lenny-ops/steps.md#0195s4-remediation-locks-and-escalations-leave) | Remediation locks and escalations leave | Waiting on decisions | 0195 is `Draft` |
 | [0195.S6](0195-retire-lenny-ops/steps.md#0195s6-the-billing-sinks-signature) | The billing sink's signature | Waiting on decisions | 0195 is `Draft` |
 | [0195.S8](0195-retire-lenny-ops/steps.md#0195s8-restore-as-a-lenny-ctl-procedure) | Restore as a lenny-ctl procedure | Waiting on decisions | 0195 is `Draft` |
 | [0195.S9](0195-retire-lenny-ops/steps.md#0195s9-upgrades-with-helm-or-a-gitops-tool) | Upgrades with Helm or a GitOps tool | Waiting on decisions | 0195 is `Draft` |
@@ -413,6 +413,6 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0192](0192-postgres-through-the-transaction-pooler/change.md) | Postgres through the transaction-mode pooler | `Draft` | 0 of 3 | 5 |
 | [0193](0193-wiring-reachability-gates/change.md) | Wiring reachability gates | `Draft` | 0 of 4 | 5 |
 | [0194](0194-single-region-deployments/change.md) | Single-region deployments | `Draft` | 0 of 6 | 0 |
-| [0195](0195-retire-lenny-ops/change.md) | Retire lenny-ops | `Draft` | 0 of 14 | 2 |
+| [0195](0195-retire-lenny-ops/change.md) | Retire lenny-ops | `Draft` | 0 of 14 | 3 |
 | [0196](0196-playground-out-of-core/change.md) | Move the web playground out of Lenny | `Decided` | 0 of 3 | 0 |
 | [0197](0197-deployer-operations-guide/change.md) | Deployer operations guide and templates | `Draft` | 0 of 1 | 0 |
