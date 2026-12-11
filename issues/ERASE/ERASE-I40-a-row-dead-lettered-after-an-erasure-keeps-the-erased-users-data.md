@@ -1,9 +1,10 @@
 ---
 id: ERASE-I40
-status: open
+status: planned
 kind: spec-defect
 severity: medium
 requirements: []
+change: 0195.S8
 ---
 
 # A row dead-lettered after an erasure keeps the erased user's personal data
@@ -24,4 +25,4 @@ A row that names the user and is `pending` or `retry_pending` when the erasure j
 
 ## Suggested resolution
 
-State in §12.8 and §11.7 that the translator redacts a row it dead-letters when a user the row names has a completed erasure, with a receipt as step 14 writes one, and emits the downstream notification; or that the erasure job also selects the rows still in `pending` or `retry_pending` and redacts them when they are dead-lettered. Sub-choice B29 (ii) of change 0195 O25 proposes the first.
+State in §12.8 and §11.7 that the translator redacts a row it dead-letters when a user the row names has a completed erasure, with a receipt as step 14 writes one, and emits the downstream notification; or that the erasure job also selects the rows still in `pending` or `retry_pending` and redacts them when they are dead-lettered. Sub-choice B29 (ii) of change 0195 O25 proposed the first, and the owner chose it on 2026-12-06; 0195.S8 builds it.

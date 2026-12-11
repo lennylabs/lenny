@@ -413,6 +413,6 @@ A step is ready when every step it depends on has landed and its change is not `
 | [0192](0192-postgres-through-the-transaction-pooler/change.md) | Postgres through the transaction-mode pooler | `Draft` | 0 of 3 | 5 |
 | [0193](0193-wiring-reachability-gates/change.md) | Wiring reachability gates | `Draft` | 0 of 4 | 5 |
 | [0194](0194-single-region-deployments/change.md) | Single-region deployments | `Draft` | 0 of 6 | 0 |
-| [0195](0195-retire-lenny-ops/change.md) | Retire lenny-ops | `Draft` | 0 of 14 | 3 |
+| [0195](0195-retire-lenny-ops/change.md) | Retire lenny-ops | `Draft` | 0 of 14 | 2 |
 | [0196](0196-playground-out-of-core/change.md) | Move the web playground out of Lenny | `Decided` | 0 of 3 | 0 |
 | [0197](0197-deployer-operations-guide/change.md) | Deployer operations guide and templates | `Draft` | 0 of 1 | 0 |
